@@ -135,8 +135,8 @@ describe("StoryDetails", () => {
     mock.module("@/components/sessions/actions", {
       namedExports: { sa_listUnfinishedSessions, sa_startPlaying },
     });
-    // The Stat block section copies through its own action; its test file
-    // covers that.
+    // The Stat Block Definitions section copies through its own action; its
+    // test file covers that.
     mock.module("./actions", {
       namedExports: { sa_copySystemStatBlockDefinition: async () => ({ ok: false, error: "" }) },
     });
@@ -543,10 +543,14 @@ describe("StoryDetails", () => {
     const regions = screen
       .getAllByRole("region")
       .map((region) => region.getAttribute("aria-labelledby"));
-    expect(within(section("Stat block")).getByText("Attributes")).toBeInTheDocument();
-    expect(regions.indexOf(section("Stat block").getAttribute("aria-labelledby"))).toBeGreaterThan(
-      regions.indexOf(section("Recent sessions").getAttribute("aria-labelledby")),
-    );
+    expect(
+      within(section("Stat Block Definitions")).getByText(
+        "Vampire: The Masquerade (5th) has no stat blocks.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      regions.indexOf(section("Stat Block Definitions").getAttribute("aria-labelledby")),
+    ).toBeGreaterThan(regions.indexOf(section("Recent sessions").getAttribute("aria-labelledby")));
     unmount();
 
     renderWithProviders(
@@ -558,7 +562,7 @@ describe("StoryDetails", () => {
         statBlock={null}
       />,
     );
-    expect(screen.queryByRole("region", { name: "Stat block" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Stat Block Definitions" })).toBeNull();
   });
 
   it("says so when there are no sessions yet", () => {

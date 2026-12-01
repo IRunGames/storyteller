@@ -81,7 +81,7 @@ describe("StoryStatBlock", () => {
   it("shows anyone but the storyteller the game's stat block to read, and when it last changed", () => {
     render({ isStoryteller: false, system, copy: null });
 
-    expect(screen.getByRole("region", { name: "Stat block" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Stat Block Definitions" })).toBeInTheDocument();
     expect(screen.getByText("Stats")).toBeInTheDocument();
     expect(screen.getByText("Strength")).toBeInTheDocument();
     expect(screen.getByText("Pool · number · rolls 1d6 · starts at 3d6")).toBeInTheDocument();
@@ -93,7 +93,7 @@ describe("StoryStatBlock", () => {
       "dateTime",
       "2026-11-10T12:00:00.000Z",
     );
-    expect(screen.queryByRole("button", { name: /Copy to this story/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Make Local Copy to Edit/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /Edit/ })).toBeNull();
   });
 
@@ -101,7 +101,7 @@ describe("StoryStatBlock", () => {
     const user = userEvent.setup();
     render({ isStoryteller: true, system, copy: null });
 
-    await user.click(screen.getByRole("button", { name: "Copy to this story" }));
+    await user.click(screen.getByRole("button", { name: "Make Local Copy to Edit" }));
     expect(sa_copySystemStatBlockDefinition.mock.calls[0].arguments).toEqual([-15]);
     expect(await screen.findByText("This story has its own stat block.")).toBeInTheDocument();
     expect(screen.getByTestId("stat-block-copy").querySelector("time")).toHaveAttribute(
@@ -112,7 +112,7 @@ describe("StoryStatBlock", () => {
       "href",
       "/stories/-15/stat-blocks",
     );
-    expect(screen.queryByRole("button", { name: "Copy to this story" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Make Local Copy to Edit" })).toBeNull();
     // The copy is newer than the game's, so nothing is flagged.
     expect(screen.queryByText("Newer")).toBeNull();
   });
@@ -153,11 +153,11 @@ describe("StoryStatBlock", () => {
     );
     render({ isStoryteller: true, system, copy: null });
 
-    await user.click(screen.getByRole("button", { name: "Copy to this story" }));
+    await user.click(screen.getByRole("button", { name: "Make Local Copy to Edit" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "That story is not yours to change.",
     );
-    expect(screen.getByRole("button", { name: "Copy to this story" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Make Local Copy to Edit" })).toBeInTheDocument();
   });
 
   it("says when the game has no stat block, and draws nothing for a story with no game", () => {
@@ -166,11 +166,47 @@ describe("StoryStatBlock", () => {
       system: { ...system, definition: { groups: [] } },
       copy: null,
     });
-    expect(screen.getByText("No stats yet.")).toBeInTheDocument();
-    expect(screen.getByTestId("stat-block-game")).toHaveTextContent(/update date not recorded$/);
+    expect(screen.getByTestId("stat-block-game")).toHaveTextContent(
+      "Cypher System · Numenera (Revised) has no stat blocks.",
+    );
+    expect(screen.queryByText("This story uses its game's stat block.")).toBeNull();
+    expect(screen.queryByText(/update date not recorded/)).toBeNull();
+    expect(screen.queryByText("No stats yet.")).toBeNull();
     unmount();
 
     render({ isStoryteller: true, system: null, copy: null });
-    expect(screen.queryByRole("region", { name: "Stat block" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Stat Block Definitions" })).toBeNull();
+  });
+
+  it("offers the storyteller a new stat block in place of copying a game's that has no stats", () => {
+    render({
+      isStoryteller: true,
+      system: { ...system, definition: { groups: [{ ...gameDefinition.groups[0], stats: [] }] } },
+      copy: null,
+    });
+
+    expect(screen.queryByRole("button", { name: "Make Local Copy to Edit" })).toBeNull();
+    expect(screen.queryByText("No stats yet.")).toBeNull();
+    expect(screen.getByRole("link", { name: "Make New Stat Blocks" })).toHaveAttribute(
+      "href",
+      "/stories/-15/stat-blocks",
+    );
+  });
+
+  it("offers no new stat block to anyone but the storyteller, nor once the story has a copy", () => {
+    const empty = { ...system, definition: { groups: [] } };
+    const { unmount } = render({ isStoryteller: false, system: empty, copy: null });
+    expect(screen.queryByRole("link", { name: "Make New Stat Blocks" })).toBeNull();
+    unmount();
+
+    render({ isStoryteller: true, system: empty, copy: olderCopy });
+    expect(screen.queryByRole("link", { name: "Make New Stat Blocks" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Edit stat block" })).toBeInTheDocument();
+    expect(screen.getByText("This story has its own stat block.")).toBeInTheDocument();
+    expect(screen.getByTestId("stat-block-game")).toHaveTextContent(
+      "Cypher System · Numenera (Revised) has no stat blocks.",
+    );
+    // Overwriting the copy with a game's that has no stats would only empty it.
+    expect(screen.queryByRole("button", { name: "Overwrite with the game's" })).toBeNull();
   });
 });

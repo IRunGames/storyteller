@@ -3,8 +3,9 @@
 import { useId, useState } from "react";
 import NextLink from "next/link";
 import { Badge, Button, Heading, HStack, Stack, Text } from "@chakra-ui/react";
-import { Copy, Pencil, RefreshCw } from "lucide-react";
+import { Copy, Pencil, Plus, RefreshCw } from "lucide-react";
 import { sa_copySystemStatBlockDefinition, type StoryStatBlockDefinition } from "./actions";
+import { hasStats } from "@/lib/stat-blocks";
 import { DeleteButton } from "@/components/confirm/delete-button";
 import { LocalDate } from "@/components/dates/local-date";
 import { StatBlockDefinitionView } from "./stat-block-definition-view";
@@ -28,14 +29,17 @@ function Updated({ stamp }: { stamp: string | undefined }) {
 }
 
 /**
- * The story page's Stat block section: the definition the story's elements
- * carry, to read, which is the story's own copy when it has one and its
- * game system's otherwise, under a line for each saying when it was last
+ * The story page's Stat Block Definitions section: the definition the story's
+ * elements carry, to read, which is the story's own copy when it has one and
+ * its game system's otherwise, under a line for each saying when it was last
  * saved, the game's marked Newer when it has changed since the copy was. The
  * storyteller copies the game's to the story here, and once there is a copy,
  * opens it on its own page to change it or overwrites it with the game's as
- * it stands, which asks first, since the copy's changes go. A story with no
- * game system and no copy has no section.
+ * it stands, which asks first, since the copy's changes go. A game whose
+ * stat block has no stats is said to have none, and has nothing to copy or
+ * overwrite with, so the storyteller is offered the story's own page
+ * instead, to start one from nothing; it becomes the story's copy when
+ * saved. A story with no game system and no copy has no section.
  */
 export function StoryStatBlock({
   idStory,
@@ -54,6 +58,11 @@ export function StoryStatBlock({
   const [error, setError] = useState<string | null>(null);
   if (!system && !copy) return null;
   const shown = copy ?? system?.definition ?? { groups: [] };
+  const gameHasStats = system !== null && hasStats(system.definition);
+  // No copy and a game with no stats: there is no definition to draw, only
+  // the line saying the game has none, and for the storyteller the button
+  // that starts one.
+  const hasNone = !copy && !gameHasStats;
 
   async function copyToStory() {
     setCopying(true);
@@ -76,19 +85,24 @@ export function StoryStatBlock({
   return (
     <Stack as="section" aria-labelledby={headingId} gap="4">
       <Heading id={headingId} size="xl">
-        Stat block
+        Stat Block Definitions
       </Heading>
       <Stack gap="0" color={mutedColor}>
-        <Text>
-          {copy ? "This story has its own stat block." : "This story uses its game's stat block."}
-        </Text>
+        {!hasNone && (
+          <Text>
+            {copy ? "This story has its own stat block." : "This story uses its game's stat block."}
+          </Text>
+        )}
         {copy && (
           <Text data-testid="stat-block-copy">
             This story&apos;s copy
             <Updated stamp={copy.updatedAt} />
           </Text>
         )}
-        {system && (
+        {system && !gameHasStats && (
+          <Text data-testid="stat-block-game">{system.label} has no stat blocks.</Text>
+        )}
+        {system && gameHasStats && (
           <HStack gap="2" data-testid="stat-block-game">
             <Text>
               {system.label}&apos;s
@@ -112,7 +126,7 @@ export function StoryStatBlock({
                   <Pencil /> Edit stat block
                 </NextLink>
               </Button>
-              {system && (
+              {system && gameHasStats && (
                 <DeleteButton
                   trigger="button"
                   verb="Overwrite"
@@ -131,10 +145,16 @@ export function StoryStatBlock({
                 </DeleteButton>
               )}
             </>
+          ) : hasNone ? (
+            <Button asChild variant="outline">
+              <NextLink href={`/stories/${idStory}/stat-blocks`}>
+                <Plus /> Make New Stat Blocks
+              </NextLink>
+            </Button>
           ) : (
             system && (
               <Button variant="outline" loading={isCopying} onClick={copyToStory}>
-                <Copy /> Copy to this story
+                <Copy /> Make Local Copy to Edit
               </Button>
             )
           )}
@@ -142,7 +162,7 @@ export function StoryStatBlock({
       )}
       <FormError message={error} size="sm" />
 
-      <StatBlockDefinitionView definition={shown} mutedColor={mutedColor} />
+      {!hasNone && <StatBlockDefinitionView definition={shown} mutedColor={mutedColor} />}
     </Stack>
   );
 }

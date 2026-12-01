@@ -80,7 +80,7 @@ export async function sa_getStoryStatBlockDefinition(
 }
 
 /**
- * The story's page's Copy to this story, and its Overwrite with the game's
+ * The story's page's Make Local Copy to Edit, and its Overwrite with the game's
  * once there is a copy: the system's definition as it stands, written over
  * the story's copy whole and stamped as changed now, so the copy reads as
  * newer than what it was taken from until the system is changed again. The
