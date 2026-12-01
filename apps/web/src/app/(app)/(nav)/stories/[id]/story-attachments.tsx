@@ -1,12 +1,13 @@
 "use client";
 
 import { useId, useState } from "react";
-import { Box, Heading, HStack, IconButton, Portal, Stack, Tooltip } from "@chakra-ui/react";
+import { Box, Heading, HStack, IconButton, Portal, Tooltip } from "@chakra-ui/react";
 import { Plus } from "lucide-react";
 import { COVERS_FILTER } from "@/lib/attachments";
 import { PrepAttachments } from "./prep-attachments";
 import { StatusSearch } from "@/components/status/status-search";
 import { allSelected } from "@/lib/status";
+import { StoryPageCard } from "./story-page-card";
 
 type Props = {
   idStory: number;
@@ -34,7 +35,7 @@ export function StoryAttachments({ idStory, onImage }: Props) {
   const [filter, setFilter] = useState(() => allSelected([COVERS_FILTER]));
 
   return (
-    <Stack as="section" aria-labelledby={headingId} gap="4">
+    <StoryPageCard onImage={onImage} headingId={headingId}>
       <HStack gap="2" align="center">
         <Heading id={headingId} size="xl">
           Attachments
@@ -86,6 +87,6 @@ export function StoryAttachments({ idStory, onImage }: Props) {
         showAdd={isAdding}
         addId={addId}
       />
-    </Stack>
+    </StoryPageCard>
   );
 }

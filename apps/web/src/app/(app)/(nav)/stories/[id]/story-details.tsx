@@ -18,6 +18,7 @@ import type { StoryStatBlockDefinition } from "./actions";
 import { StorySessions } from "@/components/stories/story-sessions";
 import { StoryStatBlock } from "./story-stat-block";
 import { CoverBackdrop } from "@/components/covers/cover-backdrop";
+import { StoryPageCard } from "./story-page-card";
 
 type Props = {
   story: StoryCardData;
@@ -31,8 +32,9 @@ type Props = {
 };
 
 // The story page's body: the cover as a full-bleed backdrop when there is one,
-// and the text in a dark panel over it (StoryPanel, which also holds the
-// column's width). No hooks beyond useId, so the page can render it on the
+// and the text in cards over it, the story's own with its Players first and a
+// card for each section after (StoryPanel, which also holds the column's
+// width, and StoryPageCard). No hooks beyond useId, so the page can render it on the
 // server. Presentational only; stories/[id]/page.tsx loads the data.
 export function StoryDetails({ story, players, sessions, sessionStatusOptions, statBlock }: Props) {
   const playersId = useId();
@@ -97,19 +99,20 @@ export function StoryDetails({ story, players, sessions, sessionStatusOptions, s
             {story.summary && <Text pt="2">{story.summary}</Text>}
           </Stack>
         }
+        headSection={
+          <Stack as="section" aria-labelledby={playersId} gap="4">
+            <StoryPlayers
+              idStory={story.idStory}
+              headingId={playersId}
+              initial={players}
+              isOwner={story.isOwner}
+              isOpenToJoin={story.isLookingForPlayers && story.isActive}
+              mutedColor={mutedColor}
+            />
+          </Stack>
+        }
       >
-        <Stack as="section" aria-labelledby={playersId} gap="4">
-          <StoryPlayers
-            idStory={story.idStory}
-            headingId={playersId}
-            initial={players}
-            isOwner={story.isOwner}
-            isOpenToJoin={story.isLookingForPlayers && story.isActive}
-            mutedColor={mutedColor}
-          />
-        </Stack>
-
-        <Stack as="section" aria-labelledby={sessionsId} gap="4">
+        <StoryPageCard onImage={!!story.imageUrl} headingId={sessionsId}>
           <HStack justify="space-between" gap="4">
             <Heading id={sessionsId} size="xl">
               Recent sessions
@@ -136,13 +139,18 @@ export function StoryDetails({ story, players, sessions, sessionStatusOptions, s
             canEditStatus={story.isOwner}
             showTitles
           />
-        </Stack>
+        </StoryPageCard>
 
         {statBlock && (
           // After the sessions, since it is what the table plays with rather
           // than what has been played; it draws nothing for a story with no
           // game system and no copy of its own.
-          <StoryStatBlock idStory={story.idStory} initial={statBlock} mutedColor={mutedColor} />
+          <StoryStatBlock
+            idStory={story.idStory}
+            initial={statBlock}
+            onImage={!!story.imageUrl}
+            mutedColor={mutedColor}
+          />
         )}
 
         {story.isOwner && (

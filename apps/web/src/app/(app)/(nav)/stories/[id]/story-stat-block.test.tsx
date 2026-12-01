@@ -62,7 +62,7 @@ let StoryStatBlock: typeof import("./story-stat-block").StoryStatBlock;
 const render = (initial: StoryStatBlockDefinition) =>
   renderWithProviders(
     <>
-      <StoryStatBlock idStory={-15} initial={initial} mutedColor="fg.muted" />
+      <StoryStatBlock idStory={-15} initial={initial} onImage={false} mutedColor="fg.muted" />
       <Toaster />
     </>,
   );
@@ -78,7 +78,8 @@ describe("StoryStatBlock", () => {
   beforeEach(() => sa_copySystemStatBlockDefinition.mock.resetCalls());
   afterEach(() => toaster.remove());
 
-  it("shows anyone but the storyteller the game's stat block to read, and when it last changed", () => {
+  it("shows anyone but the storyteller the game's stat block to read, and when it last changed", async () => {
+    const user = userEvent.setup();
     render({ isStoryteller: false, system, copy: null });
 
     expect(screen.getByRole("region", { name: "Stat Block Definitions" })).toBeInTheDocument();
@@ -86,13 +87,14 @@ describe("StoryStatBlock", () => {
     expect(screen.getByText("Strength")).toBeInTheDocument();
     expect(screen.getByText("Pool · number · rolls 1d6 · starts at 3d6")).toBeInTheDocument();
     expect(screen.getByText("How hard it hits")).toBeInTheDocument();
-    expect(screen.getByTestId("stat-block-game")).toHaveTextContent(
-      /^Cypher System · Numenera \(Revised\)'s, updated /,
-    );
-    expect(screen.getByTestId("stat-block-game").querySelector("time")).toHaveAttribute(
-      "dateTime",
-      "2026-11-10T12:00:00.000Z",
-    );
+    expect(screen.queryByText("LOCAL")).toBeNull();
+    // Whose it is and when it last changed sit in the pill's tooltip, not
+    // under the heading.
+    expect(screen.queryByTestId("stat-block-game")).toBeNull();
+    await user.hover(screen.getByText("SYSTEM"));
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip).toHaveTextContent(system.label);
+    expect(tooltip.querySelector("time")).toHaveAttribute("dateTime", "2026-11-10T12:00:00.000Z");
     expect(screen.queryByRole("button", { name: /Make Local Copy to Edit/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /Edit/ })).toBeNull();
   });
@@ -103,7 +105,8 @@ describe("StoryStatBlock", () => {
 
     await user.click(screen.getByRole("button", { name: "Make Local Copy to Edit" }));
     expect(sa_copySystemStatBlockDefinition.mock.calls[0].arguments).toEqual([-15]);
-    expect(await screen.findByText("This story has its own stat block.")).toBeInTheDocument();
+    expect(await screen.findByText("LOCAL")).toBeInTheDocument();
+    expect(screen.queryByText("SYSTEM")).toBeNull();
     expect(screen.getByTestId("stat-block-copy").querySelector("time")).toHaveAttribute(
       "dateTime",
       "2026-11-14T09:00:00.000Z",
@@ -122,6 +125,7 @@ describe("StoryStatBlock", () => {
 
     expect(screen.getByText("Attributes")).toBeInTheDocument();
     expect(screen.queryByText("Stats")).toBeNull();
+    expect(screen.getByText("LOCAL")).toBeInTheDocument();
     expect(screen.getByTestId("stat-block-copy")).toHaveTextContent(/^This story's copy, updated /);
     expect(screen.getByTestId("stat-block-game")).toHaveTextContent(/Newer$/);
     // Only the storyteller may change it.
@@ -169,7 +173,7 @@ describe("StoryStatBlock", () => {
     expect(screen.getByTestId("stat-block-game")).toHaveTextContent(
       "Cypher System · Numenera (Revised) has no stat blocks.",
     );
-    expect(screen.queryByText("This story uses its game's stat block.")).toBeNull();
+    expect(screen.getByText("SYSTEM")).toBeInTheDocument();
     expect(screen.queryByText(/update date not recorded/)).toBeNull();
     expect(screen.queryByText("No stats yet.")).toBeNull();
     unmount();
@@ -202,7 +206,7 @@ describe("StoryStatBlock", () => {
     render({ isStoryteller: true, system: empty, copy: olderCopy });
     expect(screen.queryByRole("link", { name: "Make New Stat Blocks" })).toBeNull();
     expect(screen.getByRole("link", { name: "Edit stat block" })).toBeInTheDocument();
-    expect(screen.getByText("This story has its own stat block.")).toBeInTheDocument();
+    expect(screen.getByText("LOCAL")).toBeInTheDocument();
     expect(screen.getByTestId("stat-block-game")).toHaveTextContent(
       "Cypher System · Numenera (Revised) has no stat blocks.",
     );

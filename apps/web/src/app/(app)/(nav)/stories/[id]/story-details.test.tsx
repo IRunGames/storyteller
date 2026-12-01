@@ -566,6 +566,36 @@ describe("StoryDetails", () => {
     expect(screen.queryByRole("region", { name: "Stat Block Definitions" })).toBeNull();
   });
 
+  it("draws the story's details and its players on one card, and each section after them on its own", () => {
+    renderWithProviders(
+      <StoryDetails
+        story={{ ...story, isOwner: true }}
+        players={players}
+        sessions={sessions}
+        sessionStatusOptions={sessionStatusOptions}
+        statBlock={{
+          isStoryteller: true,
+          system: {
+            idSystem: -60,
+            label: "Vampire: The Masquerade (5th)",
+            definition: { groups: [] },
+          },
+          copy: null,
+        }}
+      />,
+    );
+
+    const card = (element: Element) => element.closest(".chakra-card__root");
+    const head = card(screen.getByText("A city of the dead."));
+    expect(head).not.toBeNull();
+    expect(card(section("Players"))).toBe(head);
+    const others = ["Recent sessions", "Stat Block Definitions", "Attachments"].map((name) =>
+      card(section(name)),
+    );
+    for (const other of others) expect(other).not.toBeNull();
+    expect(new Set([head, ...others]).size).toBe(4);
+  });
+
   it("says so when there are no sessions yet", () => {
     renderWithProviders(
       <StoryDetails
