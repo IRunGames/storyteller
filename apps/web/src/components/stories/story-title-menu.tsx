@@ -9,6 +9,7 @@ import {
   ChevronDown,
   Clapperboard,
   GalleryHorizontalEnd,
+  Layers,
   Pencil,
   Play,
   ScrollText,
@@ -19,7 +20,7 @@ import { StoryPlayPopover } from "./story-play-popover";
 type Props = {
   idStory: number;
   title: string;
-  /** The storyteller alone has Edit, Library, Build scenes and Play; everyone has Storyboard. */
+  /** The storyteller alone has Edit, Library, Decks, Build scenes and Play; everyone has Storyboard. */
   isStoryteller: boolean;
   /**
    * The element the title is drawn as: the h1 of a page about the story,
@@ -35,7 +36,7 @@ type Props = {
 /**
  * The story's title with a caret after it, which opens the story's doors as
  * a menu: Overview, the story's own page, first for anyone; Edit, Library,
- * Build scenes and Play for the storyteller; and the Storyboard for anyone.
+ * Decks, Build scenes and Play for the storyteller; and the Storyboard for anyone.
  * Play is the Play button by another door: it opens the same popover by the
  * title (StoryPlayPopover), asking which session, and the table opens from
  * there. Each item is a real link, so the browser's own ways with links
@@ -99,6 +100,7 @@ export function StoryTitleMenu({
             href: `/stories/${idStory}/library`,
             icon: <BookOpen />,
           },
+          { value: "decks", label: "Decks", href: `/stories/${idStory}/decks`, icon: <Layers /> },
           {
             value: "build",
             label: "Build scenes",

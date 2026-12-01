@@ -18,7 +18,8 @@ lands on.
 2. For each table:
    a. The column is the one `kind_column` names, or `kind` by default.
    b. If it does not exist, create the enum type `<table>_<column>` from the
-      declared values and add the column.
+      declared values and add the column, NOT NULL with the first declared
+      value as its default.
    c. If it exists, it must be an enum; any declared value the type lacks is
       added to it.
 3. Write the resolved column name and the enum's actual values back to
@@ -35,9 +36,12 @@ transaction unless the type was created in it. dbmate wraps each migration in
 one, so a migration that adds a kind and then inserts rows using it must split
 in two, or declare `-- migrate:up transaction:false`.
 
-The column is added nullable, as it must be for a table that may already hold
-rows. A table that wants it mandatory follows with its own
-`ALTER TABLE ... ALTER COLUMN ... SET NOT NULL`.
+A new column is added NOT NULL, defaulting to the first declared value, so
+declare the everyday kind first: rows a table already holds take that value,
+and so does an insert that names no kind. A column that already exists keeps
+its own default and nullability; this procedure never changes them, so a
+table that wants every insert to choose its kind (attachment_uses, elements)
+keeps a column with no default.
 ====================================================================
 */
 DECLARE
@@ -94,8 +98,8 @@ BEGIN
 
             RAISE NOTICE 'Adding kind column % to table %', v_kind_column, tbl.table_name;
             EXECUTE format(
-                'ALTER TABLE %I ADD COLUMN IF NOT EXISTS %I %I',
-                tbl.table_name, v_kind_column, v_kind_type_name
+                'ALTER TABLE %I ADD COLUMN IF NOT EXISTS %I %I NOT NULL DEFAULT %L',
+                tbl.table_name, v_kind_column, v_kind_type_name, tbl.kind_values[1]
             );
             v_kind_udt_name := v_kind_type_name;
             PERFORM _log_table_activity(tbl.table_name, 'success', 'create_column',

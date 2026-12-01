@@ -1,7 +1,16 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
+import type { DbUser } from "@/lib/authorize";
+import type { DeckOwner } from "@/lib/deck-schemas";
+import type { HandOwner } from "@/lib/hand-schemas";
+import { USER_TYPES } from "@/lib/user-types";
 import {
+  cards,
+  deckCards,
+  deckStocks,
+  decks,
   elements,
+  hands,
   sceneElements,
   stories,
   storyPlayers,
@@ -95,6 +104,69 @@ export async function ownedStory(userId: string, idStory: number): Promise<Owned
     .where(and(eq(stories.idStory, idStory), eq(stories.idCreatedByUser, userId)))
     .limit(1);
   return row ?? null;
+}
+
+/** A deck the caller may edit, by its id in its owner's table, with its owner. */
+export type EditableDeck = { idDeck: number; owner: DeckOwner };
+
+const isAdministrator = (user: DbUser) => user.idUserType <= USER_TYPES.administrator;
+
+/**
+ * The deck when the caller may edit it, null otherwise and for no such deck,
+ * as ownedStory answers: a deck design is the administrators', and a story's
+ * deck its storyteller's. The deck is looked up in the owner's own table, so
+ * a story's deck asked for as another story's is no deck at all.
+ */
+export async function editableDeck(
+  user: DbUser,
+  owner: DeckOwner,
+  idDeck: number,
+): Promise<EditableDeck | null> {
+  if ("design" in owner) {
+    if (!isAdministrator(user)) return null;
+    const [design] = await db
+      .select({ id: deckStocks.idDeckStock })
+      .from(deckStocks)
+      .where(eq(deckStocks.idDeckStock, idDeck))
+      .limit(1);
+    return design ? { idDeck, owner: { design: true } } : null;
+  }
+  const [deck] = await db
+    .select({ idStory: decks.idStory })
+    .from(decks)
+    .where(and(eq(decks.idDeck, idDeck), eq(decks.idStory, owner.idStory)))
+    .limit(1);
+  if (!deck || !(await ownedStory(user.id, deck.idStory))) return null;
+  return { idDeck, owner: { idStory: deck.idStory } };
+}
+
+/** Whether the caller may make and list decks of this owner: the same rule as editableDeck. */
+export async function canEditDecksOf(user: DbUser, owner: DeckOwner): Promise<boolean> {
+  if ("idStory" in owner) return (await ownedStory(user.id, owner.idStory)) !== null;
+  return isAdministrator(user);
+}
+
+/** A card of one of the caller's stories' decks, with its deck and that story. */
+export type OwnedDeckCard = { idDeckCard: number; idDeck: number; idStory: number };
+
+/**
+ * The deck card when its deck is one of a story the caller tells; null
+ * otherwise, and for no such card. A deck card's story is its deck's, as
+ * tr_attachment_uses_same_story reads it for the card's pictures. A design's
+ * card (card_stocks) is never one: a design belongs to no story.
+ */
+export async function ownedDeckCard(
+  userId: string,
+  idDeckCard: number,
+): Promise<OwnedDeckCard | null> {
+  const [card] = await db
+    .select({ idDeck: deckCards.idDeck, idStory: decks.idStory })
+    .from(deckCards)
+    .innerJoin(decks, eq(decks.idDeck, deckCards.idDeck))
+    .where(eq(deckCards.idDeckCard, idDeckCard))
+    .limit(1);
+  if (!card || !(await ownedStory(userId, card.idStory))) return null;
+  return { idDeckCard, idDeck: card.idDeck, idStory: card.idStory };
 }
 
 /** A scene of a story the caller tells, as a write needs it. */
@@ -412,4 +484,71 @@ export async function writableScene(
   if (!scene) return { ok: false, reason: "not-being-played" };
   if (scene.status === SCENE_LOCKED_STATUS) return { ok: false, reason: "locked" };
   return { ok: true, scene, as: "player" };
+}
+
+/** What the caller may do with the hands of one owner: whose story they are in, and whether they may change them. */
+export type HandAccess = { idStory: number; canEdit: boolean };
+
+/**
+ * The caller's access to the hands of an owner: those of an element of a story
+ * they tell, or of a scene copy of one. A copy in a complete scene may still be
+ * read but takes no change (canEdit false), as a scene's other links do.
+ * Null for anyone else's, and for no such owner.
+ */
+export async function handOwnerAccess(
+  userId: string,
+  owner: HandOwner,
+): Promise<HandAccess | null> {
+  if ("idElement" in owner) {
+    const element = await ownedElement(userId, owner.idElement);
+    return element ? { idStory: element.idStory, canEdit: true } : null;
+  }
+  const copy = await ownedSceneElement(userId, owner.idSceneElement, { allowLocked: true });
+  if (!copy.ok) return null;
+  return { idStory: copy.link.idStory, canEdit: copy.link.sceneStatus !== SCENE_LOCKED_STATUS };
+}
+
+/** A hand the caller may reach, with who it belongs to. */
+export type OwnedHand = HandAccess & { idHand: number; owner: HandOwner };
+
+/** The hand when its owner's story is the caller's; null otherwise, and for no such hand. */
+export async function ownedHand(userId: string, idHand: number): Promise<OwnedHand | null> {
+  const [hand] = await db
+    .select({ idElement: hands.idElement, idSceneElement: hands.idSceneElement })
+    .from(hands)
+    .where(eq(hands.idHand, idHand))
+    .limit(1);
+  if (!hand) return null;
+  const owner: HandOwner | null =
+    hand.idElement !== null
+      ? { idElement: hand.idElement }
+      : hand.idSceneElement !== null
+        ? { idSceneElement: hand.idSceneElement }
+        : null;
+  if (!owner) return null;
+  const granted = await handOwnerAccess(userId, owner);
+  return granted ? { ...granted, idHand, owner } : null;
+}
+
+/** A dealt card the caller may reach, and the hand it is in (null in the discard pile). */
+export type OwnedCard = HandAccess & { idCard: number; idHand: number | null };
+
+/**
+ * The card when it is in a hand the caller may reach, or in the discard pile of
+ * a story they tell (which they may always change). Null otherwise, and for no
+ * such card.
+ */
+export async function ownedCard(userId: string, idCard: number): Promise<OwnedCard | null> {
+  const [card] = await db
+    .select({ idHand: cards.idHand, idStory: cards.idStory })
+    .from(cards)
+    .where(eq(cards.idCard, idCard))
+    .limit(1);
+  if (!card) return null;
+  if (card.idHand === null) {
+    const story = await ownedStory(userId, card.idStory);
+    return story ? { idCard, idHand: null, idStory: story.idStory, canEdit: true } : null;
+  }
+  const hand = await ownedHand(userId, card.idHand);
+  return hand ? { idCard, idHand: card.idHand, idStory: card.idStory, canEdit: hand.canEdit } : null;
 }

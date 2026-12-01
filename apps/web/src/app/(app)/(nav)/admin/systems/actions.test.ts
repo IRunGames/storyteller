@@ -6,7 +6,7 @@
 // `after`.
 import { after, before, it } from "node:test";
 import { expect } from "expect";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import type { StatBlockDefinition } from "@/lib/stat-blocks";
 import { describeWithDb, type Db, type Tables } from "@/test/db-suite";
 
@@ -89,23 +89,43 @@ describeWithDb("admin systems actions", {}, (suite) => {
 
     admin = await suite.makeUser(ADMIN_EMAIL);
     storyteller = await suite.makeUser(STORYTELLER_EMAIL);
-    await db.update(tables.user).set({ idUserType: -100 }).where(eq(tables.user.id, admin));
-    await db.update(tables.user).set({ idUserType: -25 }).where(eq(tables.user.id, storyteller));
+    await db
+      .update(tables.user)
+      .set({ idUserType: -100 })
+      .where(eq(tables.user.id, admin));
+    await db
+      .update(tables.user)
+      .set({ idUserType: -25 })
+      .where(eq(tables.user.id, storyteller));
 
-    await db.delete(tables.systems).where(eq(tables.systems.systemName, SYSTEM_NAME));
-    await db.delete(tables.systems).where(eq(tables.systems.systemName, NEW_NAME));
+    await db
+      .delete(tables.systems)
+      .where(eq(tables.systems.systemName, SYSTEM_NAME));
+    await db
+      .delete(tables.systems)
+      .where(eq(tables.systems.systemName, NEW_NAME));
     const [system] = await db
       .insert(tables.systems)
-      .values({ systemName: SYSTEM_NAME, systemVersion: "1e", variant: "Fixture" })
+      .values({
+        systemName: SYSTEM_NAME,
+        systemVersion: "1e",
+        variant: "Fixture",
+      })
       .returning({ idSystem: tables.systems.idSystem });
     idSystem = system.idSystem;
     suite.caller = admin;
   });
 
   after(async () => {
-    await db.delete(tables.stories).where(eq(tables.stories.title, STORY_TITLE));
-    await db.delete(tables.systems).where(eq(tables.systems.idSystem, idSystem));
-    await db.delete(tables.systems).where(eq(tables.systems.systemName, NEW_NAME));
+    await db
+      .delete(tables.stories)
+      .where(eq(tables.stories.title, STORY_TITLE));
+    await db
+      .delete(tables.systems)
+      .where(eq(tables.systems.idSystem, idSystem));
+    await db
+      .delete(tables.systems)
+      .where(eq(tables.systems.systemName, NEW_NAME));
     // The admin goes last: the row it saved names it in id_updated_by_user.
   });
 
@@ -114,13 +134,23 @@ describeWithDb("admin systems actions", {}, (suite) => {
     try {
       await expect(actions.sa_listAdminSystems()).rejects.toThrow();
       await expect(actions.sa_getAdminSystem(idSystem)).rejects.toThrow();
-      await expect(actions.sa_setSystemStatBlockDefinition(idSystem, definition)).rejects.toThrow();
       await expect(
-        actions.sa_createSystem({ systemName: NEW_NAME, systemVersion: "", variant: "" }),
+        actions.sa_setSystemStatBlockDefinition(idSystem, definition),
+      ).rejects.toThrow();
+      await expect(
+        actions.sa_createSystem({
+          systemName: NEW_NAME,
+          systemVersion: "",
+          variant: "",
+        }),
       ).rejects.toThrow();
       await expect(actions.sa_deleteSystem(idSystem)).rejects.toThrow();
       await expect(
-        actions.sa_updateSystem(idSystem, { systemName: "X", systemVersion: "", variant: "" }),
+        actions.sa_updateSystem(idSystem, {
+          systemName: "X",
+          systemVersion: "",
+          variant: "",
+        }),
       ).rejects.toThrow();
     } finally {
       suite.caller = admin;
@@ -128,12 +158,15 @@ describeWithDb("admin systems actions", {}, (suite) => {
   });
 
   it("lists the system with no definition yet as empty, labelled as a card would", async () => {
-    const found = (await actions.sa_listAdminSystems()).find((row) => row.idSystem === idSystem);
+    const found = (await actions.sa_listAdminSystems()).find(
+      (row) => row.idSystem === idSystem,
+    );
     expect(found).toEqual({
       idSystem,
       label: "Fixture Stat System · Fixture (1e)",
       groupCount: 0,
       statCount: 0,
+      deckCount: 0,
     });
     expect(await actions.sa_getAdminSystem(idSystem)).toEqual({
       idSystem,
@@ -199,7 +232,9 @@ describeWithDb("admin systems actions", {}, (suite) => {
       ok: false,
       errors: { "groups.0.stats.1.computedAs": "There is no stat stats.dex." },
     });
-    expect((await actions.sa_getAdminSystem(idSystem))?.definition).toEqual({ groups: [] });
+    expect((await actions.sa_getAdminSystem(idSystem))?.definition).toEqual({
+      groups: [],
+    });
   });
 
   it("saves a sound definition stamped with when, and reads it back, counted on the list", async () => {
@@ -214,7 +249,9 @@ describeWithDb("admin systems actions", {}, (suite) => {
     const saved = (await actions.sa_getAdminSystem(idSystem))?.definition;
     expect(saved).toEqual({ ...definition, updatedAt: expect.any(String) });
     expect(Date.parse(saved!.updatedAt!)).toBeGreaterThanOrEqual(before);
-    const found = (await actions.sa_listAdminSystems()).find((row) => row.idSystem === idSystem);
+    const found = (await actions.sa_listAdminSystems()).find(
+      (row) => row.idSystem === idSystem,
+    );
     expect(found).toMatchObject({ groupCount: 2, statCount: 2 });
     const [row] = await db
       .select({ by: tables.systems.idUpdatedByUser })
@@ -226,10 +263,48 @@ describeWithDb("admin systems actions", {}, (suite) => {
   it("answers null and a root error for a system that is not there", async () => {
     expect(await actions.sa_getAdminSystem(2147483647)).toBeNull();
     expect(await actions.sa_getAdminSystem(1e12)).toBeNull();
-    expect(await actions.sa_setSystemStatBlockDefinition(2147483647, { groups: [] })).toEqual({
+    expect(
+      await actions.sa_setSystemStatBlockDefinition(2147483647, { groups: [] }),
+    ).toEqual({
       ok: false,
       errors: { root: "That system is no longer there." },
     });
+  });
+
+  it("counts the designs in each system's set, not the table's", async () => {
+    const find = async (id: number) =>
+      (await actions.sa_listAdminSystems()).find((row) => row.idSystem === id)!;
+    const [other] = await db
+      .insert(tables.systems)
+      .values({
+        systemName: SYSTEM_NAME,
+        systemVersion: "2e",
+        variant: "Other",
+      })
+      .returning({ idSystem: tables.systems.idSystem });
+    const designs = await db
+      .insert(tables.deckStocks)
+      .values([{ name: "Fixture design one" }, { name: "Fixture design two" }])
+      .returning({ id: tables.deckStocks.idDeckStock });
+    try {
+      expect((await find(idSystem)).deckCount).toBe(0);
+      await db
+        .insert(tables.systemDeckStocks)
+        .values(designs.map(({ id }) => ({ idSystem, idDeckStock: id })));
+      expect((await find(idSystem)).deckCount).toBe(2);
+      expect((await find(other.idSystem)).deckCount).toBe(0);
+    } finally {
+      // Deleting the designs takes them out of the set.
+      await db
+        .delete(tables.systems)
+        .where(eq(tables.systems.idSystem, other.idSystem));
+      await db.delete(tables.deckStocks).where(
+        inArray(
+          tables.deckStocks.idDeckStock,
+          designs.map(({ id }) => id),
+        ),
+      );
+    }
   });
 
   it("makes a system with no definition, stamped with the administrator, listed as a row", async () => {
@@ -240,7 +315,12 @@ describeWithDb("admin systems actions", {}, (suite) => {
     });
     expect(result).toMatchObject({
       ok: true,
-      system: { label: `${NEW_NAME} (2e)`, groupCount: 0, statCount: 0 },
+      system: {
+        label: `${NEW_NAME} (2e)`,
+        groupCount: 0,
+        statCount: 0,
+        deckCount: 0,
+      },
     });
     if (!result.ok) return;
     const [row] = await db
@@ -252,17 +332,28 @@ describeWithDb("admin systems actions", {}, (suite) => {
       .from(tables.systems)
       .where(eq(tables.systems.idSystem, result.system.idSystem));
     expect(row).toEqual({ version: "2e", variant: null, by: admin });
-    expect((await actions.sa_listAdminSystems()).map((s) => s.idSystem)).toContain(
-      result.system.idSystem,
-    );
+    expect(
+      (await actions.sa_listAdminSystems()).map((s) => s.idSystem),
+    ).toContain(result.system.idSystem);
   });
 
   it("refuses a second system with the same name, version and variant, on the name", async () => {
     expect(
-      await actions.sa_createSystem({ systemName: NEW_NAME, systemVersion: "2e", variant: "" }),
-    ).toEqual({ ok: false, errors: { systemName: `There is already a ${NEW_NAME} (2e).` } });
+      await actions.sa_createSystem({
+        systemName: NEW_NAME,
+        systemVersion: "2e",
+        variant: "",
+      }),
+    ).toEqual({
+      ok: false,
+      errors: { systemName: `There is already a ${NEW_NAME} (2e).` },
+    });
     expect(
-      await actions.sa_createSystem({ systemName: "", systemVersion: "", variant: "" }),
+      await actions.sa_createSystem({
+        systemName: "",
+        systemVersion: "",
+        variant: "",
+      }),
     ).toEqual({ ok: false, errors: { systemName: "Please enter a name." } });
   });
 
@@ -280,7 +371,9 @@ describeWithDb("admin systems actions", {}, (suite) => {
       }),
     ).toEqual({
       ok: false,
-      errors: { systemName: "There is already a Fixture Stat System · Fixture (1e)." },
+      errors: {
+        systemName: "There is already a Fixture Stat System · Fixture (1e).",
+      },
     });
     expect(
       await actions.sa_updateSystem(made.idSystem, {
@@ -300,7 +393,10 @@ describeWithDb("admin systems actions", {}, (suite) => {
         systemVersion: "",
         variant: "",
       }),
-    ).toEqual({ ok: false, errors: { root: "That system is no longer there." } });
+    ).toEqual({
+      ok: false,
+      errors: { root: "That system is no longer there." },
+    });
   });
 
   it("keeps a system a story is run in, and deletes one nothing uses", async () => {
@@ -310,7 +406,11 @@ describeWithDb("admin systems actions", {}, (suite) => {
       .where(eq(tables.systems.systemName, NEW_NAME));
     const [story] = await db
       .insert(tables.stories)
-      .values({ title: STORY_TITLE, idSystem: made.idSystem, idCreatedByUser: admin })
+      .values({
+        title: STORY_TITLE,
+        idSystem: made.idSystem,
+        idCreatedByUser: admin,
+      })
       .returning({ idStory: tables.stories.idStory });
 
     expect(await actions.sa_deleteSystem(made.idSystem)).toEqual({
@@ -318,11 +418,13 @@ describeWithDb("admin systems actions", {}, (suite) => {
       error: "1 story is run in it, so it stays.",
     });
 
-    await db.delete(tables.stories).where(eq(tables.stories.idStory, story.idStory));
+    await db
+      .delete(tables.stories)
+      .where(eq(tables.stories.idStory, story.idStory));
     expect(await actions.sa_deleteSystem(made.idSystem)).toEqual({ ok: true });
-    expect((await actions.sa_listAdminSystems()).map((s) => s.idSystem)).not.toContain(
-      made.idSystem,
-    );
+    expect(
+      (await actions.sa_listAdminSystems()).map((s) => s.idSystem),
+    ).not.toContain(made.idSystem);
     expect(await actions.sa_deleteSystem(made.idSystem)).toEqual({
       ok: false,
       error: "That system is no longer there.",

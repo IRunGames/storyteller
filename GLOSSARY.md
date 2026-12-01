@@ -330,3 +330,119 @@ engineering skills consume this file.
   cover. On the Prep Work board each element's row shows, beside its
   status, a Cover pill that opens the cover full size and the count of its
   other pictures.
+
+## Decks and hands
+
+- **Deck design**: a deck as the application offers it (`deck_stocks`): name,
+  description, kind (Standard or Supply), card order, Spent cards return
+  directly, card types, cards, version and last edited. Kept by administrators
+  under Admin → Decks; it belongs to no system and no story, and is never dealt
+  from. A story plays with its own copy of one. An administrator's edit to a
+  design changes no story's deck.
+- **Card stock**: one card of a deck design (a `card_stocks` row).
+- **A system's decks**: the deck designs in a system's set
+  (`system_deck_stocks`), kept by administrators on the system's page. A new
+  story of the system gets a copy of each, made with the story. A design added
+  to the set later reaches an existing story only when its storyteller imports
+  it, from the system's decks on the story's Edit story page; taking a design
+  out of the set leaves the copies already made.
+- **Deck**: one of a story's decks (`decks`), a copy of a deck design or made
+  from nothing, kept by the story's storyteller on `/stories/[id]/decks`. It
+  has a design's fields, plus the design and the design's version it was
+  copied from (or last updated to), and the storyteller may change any of it.
+  A Supply is dealt from without running out, or until its copies do; a
+  Standard deck holds one copy of each card. A story may hold several copies
+  of one design, and the story's decks are the decks it deals from. (A copy
+  here is not a Copy in the Stat blocks sense. Until 2026-11-30 a deck was
+  kept by a system, a story or neither, and system and catalog decks were
+  shared by every story; there are no shared decks now.)
+- **Deck card**: one card of a story's deck (a `deck_cards` row): what the deck
+  can deal, with its copies. It remembers the card stock it was copied from.
+  On screen a deck card, like a card stock, is simply a "card".
+- **Card**: one dealt copy of a deck card, in a hand or in its deck's discard
+  pile (a `cards` row).
+- **Card type**: a category of card within one deck (`s_card_types`: Cleric,
+  Magic User, and so on), kept in the deck's form. A design's card types and a
+  story deck's are separate rows: a copy gets copies of its design's. A card
+  may carry one of its own deck's types.
+- **Version**: how many saves a deck design or a deck has had, from 1 ("v5").
+  Any save to the deck, its cards or its card types raises it by one, once per
+  save however many rows it touches; dealing and play never do, and a new copy
+  starts at 1. A copy says where it came from: "Copied from Basic D&D Spells
+  v3 · the design is now v5", "Copied from Basic D&D Spells v3" while the
+  design has not moved, or "Copied from a deleted design".
+- **Last edited**: when a deck design or a deck was last saved, stamped with
+  its version ("v5 · edited Nov 30, 2026").
+- **Update**: take some of what a copy's design changed since the copy's
+  version, in the Update dialog, opened from the copy's line on the story's
+  Decks page or from the system's decks on Edit story. Each item, the deck's
+  settings, a card type or a card, is new in the design (ticked), changed in
+  the design (ticked, unless the storyteller changed it too: "Changed by you
+  as well", unticked) or removed from the design (ticked, unless the
+  storyteller changed it). Not offered: what only the storyteller changed, a
+  design card they removed, and the story's own cards. New cards come by card
+  type, with a tick per type. Apply takes the ticked items whole and moves the
+  copy to the design's version, so a skipped change is offered again only
+  when the design changes it again; a skipped new card or card type is not
+  offered again, as one the storyteller removed, and a skipped removal leaves
+  the card or card type as the story's own. A card's place in the card order
+  is not a change. Taking a removal returns that card's dealt cards.
+- **Take everything**: make a copy its design again: settings, card types and
+  cards. The storyteller's changed cards are overwritten, cards they removed
+  or skipped come back, and their own cards and card types go, those cards'
+  dealt cards returning to the deck; dealt cards of the cards that stay stay
+  where they are. Asks first, saying how many of each.
+- **Kind**: what using a card does: Static, Spendable or Tappable
+  (`deck_cards.kind`, and `card_stocks.kind` on a design's). Not the deck's
+  kind, which is Standard or Supply.
+- **Face**: how a card looks, worked out when it is drawn and never stored. A card
+  with a picture shows it, with its title and text when it has them; a card with
+  none shows its text.
+- **Face image**: the picture address a card shows on its face
+  (`face_image_url`), a picture from elsewhere. An uploaded picture, the card's
+  cover, comes before it.
+- **Selectable**: a card that may be the active one in a hand
+  (`is_selectable`).
+- **Copies**: how many of a card a deck holds. One for a Standard deck; a number
+  or blank (without limit) for a Supply.
+- **Card order**: how a deck lists its cards, set on the deck: its Sort tags, then
+  its Sort by column, ascending or descending, then the id. Each card appears
+  once.
+- **Sort tags**: the deck's ordered list of tags. A card sorts under the first of
+  them it carries, in the list's order; cards carrying none come after, by their
+  own tags, and untagged last. With no list, cards sort by their tags
+  alphabetically. Sort by tags switches the whole step off.
+- **Manual order**: the sort column that follows `sort_order`, the position a card
+  is given by the up and down arrows in the deck's card table. Only a deck set to
+  it shows the arrows.
+- **Hand**: the cards held by one owner (a `hands` row). Its owner is an element,
+  in every scene; or a scene element, that copy in that scene alone, made on
+  demand and not copied from the element's, its cards going back to their decks
+  if the link is deleted. It may hold cards of any of the story's decks.
+- **Home deck**: the deck a hand's Draw takes from, chosen on the hand's settings.
+- **Layout**: how a hand shows its cards (`s_hand_types`). Four are offered:
+  Grid (a wrapping grid, the default), Row (one line that scrolls sideways),
+  Column (one column) and Stack (a pile showing its top card, which opens to show
+  all and closes again; open or closed is kept on the hand).
+- **Draw**: deal a number of cards at random from what is left in the hand's home
+  deck, weighted by copies left (a card without a limit weighs as one copy),
+  optionally only cards carrying a chosen tag.
+- **Pick**: deal chosen cards (a quantity each for a Supply) from a list in the
+  deck's card order, with a tag filter; the deck's discard pile is offered too.
+- **Spend**: use up a Spendable card, sending it to the discard pile. Discard does
+  the same for any card. A Supply set to Spent cards return directly puts the card
+  straight back in the supply instead.
+- **Discard pile**: a deck's dealt cards that are in no hand.
+- **Return to deck**: send a card straight back into its deck, undoing a deal.
+- **Tap / Untap / Untap all**: turn a Tappable card on its side, or back; Untap
+  all does so for every card in the hand. Not the Tapped status of a scene
+  element.
+- **Counter**: a card's own number, starting at its card's counter maximum and
+  nudged at the table.
+- **Piles**: where a deck's copies stand: In deck (copies less those out), In
+  hands, and Discard pile.
+- **Shuffle discard in**: put a deck's discard pile back into the deck.
+- **Reset deck**: put every card of a deck back, from every hand of the story as
+  well as the discard pile, except the hands of scene copies in completed scenes,
+  which keep their cards so a finished scene still shows how its hands ended.
+  Asks first.

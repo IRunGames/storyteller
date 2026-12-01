@@ -13,20 +13,36 @@ export const COVER_TAG = "cover";
  * attachment belongs to a story whether or not the story uses it.
  * SCENE_ELEMENT is an element's link to one scene (scene_elements): how the
  * element looks in that scene, whose cover its pill shows there instead of
- * the element's own picture.
+ * the element's own picture. CARD_STOCK is a deck design's card and
+ * DECK_CARD a story deck's card.
  */
 export type AttachmentKind =
-  "STORY" | "STORY_SESSION" | "STORY_SCENE" | "ELEMENT" | "SCENE_ELEMENT";
+  | "STORY"
+  | "STORY_SESSION"
+  | "STORY_SCENE"
+  | "ELEMENT"
+  | "SCENE_ELEMENT"
+  | "CARD_STOCK"
+  | "DECK_CARD";
 
 /**
  * The holders that pictures are attached to out of the story's pool by the
  * story attachment picker and the run page's library: a session (for its
  * cover, from its edit panel), a scene, an element (its own pictures, from
- * its edit page), or an element's link to a scene.
+ * its edit page), an element's link to a scene, or a card of one of the
+ * story's decks (from the card dialog). A design's card (CARD_STOCK) is
+ * listed too, but every request for one is refused for now: a design is no
+ * story's, and its cards take face image addresses until designs can hold
+ * pictures.
  */
 export type AttachHolderKind = Extract<
   AttachmentKind,
-  "STORY_SESSION" | "STORY_SCENE" | "ELEMENT" | "SCENE_ELEMENT"
+  | "STORY_SESSION"
+  | "STORY_SCENE"
+  | "ELEMENT"
+  | "SCENE_ELEMENT"
+  | "CARD_STOCK"
+  | "DECK_CARD"
 >;
 
 /** What a holder is called where an action speaks of it: "no longer be used by the scene". */
@@ -35,6 +51,8 @@ export const ATTACH_HOLDER_NOUNS: Record<AttachHolderKind, string> = {
   STORY_SCENE: "scene",
   ELEMENT: "element",
   SCENE_ELEMENT: "element",
+  CARD_STOCK: "card",
+  DECK_CARD: "card",
 };
 
 /**

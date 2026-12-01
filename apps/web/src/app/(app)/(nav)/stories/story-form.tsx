@@ -47,7 +47,11 @@ type Props = {
    * own stat block, which a change of system deletes. Absent for the New
    * story page: the same fields then start empty and create a story instead.
    */
-  story?: { idStory: number; values: StoryValues; hasOwnStatBlock: boolean };
+  story?: {
+    idStory: number;
+    values: StoryValues;
+    hasOwnStatBlock: boolean;
+  };
   /**
    * Where to go once a new story is made, when the page that linked here
    * said (stories/new/page.tsx); else the story's own page. Only read when
@@ -105,13 +109,17 @@ export function StoryForm({ systems, story, afterCreate }: Props) {
   // may drop it; it refuses a change of system otherwise. The select holds
   // a string and the saved system a number, so both are compared as text.
   const idSystem = useWatch({ control, name: "idSystem" });
-  const dropsStatBlock =
-    !!story?.hasOwnStatBlock && String(idSystem ?? "") !== String(story.values.idSystem ?? "");
+  const systemChanged = !!story && String(idSystem ?? "") !== String(story.values.idSystem ?? "");
+  const dropsStatBlock = !!story?.hasOwnStatBlock && systemChanged;
+  // A change of system costs the story nothing else: its decks are its own
+  // copies, and they stay as they are.
   const savedSystem = systems.find((system) => system.idSystem === story?.values.idSystem);
 
   async function onSubmit(values: StoryValues) {
     const result = story
-      ? await sa_updateStory(story.idStory, values, { dropStatBlock: dropsStatBlock })
+      ? await sa_updateStory(story.idStory, values, {
+          dropStatBlock: dropsStatBlock,
+        })
       : await sa_createStory(values, afterCreate);
 
     // On success the action redirects and this never runs. Anything that

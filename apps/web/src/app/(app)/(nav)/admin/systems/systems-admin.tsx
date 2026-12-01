@@ -8,6 +8,7 @@ import {
   HStack,
   IconButton,
   Input,
+  Link,
   Portal,
   Stack,
   Switch,
@@ -25,14 +26,15 @@ import { NewSystemDialog } from "./new-system-dialog";
 /**
  * The body of the administrators' Systems page: the New system button, and
  * a search box over the table of every system, each with the size of its stat block definition
- * (blank rather than 0, so the few systems with one stand out) and a pencil
- * to its editor. The rows all came with the page, since the
+ * and of its set of deck designs, the latter linked to the system's page
+ * where the set is kept (blank rather than 0, so the few systems with any
+ * stand out) and a pencil to its editor. The rows all came with the page, since the
  * table is a hundred-odd seeded systems and whatever storytellers add, so
  * the search is a filter here rather than a query, unlike the Users page's.
  * The rows are held in state so a new system shows, and a deleted one goes,
  * without a reload. A switch at the far end of the search line hides the
- * systems with no stats, so the few that have a stat block can be worked on
- * together; it is kept among the user's preferences, so the page comes back
+ * empty systems (no stats, no decks), so the few that have
+ * something can be worked on together; it is kept among the user's preferences, so the page comes back
  * as it was left.
  */
 export function SystemsAdmin({ systems: initial }: { systems: AdminSystem[] }) {
@@ -44,7 +46,7 @@ export function SystemsAdmin({ systems: initial }: { systems: AdminSystem[] }) {
   const needle = search.trim().toLowerCase();
   const visible = systems.filter(
     (system) =>
-      (showEmpty || system.statCount > 0) &&
+      (showEmpty || system.statCount > 0 || system.deckCount > 0) &&
       (!needle || system.label.toLowerCase().includes(needle)),
   );
 
@@ -52,7 +54,9 @@ export function SystemsAdmin({ systems: initial }: { systems: AdminSystem[] }) {
   // label after its own rather than at the end, where it would be lost.
   function add(system: AdminSystem) {
     setSystems((current) => {
-      const at = current.findIndex((row) => row.label.localeCompare(system.label) > 0);
+      const at = current.findIndex(
+        (row) => row.label.localeCompare(system.label) > 0,
+      );
       return at < 0 ? [...current, system] : current.toSpliced(at, 0, system);
     });
   }
@@ -63,7 +67,8 @@ export function SystemsAdmin({ systems: initial }: { systems: AdminSystem[] }) {
         <Stack gap="1">
           <Heading size="2xl">Systems</Heading>
           <Text color="fg.muted">
-            Every game system a story can be run in, and the stat block each one gives its elements.
+            Every game system a story can be run in, and the stat block each one
+            gives its elements.
           </Text>
         </Stack>
         <NewSystemDialog onCreated={add} />
@@ -93,7 +98,7 @@ export function SystemsAdmin({ systems: initial }: { systems: AdminSystem[] }) {
             <Switch.Control>
               <Switch.Thumb />
             </Switch.Control>
-            <Switch.Label>Show systems with no stats</Switch.Label>
+            <Switch.Label>Show empty systems</Switch.Label>
           </Switch.Root>
         </HStack>
 
@@ -104,6 +109,7 @@ export function SystemsAdmin({ systems: initial }: { systems: AdminSystem[] }) {
                 <Table.ColumnHeader>System</Table.ColumnHeader>
                 <Table.ColumnHeader textAlign="end">Groups</Table.ColumnHeader>
                 <Table.ColumnHeader textAlign="end">Stats</Table.ColumnHeader>
+                <Table.ColumnHeader textAlign="end">Decks</Table.ColumnHeader>
                 <Table.ColumnHeader w="1" />
                 <Table.ColumnHeader w="1" />
               </Table.Row>
@@ -112,10 +118,26 @@ export function SystemsAdmin({ systems: initial }: { systems: AdminSystem[] }) {
               {visible.map((system) => (
                 <Table.Row key={system.idSystem}>
                   <Table.Cell>{system.label}</Table.Cell>
-                  <Table.Cell textAlign="end">{system.groupCount || null}</Table.Cell>
-                  <Table.Cell textAlign="end">{system.statCount || null}</Table.Cell>
+                  <Table.Cell textAlign="end">
+                    {system.groupCount || null}
+                  </Table.Cell>
+                  <Table.Cell textAlign="end">
+                    {system.statCount || null}
+                  </Table.Cell>
+                  <Table.Cell textAlign="end">
+                    {system.deckCount > 0 && (
+                      <Link asChild>
+                        <NextLink href={`/admin/systems/${system.idSystem}`}>
+                          {system.deckCount}
+                        </NextLink>
+                      </Link>
+                    )}
+                  </Table.Cell>
                   <Table.Cell>
-                    <Tooltip.Root openDelay={200} positioning={{ placement: "top" }}>
+                    <Tooltip.Root
+                      openDelay={200}
+                      positioning={{ placement: "top" }}
+                    >
                       <Tooltip.Trigger asChild>
                         <IconButton
                           asChild
@@ -140,7 +162,9 @@ export function SystemsAdmin({ systems: initial }: { systems: AdminSystem[] }) {
                       system={system}
                       onDeleted={() =>
                         setSystems((current) =>
-                          current.filter((row) => row.idSystem !== system.idSystem),
+                          current.filter(
+                            (row) => row.idSystem !== system.idSystem,
+                          ),
                         )
                       }
                     />
@@ -156,10 +180,10 @@ export function SystemsAdmin({ systems: initial }: { systems: AdminSystem[] }) {
             {needle
               ? showEmpty
                 ? "No systems match."
-                : "No systems with stats match."
+                : "No systems with stats or decks match."
               : showEmpty
                 ? "No systems yet."
-                : "No systems have stats yet."}
+                : "No systems have stats or decks yet."}
           </Text>
         )}
       </Box>

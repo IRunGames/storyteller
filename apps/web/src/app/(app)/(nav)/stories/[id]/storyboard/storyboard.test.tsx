@@ -296,6 +296,7 @@ describe("Storyboard", () => {
       ["Overview", "/stories/7"],
       ["Edit", "/stories/7/edit"],
       ["Library", "/stories/7/library"],
+      ["Decks", "/stories/7/decks"],
       ["Build scenes", "/stories/7/scenes"],
       ["Play", null],
     ]);

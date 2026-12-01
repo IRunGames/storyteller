@@ -1,7 +1,8 @@
 /*
 Keeps a use inside its attachment's story. The holder's story is worked out
 from kind and external_id (a story is its own; a session, a scene or an
-element names theirs; a scene element's is its scene's), written into
+element names theirs; a scene element's is its scene's; a story deck's card's
+is its deck's; a deck design's card has none, and is refused), written into
 attachment_uses.id_story, and held
 against attachments.id_story: a use of another story's picture raises. An
 attachment with no story yet (a create form's upload, not yet claimed) is
@@ -41,6 +42,18 @@ BEGIN
             FROM scene_elements se
                      JOIN story_scenes s ON s.id_story_scene = se.id_story_scene
             WHERE se.id_scene_element = NEW.external_id;
+        WHEN 'CARD_STOCK' THEN
+            -- A deck design's card. A design belongs to no story, and its
+            -- cards use a face image address until designs can hold
+            -- uploaded pictures, so the use is refused here rather than
+            -- claiming the picture for no story.
+            RAISE EXCEPTION 'Pictures on a deck design''s cards are not supported yet.';
+        WHEN 'DECK_CARD' THEN
+            -- A story deck's card: the deck's story.
+            SELECT d.id_story INTO holder_story
+            FROM deck_cards dc
+                     JOIN decks d ON d.id_deck = dc.id_deck
+            WHERE dc.id_deck_card = NEW.external_id;
     END CASE;
 
     SELECT id_story INTO file_story

@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import { expect } from "expect";
 
 import {
+  attachHolderKindSchema,
   attachmentFileSchema,
   attachmentIdsSchema,
   attachmentTagsSchema,
@@ -61,6 +62,21 @@ describe("attachmentKindSchema", () => {
   it("refuses anything else", () => {
     expect(attachmentKindSchema.safeParse("SCENE").success).toBe(false);
     expect(attachmentKindSchema.safeParse("").success).toBe(false);
+  });
+
+  it("knows a story deck's card as well as a design's", () => {
+    expect(attachmentKindSchema.safeParse("DECK_CARD").success).toBe(true);
+    expect(attachmentKindSchema.safeParse("CARD_STOCK").success).toBe(true);
+  });
+});
+
+describe("attachHolderKindSchema", () => {
+  it("takes a story deck's card as a holder", () => {
+    expect(attachHolderKindSchema.safeParse("DECK_CARD").success).toBe(true);
+  });
+
+  it("refuses the story itself, which is no holder", () => {
+    expect(attachHolderKindSchema.safeParse("STORY").success).toBe(false);
   });
 });
 

@@ -150,4 +150,7 @@
         (-118, 'Grandpa''s Farm',                       '1e',                     NULL),
         (-119, 'Scene Thieves',                         '1e',                     NULL),
         (-120, 'Single Unique Power',                   '1e',                     NULL),
-        (-121, 'Wishless',                              '1e',                     NULL);
+        (-121, 'Wishless',                              '1e',                     NULL),
+        -- First inserted by migrations/20261130181729_add_basic_dnd_system.sql,
+        -- with its stat block template and the Basic D&D Spells deck.
+        (-122, 'Dungeons & Dragons',                    'Basic',                  NULL);

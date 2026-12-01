@@ -18,4 +18,12 @@ describe("SystemHeading", () => {
     expect(back.firstElementChild?.tagName.toLowerCase()).toBe("svg");
     expect(within(back).getByText("Back to systems")).toBeInTheDocument();
   });
+
+  it("holds no other links: decks and card types live in the Decks card", () => {
+    renderWithProviders(<SystemHeading label="Palladium" />);
+
+    expect(screen.getAllByRole("link").map((link) => link.textContent?.trim())).toEqual([
+      "Back to systems",
+    ]);
+  });
 });

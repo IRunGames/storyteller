@@ -5,38 +5,73 @@ import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
 import { toaster } from "@/components/ui/toaster";
-import type { AdminSystem, CreateSystemResult, DeleteSystemResult } from "./actions";
+import type {
+  AdminSystem,
+  CreateSystemResult,
+  DeleteSystemResult,
+} from "./actions";
 
 // Sorted by label, as the action lists them.
 const systems: AdminSystem[] = [
-  { idSystem: -91, label: "Cypher System · Numenera (Revised)", groupCount: 0, statCount: 0 },
+  {
+    idSystem: -91,
+    label: "Cypher System · Numenera (Revised)",
+    groupCount: 0,
+    statCount: 0,
+    deckCount: 0,
+  },
   {
     idSystem: -90,
     label: "Palladium Fantasy Role-Playing Game (2e)",
     groupCount: 4,
     statCount: 14,
+    deckCount: 0,
+  },
+  // No stats, but designs in its set: not empty.
+  {
+    idSystem: -89,
+    label: "Tarot Fixture System",
+    groupCount: 0,
+    statCount: 0,
+    deckCount: 3,
   },
 ];
 
-const sa_createSystem = mock.fn<(input: unknown) => Promise<CreateSystemResult>>(async () => ({
+const sa_createSystem = mock.fn<
+  (input: unknown) => Promise<CreateSystemResult>
+>(async () => ({
   ok: true,
-  system: { idSystem: 7, label: "GURPS (4e)", groupCount: 0, statCount: 0 },
+  system: {
+    idSystem: 7,
+    label: "GURPS (4e)",
+    groupCount: 0,
+    statCount: 0,
+    deckCount: 0,
+  },
 }));
 
-const sa_deleteSystem = mock.fn<(idSystem: number) => Promise<DeleteSystemResult>>(async () => ({
+const sa_deleteSystem = mock.fn<
+  (idSystem: number) => Promise<DeleteSystemResult>
+>(async () => ({
   ok: true,
 }));
 
-const sa_setUserPreference = mock.fn(async (_input: { key: string; value: unknown }) => ({
-  ok: true as const,
-}));
+const sa_setUserPreference = mock.fn(
+  async (_input: { key: string; value: unknown }) => ({
+    ok: true as const,
+  }),
+);
 
 let SystemsAdmin: typeof import("./systems-admin").SystemsAdmin;
-type PreferencesModule = typeof import("@/components/preferences/user-preferences-provider");
+type PreferencesModule =
+  typeof import("@/components/preferences/user-preferences-provider");
 let UserPreferencesProvider: PreferencesModule["UserPreferencesProvider"];
 
 /** The page as the app mounts it, under the user's preferences. */
-const renderPage = (preferences: Record<string, boolean> = {}, rows = systems) =>
+const renderPage = (
+  preferences: Record<string, boolean> = {},
+  rows = systems,
+) =>
   renderWithProviders(
     <UserPreferencesProvider preferences={preferences}>
       <SystemsAdmin systems={rows} />
@@ -49,7 +84,10 @@ const bodyLabels = () => {
   const [, body] = within(table).getAllByRole("rowgroup", { hidden: true });
   return within(body)
     .getAllByRole("row", { hidden: true })
-    .map((row) => within(row).getAllByRole("cell", { hidden: true })[0].textContent);
+    .map(
+      (row) =>
+        within(row).getAllByRole("cell", { hidden: true })[0].textContent,
+    );
 };
 
 describe("SystemsAdmin", () => {
@@ -57,7 +95,9 @@ describe("SystemsAdmin", () => {
     mock.module("./actions", {
       namedExports: { sa_createSystem, sa_deleteSystem },
     });
-    mock.module("@/components/preferences/actions", { namedExports: { sa_setUserPreference } });
+    mock.module("@/components/preferences/actions", {
+      namedExports: { sa_setUserPreference },
+    });
     ({ SystemsAdmin } = await import("./systems-admin"));
     ({ UserPreferencesProvider } =
       await import("@/components/preferences/user-preferences-provider"));
@@ -72,37 +112,64 @@ describe("SystemsAdmin", () => {
 
   it("shows the counts of a definition, and nothing at all for a system without one", () => {
     renderPage();
-    const rows = within(screen.getByRole("table", { name: "Systems" })).getAllByRole("row");
+    const rows = within(
+      screen.getByRole("table", { name: "Systems" }),
+    ).getAllByRole("row");
     const cells = (row: HTMLElement) =>
       within(row)
         .getAllByRole("cell")
         .map((cell) => cell.textContent);
-    expect(cells(rows[1]).slice(1, 3)).toEqual(["", ""]);
-    expect(cells(rows[2]).slice(1, 3)).toEqual(["4", "14"]);
+    expect(cells(rows[1]).slice(1, 4)).toEqual(["", "", ""]);
+    expect(cells(rows[2]).slice(1, 4)).toEqual(["4", "14", ""]);
+    expect(cells(rows[3]).slice(1, 4)).toEqual(["", "", "3"]);
+    // Systems keep no card types: those are each deck's own.
+    expect(
+      within(screen.getByRole("table", { name: "Systems" })).queryByRole(
+        "columnheader",
+        { name: "Card types" },
+      ),
+    ).toBeNull();
+  });
+
+  it("links a count of decks to the system's page, where its set is, and not a blank", () => {
+    renderPage();
+    expect(screen.getByRole("link", { name: "3" })).toHaveAttribute(
+      "href",
+      "/admin/systems/-89",
+    );
   });
 
   it("hides the systems with no stats from the switch at the end of the search line, and shows them again", async () => {
     const user = userEvent.setup();
     renderPage();
 
-    const toggle = screen.getByRole("switch", { name: "Show systems with no stats" });
+    const toggle = screen.getByRole("switch", { name: "Show empty systems" });
     // On to start with: every system, as before there was a switch.
     expect(toggle).toBeChecked();
     expect(bodyLabels()).toEqual([
       "Cypher System · Numenera (Revised)",
       "Palladium Fantasy Role-Playing Game (2e)",
+      "Tarot Fixture System",
     ]);
 
     await user.click(toggle);
     expect(toggle).not.toBeChecked();
-    expect(bodyLabels()).toEqual(["Palladium Fantasy Role-Playing Game (2e)"]);
-    // Kept among the user's preferences, for the next visit.
-    expect(sa_setUserPreference.mock.calls.map((call) => call.arguments[0])).toEqual([
-      { key: "admin.systems.showEmpty", value: false },
+    expect(bodyLabels()).toEqual([
+      "Palladium Fantasy Role-Playing Game (2e)",
+      "Tarot Fixture System",
     ]);
+    // Kept among the user's preferences, for the next visit.
+    expect(
+      sa_setUserPreference.mock.calls.map((call) => call.arguments[0]),
+    ).toEqual([{ key: "admin.systems.showEmpty", value: false }]);
     // The search still narrows what is left.
-    await user.type(screen.getByRole("searchbox", { name: "Search systems" }), "cypher");
-    expect(screen.getByText("No systems with stats match.")).toBeInTheDocument();
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search systems" }),
+      "cypher",
+    );
+    expect(
+      screen.getByText("No systems with stats or decks match."),
+    ).toBeInTheDocument();
 
     await user.click(toggle);
     expect(bodyLabels()).toEqual(["Cypher System · Numenera (Revised)"]);
@@ -114,8 +181,13 @@ describe("SystemsAdmin", () => {
 
   it("comes back with the switch as the user left it", () => {
     renderPage({ "admin.systems.showEmpty": false });
-    expect(screen.getByRole("switch", { name: "Show systems with no stats" })).not.toBeChecked();
-    expect(bodyLabels()).toEqual(["Palladium Fantasy Role-Playing Game (2e)"]);
+    expect(
+      screen.getByRole("switch", { name: "Show empty systems" }),
+    ).not.toBeChecked();
+    expect(bodyLabels()).toEqual([
+      "Palladium Fantasy Role-Playing Game (2e)",
+      "Tarot Fixture System",
+    ]);
   });
 
   it("makes a system from the New system dialog, and puts it in the list in order", async () => {
@@ -124,8 +196,14 @@ describe("SystemsAdmin", () => {
 
     await user.click(screen.getByRole("button", { name: "New system" }));
     const dialog = await screen.findByRole("dialog", { name: "New system" });
-    await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "GURPS");
-    await user.type(within(dialog).getByRole("textbox", { name: "Version (optional)" }), "4e");
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Name" }),
+      "GURPS",
+    );
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Version (optional)" }),
+      "4e",
+    );
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(sa_createSystem.mock.callCount()).toBe(1));
@@ -134,11 +212,14 @@ describe("SystemsAdmin", () => {
       systemVersion: "4e",
       variant: null,
     });
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
     expect(bodyLabels()).toEqual([
       "Cypher System · Numenera (Revised)",
       "GURPS (4e)",
       "Palladium Fantasy Role-Playing Game (2e)",
+      "Tarot Fixture System",
     ]);
   });
 
@@ -152,12 +233,17 @@ describe("SystemsAdmin", () => {
 
     await user.click(screen.getByRole("button", { name: "New system" }));
     const dialog = await screen.findByRole("dialog", { name: "New system" });
-    await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "GURPS");
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Name" }),
+      "GURPS",
+    );
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    expect(await within(dialog).findByText("There is already a GURPS (4e).")).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText("There is already a GURPS (4e)."),
+    ).toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(bodyLabels()).toHaveLength(2);
+    expect(bodyLabels()).toHaveLength(3);
   });
 
   it("asks for a name before calling the action", async () => {
@@ -167,7 +253,9 @@ describe("SystemsAdmin", () => {
     await user.click(screen.getByRole("button", { name: "New system" }));
     const dialog = await screen.findByRole("dialog", { name: "New system" });
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
-    expect(await within(dialog).findByText("Please enter a name.")).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText("Please enter a name."),
+    ).toBeInTheDocument();
     expect(sa_createSystem.mock.callCount()).toBe(0);
   });
 
@@ -176,18 +264,27 @@ describe("SystemsAdmin", () => {
     renderPage();
 
     await user.click(
-      screen.getByRole("button", { name: "Delete Cypher System · Numenera (Revised)" }),
+      screen.getByRole("button", {
+        name: "Delete Cypher System · Numenera (Revised)",
+      }),
     );
     const dialog = await screen.findByRole("dialog", {
       name: "Delete Cypher System · Numenera (Revised)?",
     });
-    expect(within(dialog).getByText(/This cannot be undone/)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/This cannot be undone/),
+    ).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
 
     await waitFor(() => expect(sa_deleteSystem.mock.callCount()).toBe(1));
     expect(sa_deleteSystem.mock.calls[0].arguments).toEqual([-91]);
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(bodyLabels()).toEqual(["Palladium Fantasy Role-Playing Game (2e)"]);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(bodyLabels()).toEqual([
+      "Palladium Fantasy Role-Playing Game (2e)",
+      "Tarot Fixture System",
+    ]);
   });
 
   it("keeps the row and shows the refusal when a story is run in the system", async () => {
@@ -199,13 +296,15 @@ describe("SystemsAdmin", () => {
     renderPage();
 
     await user.click(
-      screen.getByRole("button", { name: "Delete Palladium Fantasy Role-Playing Game (2e)" }),
+      screen.getByRole("button", {
+        name: "Delete Palladium Fantasy Role-Playing Game (2e)",
+      }),
     );
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "1 story is run in it, so it stays.",
     );
-    expect(bodyLabels()).toHaveLength(2);
+    expect(bodyLabels()).toHaveLength(3);
   });
 });

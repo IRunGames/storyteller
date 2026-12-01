@@ -1,0 +1,212 @@
+import { before, beforeEach, describe, it, mock } from "node:test";
+import { expect } from "expect";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import { renderWithProviders } from "@/test/render";
+import type { Hand, HandCard } from "./actions";
+import type { HandDeck } from "@/lib/hands";
+import type { Deck, DeckCardData } from "@/components/decks/actions";
+import type { DeckOwner } from "@/lib/deck-schemas";
+
+const order = {
+  sortByTags: false,
+  sortTags: [],
+  sortColumn: "title" as const,
+  sortDescending: false,
+};
+const home: HandDeck = {
+  idDeck: 1,
+  name: "Abilities",
+  kind: "SUPPLY",
+  spentReturnsDirectly: false,
+  order,
+};
+
+const deckCard = (over: Partial<DeckCardData> = {}): DeckCardData => ({
+  id: 1,
+  idDeck: 1,
+  title: "Alpha",
+  description: "",
+  kind: "STATIC",
+  idCardType: null,
+  cardTypeTitle: null,
+  isSelectable: true,
+  tags: [],
+  copies: null,
+  counterMax: null,
+  sortOrder: null,
+  faceImageUrl: null,
+  coverUrl: null,
+  properties: {},
+  createdAt: new Date(0),
+  ...over,
+});
+
+const hand: Hand = {
+  idHand: 10,
+  idStory: 3,
+  owner: { idElement: 4 },
+  name: "Spell hand",
+  layout: "grid",
+  state: null,
+  idDeck: 1,
+  cards: [],
+  decks: [home],
+  canEdit: true,
+};
+
+const discarded: HandCard = {
+  ...deckCard({ id: 9, title: "Used" }),
+  idCard: 77,
+  isTapped: false,
+  counter: null,
+};
+
+const sa_getPickList = mock.fn(
+  async (_id: number, _idDeck: number): Promise<unknown> => ({
+    deck: home,
+    deckCards: [
+      { deckCard: deckCard({ id: 5, title: "Fireball" }), left: 4 },
+      {
+        deckCard: deckCard({ id: 6, title: "Shield", tags: ["ward"] }),
+        left: 0,
+      },
+    ],
+    discard: [discarded],
+  }),
+);
+const sa_pickCards = mock.fn(
+  async (_id: number, _input: unknown): Promise<unknown> => ({
+    ok: true,
+    hand,
+  }),
+);
+const sa_listDecks = mock.fn(
+  async (_owner: DeckOwner) =>
+    [{ idDeck: 2, name: "Loot" }] as unknown as Deck[],
+);
+
+let PickDialog: typeof import("./pick-dialog").PickDialog;
+
+describe("PickDialog", () => {
+  before(async () => {
+    mock.module("./actions", {
+      namedExports: { sa_getPickList, sa_pickCards },
+    });
+    mock.module("@/components/decks/actions", {
+      namedExports: { sa_listDecks },
+    });
+    ({ PickDialog } = await import("./pick-dialog"));
+  });
+
+  beforeEach(() => sa_pickCards.mock.resetCalls());
+
+  it("sends one pick with the quantity and the discarded card, and disables a card with none left", async () => {
+    const onPicked = mock.fn((_h: Hand) => {});
+    const onClose = mock.fn(() => {});
+    renderWithProviders(
+      <PickDialog hand={hand} onPicked={onPicked} onClose={onClose} />,
+    );
+    const quantity = await screen.findByLabelText("Quantity of Fireball");
+    expect(screen.getByText("4 left")).toBeDefined();
+    await userEvent.clear(quantity);
+    await userEvent.type(quantity, "2");
+    await userEvent.click(screen.getByRole("checkbox", { name: /Used/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Pick" }));
+    await waitFor(() =>
+      expect(sa_pickCards.mock.calls[0].arguments).toEqual([
+        10,
+        {
+          idDeck: 1,
+          deckCards: [{ idDeckCard: 5, quantity: 2 }],
+          fromDiscard: [77],
+        },
+      ]),
+    );
+    await waitFor(() => expect(onPicked.mock.calls.length).toBe(1));
+    expect(onClose.mock.calls.length).toBe(1);
+  });
+
+  it("disables a Standard card with 0 left", async () => {
+    const standard = { ...home, kind: "STANDARD" as const };
+    sa_getPickList.mock.mockImplementationOnce(async () => ({
+      deck: standard,
+      deckCards: [
+        {
+          deckCard: deckCard({ id: 6, title: "Shield" }),
+          left: 0,
+        },
+      ],
+      discard: [],
+    }));
+    renderWithProviders(
+      <PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />,
+    );
+    const box = await screen.findByRole("checkbox", { name: /Shield/ });
+    expect(box).toBeDisabled();
+  });
+
+  it("filters the cards by tag", async () => {
+    renderWithProviders(
+      <PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />,
+    );
+    await screen.findByLabelText("Quantity of Fireball");
+    await userEvent.selectOptions(screen.getByLabelText("Tag"), "ward");
+    expect(screen.queryByLabelText("Quantity of Fireball")).toBeNull();
+  });
+
+  it("lists the hand's decks first, then the story's others", async () => {
+    renderWithProviders(
+      <PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />,
+    );
+    await screen.findByLabelText("Quantity of Fireball");
+    expect(sa_listDecks.mock.calls.at(-1)?.arguments).toEqual([{ idStory: 3 }]);
+    const options = screen
+      .getAllByRole("option")
+      .map((o) => o.textContent)
+      .filter((t) => t === "Abilities" || t === "Loot");
+    expect(options).toEqual(["Abilities", "Loot"]);
+  });
+
+  it("shows a refusal in the dialog", async () => {
+    sa_pickCards.mock.mockImplementationOnce(async () => ({
+      ok: false,
+      error: "Not enough left.",
+    }));
+    renderWithProviders(
+      <PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />,
+    );
+    await userEvent.click(
+      await screen.findByRole("checkbox", { name: /Used/ }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Pick" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Not enough left.",
+    );
+  });
+
+  describe("a hand with no deck", () => {
+    const bare: Hand = { ...hand, idDeck: null, decks: [] };
+
+    it("says so when the story has no deck", async () => {
+      sa_listDecks.mock.mockImplementationOnce(async () => []);
+      renderWithProviders(
+        <PickDialog hand={bare} onPicked={() => {}} onClose={() => {}} />,
+      );
+      await screen.findByText("This story has no decks yet.");
+      expect(screen.queryByText("Loading the deck...")).toBeNull();
+    });
+
+    it("says so when the decks could not be listed", async () => {
+      sa_listDecks.mock.mockImplementationOnce(async () => {
+        throw new Error("down");
+      });
+      renderWithProviders(
+        <PickDialog hand={bare} onPicked={() => {}} onClose={() => {}} />,
+      );
+      await screen.findByText("The decks could not be listed. Try again.");
+      expect(screen.queryByText("Loading the deck...")).toBeNull();
+    });
+  });
+});

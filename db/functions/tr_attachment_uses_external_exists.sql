@@ -1,6 +1,6 @@
 /*
 Proves a use's holder row exists. external_id cannot be a foreign key because
-it points at one of five tables depending on kind, so this stands in for the
+it points at one of seven tables depending on kind, so this stands in for the
 constraint Postgres cannot express.
 */
 CREATE OR REPLACE FUNCTION tr_attachment_uses_external_exists() RETURNS trigger
@@ -25,6 +25,10 @@ BEGIN
             parent_table := 'elements';       parent_key := 'id_element';
         WHEN 'SCENE_ELEMENT' THEN
             parent_table := 'scene_elements'; parent_key := 'id_scene_element';
+        WHEN 'CARD_STOCK' THEN
+            parent_table := 'card_stocks';    parent_key := 'id_card_stock';
+        WHEN 'DECK_CARD' THEN
+            parent_table := 'deck_cards';     parent_key := 'id_deck_card';
     END CASE;
 
     EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I WHERE %I = $1)', parent_table, parent_key)

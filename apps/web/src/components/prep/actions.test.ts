@@ -1269,7 +1269,8 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
     // What deleting leans on: an element's scene links go with it, and an
     // attachment's uses go with the attachment (an element's uses go by
     // trigger, not by key). A picture's drawing goes with the file it is
-    // drawn on (sa_deleteAttachment asks first). Nothing else points at
+    // drawn on (sa_deleteAttachment asks first). An element's hands go with
+    // it, and their cards with them. Nothing else points at
     // either table; a new key that does should say here what it does.
     it("cascades an element's scene links, and an attachment's uses and drawing", async () => {
       const keys = await db.execute<{ from_table: string; col: string; on_delete: string }>(sql`
@@ -1283,6 +1284,7 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
       expect(keys.rows).toEqual([
         { from_table: "attachment_annotations", col: "id_attachment", on_delete: "c" },
         { from_table: "attachment_uses", col: "id_attachment", on_delete: "c" },
+        { from_table: "hands", col: "id_element", on_delete: "c" },
         { from_table: "scene_elements", col: "id_element", on_delete: "c" },
       ]);
     });

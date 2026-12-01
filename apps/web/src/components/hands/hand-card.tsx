@@ -1,0 +1,155 @@
+"use client";
+
+import { useState } from "react";
+import { Badge, Box, Button, HStack, Stack, Text } from "@chakra-ui/react";
+import { Minus, Plus } from "lucide-react";
+import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
+import { CardFace } from "@/components/decks/card-face";
+import { FormError } from "@/components/forms/form-error";
+import type { Hand, HandCard } from "./actions";
+import type { HandDeck } from "@/lib/hands";
+import {
+  sa_discardCard,
+  sa_returnCard,
+  sa_setCardCounter,
+  sa_setCardTapped,
+  sa_spendCard,
+} from "./actions";
+
+type Result = { ok: true; hand: Hand } | { ok: false; error: string };
+
+type Props = {
+  card: HandCard;
+  deck: HandDeck;
+  canEdit: boolean;
+  onChanged: (hand: Hand) => void;
+};
+
+/**
+ * A dealt card with the buttons its kind allows: Tap or Untap (Tappable),
+ * Spend (Spendable), Discard, Return to deck, and a counter with − and + when
+ * it has a Counter max. A Tapped card is drawn turned a quarter inside a
+ * square slot that leaves room for it, with a Tapped badge. A refusal shows
+ * under the card; a success redraws from the hand the server sends back.
+ */
+export function HandCardView({ card, canEdit, onChanged }: Props) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function run(action: () => Promise<Result>) {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await action();
+      if (result.ok) onChanged(result.hand);
+      else setError(result.error);
+    } catch {
+      setError("That could not be done. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const counter = card.counter ?? 0;
+  const max = card.counterMax;
+
+  return (
+    <Stack
+      gap="2"
+      w="15rem"
+      align="center"
+      role="group"
+      aria-label={card.title}
+    >
+      <Box
+        w="15rem"
+        minH="15rem"
+        display="flex"
+        alignItems="center"
+        justifyContent="center"
+      >
+        <Box
+          data-testid={`card-${card.idCard}`}
+          style={{ transform: card.isTapped ? "rotate(90deg)" : undefined }}
+        >
+          <CardFace card={card} />
+        </Box>
+      </Box>
+      <HStack gap="1" wrap="wrap" justify="center">
+        {card.isTapped && <Badge colorPalette="orange">Tapped</Badge>}
+        {max !== null && (
+          <HStack gap="1">
+            {canEdit && (
+              <IconButtonWithTooltip
+                label={`Lower ${card.title}'s counter`}
+                portalled={false}
+                disabled={busy || counter <= 0}
+                onClick={() =>
+                  run(() => sa_setCardCounter(card.idCard, counter - 1))
+                }
+              >
+                <Minus />
+              </IconButtonWithTooltip>
+            )}
+            <Text textStyle="sm">{`${counter}/${max}`}</Text>
+            {canEdit && (
+              <IconButtonWithTooltip
+                label={`Raise ${card.title}'s counter`}
+                portalled={false}
+                disabled={busy || counter >= max}
+                onClick={() =>
+                  run(() => sa_setCardCounter(card.idCard, counter + 1))
+                }
+              >
+                <Plus />
+              </IconButtonWithTooltip>
+            )}
+          </HStack>
+        )}
+      </HStack>
+      {canEdit && (
+        <HStack gap="1" wrap="wrap" justify="center">
+          {card.kind === "TAPPABLE" && (
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                run(() => sa_setCardTapped(card.idCard, !card.isTapped))
+              }
+            >
+              {card.isTapped ? "Untap" : "Tap"}
+            </Button>
+          )}
+          {card.kind === "SPENDABLE" && (
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={busy}
+              onClick={() => run(() => sa_spendCard(card.idCard))}
+            >
+              Spend
+            </Button>
+          )}
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={busy}
+            onClick={() => run(() => sa_discardCard(card.idCard))}
+          >
+            Discard
+          </Button>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={busy}
+            onClick={() => run(() => sa_returnCard(card.idCard))}
+          >
+            Return to deck
+          </Button>
+        </HStack>
+      )}
+      <FormError message={error} size="sm" />
+    </Stack>
+  );
+}

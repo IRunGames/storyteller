@@ -182,6 +182,7 @@ describe("StoryDetails", () => {
       ["Overview", null],
       ["Edit", "/stories/-15/edit"],
       ["Library", "/stories/-15/library"],
+      ["Decks", "/stories/-15/decks"],
       ["Build scenes", "/stories/-15/scenes"],
       ["Play", null],
     ]);

@@ -8,6 +8,7 @@ import { db, schema } from "@/db";
 import { attachmentFogActive, attachmentFogCovered } from "@/db/attachment-url";
 import { clearCover, setCover, useIsCover } from "@/db/covers";
 import {
+  ownedDeckCard,
   ownedElement,
   ownedScene,
   ownedSceneElement,
@@ -56,7 +57,9 @@ type HolderAccess = { idStory: number; refused: null } | { idStory: null; refuse
  * part of the record of what was played and so take no change
  * (SCENE_LOCKED_STATUS), as every other write to a link is held. A story is
  * its own; a session, a scene or an element names theirs; a scene element's
- * is its scene's, as tr_attachment_uses_same_story reads it. The
+ * is its scene's, and a deck card's is its deck's, as
+ * tr_attachment_uses_same_story reads it. A design's card is no story's and
+ * is always refused. The
  * exists-trigger (tr_biu_attachment_uses_external_exists) only proves the
  * holder row is there; it is a backstop against a bad id, never the
  * authorisation. A scene's own pictures are not locked: the storyteller
@@ -87,6 +90,14 @@ async function holderStory(
       const link = await ownedSceneElement(userId, idExternal, options);
       return link.ok ? found(link.link.idStory) : { idStory: null, refused: link.reason };
     }
+    case "DECK_CARD":
+      return found((await ownedDeckCard(userId, idExternal))?.idStory);
+    case "CARD_STOCK":
+      // A design's card: a design belongs to the application, not to a
+      // story, and its cards take face image addresses until designs can
+      // hold pictures, so no storyteller attaches to one. The database
+      // refuses the use too (tr_attachment_uses_same_story).
+      return notYours;
   }
 }
 

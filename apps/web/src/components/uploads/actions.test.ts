@@ -1310,4 +1310,166 @@ describeWithDb("attachment actions", { email: TEST_USER_EMAIL }, (suite) => {
       }
     });
   });
+
+  describe("a card's pictures", () => {
+    // A card of a deck of the test user's story, one of a deck of OTHER_USER's
+    // story, and a design's card (a design is the application's, and its cards
+    // take face image addresses rather than pictures for now). The story decks
+    // go with their stories, but OTHER_STORY_ID is a seed, so they are removed
+    // by id here, as the design is.
+    let ownCard = 0;
+    let otherCard = 0;
+    let designCard = 0;
+    const deckIds: number[] = [];
+    let designId = 0;
+
+    before(async () => {
+      const makeCard = async (idStory: number) => {
+        const [deck] = await db
+          .insert(tables.decks)
+          .values({ name: "Attachment fixture deck", idStory, idCreatedByUser: testUser })
+          .returning({ id: tables.decks.idDeck });
+        deckIds.push(deck.id);
+        const [card] = await db
+          .insert(tables.deckCards)
+          .values({ idDeck: deck.id, title: "Attachment fixture card", idCreatedByUser: testUser })
+          .returning({ id: tables.deckCards.idDeckCard });
+        return card.id;
+      };
+      ownCard = await makeCard(storyId);
+      otherCard = await makeCard(OTHER_STORY_ID);
+      const [design] = await db
+        .insert(tables.deckStocks)
+        .values({ name: "Attachment fixture design", idCreatedByUser: testUser })
+        .returning({ id: tables.deckStocks.idDeckStock });
+      designId = design.id;
+      const [stock] = await db
+        .insert(tables.cardStocks)
+        .values({ idDeckStock: designId, title: "Attachment fixture card", idCreatedByUser: testUser })
+        .returning({ id: tables.cardStocks.idCardStock });
+      designCard = stock.id;
+    });
+
+    after(async () => {
+      if (deckIds.length > 0) {
+        await db.delete(tables.decks).where(inArray(tables.decks.idDeck, deckIds));
+      }
+      if (designId) {
+        await db.delete(tables.deckStocks).where(eq(tables.deckStocks.idDeckStock, designId));
+      }
+    });
+
+    it("a story deck's card takes a picture, the story's", async () => {
+      const result = await actions.sa_createAttachment({
+        kind: "DECK_CARD",
+        idExternal: ownCard,
+        url: "https://example.com/card.jpg",
+      });
+      created.push(result.idAttachment);
+      const uses = await usesOf(result.idAttachment);
+      expect(uses).toHaveLength(1);
+      expect(uses[0]).toMatchObject({
+        kind: "DECK_CARD",
+        idExternal: ownCard,
+        idStory: storyId,
+      });
+    });
+
+    it("a story deck's card takes the story's pictures from the picker, and its cover", async () => {
+      const file = await insertAttachment({
+        status: "READY",
+        url: "https://example.com/picked.jpg",
+        idStory: storyId,
+        idCreatedByUser: testUser,
+      });
+      expect(await actions.sa_attachToHolder("DECK_CARD", ownCard, [file.id])).toEqual({
+        ok: true,
+        attached: [file.id],
+      });
+      expect(await actions.sa_attachAsCover("DECK_CARD", ownCard, file.id)).toEqual({
+        ok: true,
+        url: "https://example.com/picked.jpg",
+      });
+      expect(
+        (await usesOf(file.id)).filter((use) => use.kind === "DECK_CARD"),
+      ).toEqual([expect.objectContaining({ idExternal: ownCard, tags: ["cover"] })]);
+      expect(await actions.sa_detachFromHolder("DECK_CARD", ownCard, [file.id])).toEqual({
+        ok: true,
+        detached: [file.id],
+      });
+    });
+
+    it("another storyteller's card is refused", async () => {
+      await expect(
+        actions.sa_createAttachment({
+          kind: "DECK_CARD",
+          idExternal: otherCard,
+          url: "https://example.com/theirs.jpg",
+        }),
+      ).rejects.toThrow(/not yours|access/i);
+      const file = await insertAttachment({
+        status: "READY",
+        url: "https://example.com/mine.jpg",
+        idStory: storyId,
+        idCreatedByUser: testUser,
+      });
+      expect(await actions.sa_attachToHolder("DECK_CARD", otherCard, [file.id])).toEqual({
+        ok: false,
+        error: "You do not have access to that story.",
+      });
+      expect(await usesOf(file.id)).toEqual([]);
+    });
+
+    it("a deck card that is not there is refused", async () => {
+      await expect(
+        actions.sa_createAttachment({
+          kind: "DECK_CARD",
+          idExternal: 2_000_000_000,
+          url: "https://example.com/nowhere.jpg",
+        }),
+      ).rejects.toThrow(/access/i);
+    });
+
+    it("a design's card is refused for now", async () => {
+      await expect(
+        actions.sa_createAttachment({
+          kind: "CARD_STOCK",
+          idExternal: designCard,
+          url: "https://example.com/design.jpg",
+        }),
+      ).rejects.toThrow(/access/i);
+    });
+
+    it("the database itself refuses a design's card", async () => {
+      const [file] = await db
+        .insert(tables.attachments)
+        .values({
+          status: "READY",
+          url: "https://example.com/direct.jpg",
+          idStory: storyId,
+          idCreatedByUser: testUser,
+        })
+        .returning({ id: tables.attachments.idAttachment });
+      created.push(file.id);
+      await expect(
+        db.insert(tables.attachmentUses).values({
+          idAttachment: file.id,
+          kind: "CARD_STOCK",
+          idExternal: designCard,
+          tags: [],
+          idCreatedByUser: testUser,
+        }),
+      ).rejects.toThrow();
+    });
+
+    it("deleting the card takes its uses with it", async () => {
+      const file = await insertAttachment(
+        { status: "READY", url: "https://example.com/gone.jpg", idCreatedByUser: testUser },
+        [{ kind: "DECK_CARD", idExternal: ownCard }],
+      );
+      expect(await usesOf(file.id)).toHaveLength(1);
+      await db.delete(tables.deckCards).where(eq(tables.deckCards.idDeckCard, ownCard));
+      expect(await usesOf(file.id)).toEqual([]);
+    });
+  });
 });

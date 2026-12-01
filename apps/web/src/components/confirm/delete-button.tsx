@@ -51,6 +51,12 @@ type Props = {
   done?: string | null;
   /** The inline line when the call throws; "{thing} could not be deleted. Try again." unless said. */
   failed?: string;
+  /**
+   * False draws the question and the tooltip where the button is rather than
+   * at the end of the page: inside a modal dialog, which makes everything
+   * outside itself inert.
+   */
+  portalled?: boolean;
 };
 
 /**
@@ -82,6 +88,7 @@ export function DeleteButton({
   onDeleted,
   done = `${thing} has been deleted.`,
   failed = `${thing} could not be deleted. Try again.`,
+  portalled = true,
 }: Props) {
   const triggerId = useId();
   const [open, setOpen] = useState(false);
@@ -141,11 +148,11 @@ export function DeleteButton({
       {trigger === "button" ? (
         <Popover.Trigger asChild>{button}</Popover.Trigger>
       ) : (
-        <WithTooltip tooltip={label} popoverTrigger={triggerId}>
+        <WithTooltip tooltip={label} popoverTrigger={triggerId} portalled={portalled}>
           {button}
         </WithTooltip>
       )}
-      <Portal>
+      <Portal disabled={!portalled}>
         <Popover.Positioner>
           <Popover.Content w="sm">
             <Popover.Arrow />

@@ -15,6 +15,8 @@ import { ElementHistory } from "@/components/elements/element-history";
 import { sa_getStatBlocks, type ElementStatBlock } from "@/components/stat-blocks/actions";
 import { ElementStatBlocks } from "@/components/stat-blocks/stat-block-view";
 import { useSceneItemsContext } from "@/components/table-shell/scene-items-context";
+import { HandsSection } from "@/components/hands/hands-section";
+import { handSectionsFor } from "./run-hand-sections";
 import { ElementStatBlocksFold } from "./element-stat-blocks-fold";
 import { RunElementForm } from "./run-element-form";
 import { ElementDetailRows } from "./run-element-detail";
@@ -387,6 +389,21 @@ export function RunElementPanel({
               rollAs={{ title: label, quiet: false }}
             />
           )}
+          {handSectionsFor({
+            idSceneElement,
+            linkIdSceneElement: loaded.link?.idSceneElement ?? null,
+            idElement: loaded.element.idElement,
+            locked: Boolean(locked),
+          }).map((section) => (
+            <HandsSection
+              key={section.heading}
+              idStory={idStory}
+              owner={section.owner}
+              heading={section.heading}
+              headingLevel={3}
+              canAdd={section.canAdd}
+            />
+          ))}
           <Separator />
           <ElementHistory idStory={idStory} idElement={idElement} idStoryScene={idStoryScene} />
         </Stack>

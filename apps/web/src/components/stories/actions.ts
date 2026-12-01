@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   exists,
@@ -21,6 +22,8 @@ import { z } from "zod";
 import { idSchema, offsetSchema, searchSchema, titleSchema } from "@/lib/schemas";
 import { db, schema } from "@/db";
 import { attachmentUrl } from "@/db/attachment-url";
+import { copyDesign } from "@/db/decks";
+import type { DesignChoice } from "@/components/decks/actions";
 import { createInvitation, emailInvitation } from "@/db/invitations";
 import { removeSeat } from "@/db/seats";
 import { ownedSession, ownedStory, storyAccess, storyReadership } from "@/db/story-access";
@@ -68,8 +71,12 @@ import { isAdministrator } from "@/lib/user-types";
 import { activeStoryLimit, activeStoryLimitMessage, type StoryAllowance } from "@/lib/story-limits";
 
 const {
+  cardStocks,
+  deckStocks,
+  decks,
   invitations,
   stories,
+  systemDeckStocks,
   systems,
   storyPlayers,
   storyFavorites,
@@ -894,6 +901,24 @@ export async function sa_getStoryAllowance(): Promise<StoryAllowance> {
 }
 
 /**
+ * The designs in a system's set, in the set's order (its sort_order, then the
+ * design's name, then its id): the order a new story gets its copies in, and
+ * the Edit story page lists them in.
+ */
+function systemSet(executor: Tx | typeof db, idSystem: number) {
+  return executor
+    .select({
+      idDeckStock: deckStocks.idDeckStock,
+      name: deckStocks.name,
+      version: deckStocks.version,
+    })
+    .from(systemDeckStocks)
+    .innerJoin(deckStocks, eq(deckStocks.idDeckStock, systemDeckStocks.idDeckStock))
+    .where(eq(systemDeckStocks.idSystem, idSystem))
+    .orderBy(asc(systemDeckStocks.sortOrder), asc(deckStocks.name), asc(deckStocks.idDeckStock));
+}
+
+/**
  * Validates and inserts a new story owned by the caller, then redirects to
  * the story's own page, where its attachments are added: the New story form
  * has none, since there is no story to attach them to until this returns.
@@ -903,6 +928,10 @@ export async function sa_getStoryAllowance(): Promise<StoryAllowance> {
  * and anything else falls back to the story's page. Validation failures
  * come back as field errors for the form; on success the redirect throws,
  * so this never resolves with ok: true.
+ *
+ * A story of a system starts with its own copy of each deck design in the
+ * system's set (system_deck_stocks), made in the same transaction, so the
+ * story is never there without them.
  */
 export async function sa_createStory(
   input: unknown,
@@ -935,6 +964,17 @@ export async function sa_createStory(
           idUpdatedByUser: user.id,
         })
         .returning({ idStory: stories.idStory });
+      if (values.idSystem !== null) {
+        // The story row is this transaction's own until it commits, so it
+        // is held as an edit of its decks would hold it, and the copy locks
+        // only the design. The set's designs are taken FOR SHARE as they
+        // are read, the lock each copy takes, so none is deleted between
+        // the read and its copy.
+        const set = await systemSet(tx, values.idSystem).for("share", { of: deckStocks });
+        for (const { idDeckStock } of set) {
+          await copyDesign(tx, idDeckStock, story.idStory, user.id);
+        }
+      }
       return { story };
     },
   );
@@ -983,6 +1023,100 @@ export async function sa_getStoryForEdit(idStory: number): Promise<StoryValues |
 }
 
 /**
+ * What the Edit story page's section for the system's decks shows: the
+ * story's system, by its label, and each design in the system's set, in the
+ * set's order, with the story's copies of it.
+ */
+export type StorySystemDecks = {
+  /** Null for a story with no system. */
+  systemLabel: string | null;
+  designs: {
+    design: DesignChoice;
+    /** By name; copiedVersion is the design's version the copy was made at or last updated to. */
+    copies: { idDeck: number; name: string; copiedVersion: number }[];
+  }[];
+};
+
+/**
+ * The story's system's decks, for its storyteller's Edit story page: each
+ * design in the system's set, as Add a deck offers a design (its version,
+ * its cards, the sets it is in), and under it the story's copies of it, so
+ * the page can offer Update on a copy the design has moved past and Import
+ * for another copy. A copy of a design outside the set, or a deck made from
+ * nothing, is not listed here; the Decks page has every deck. A story with
+ * no system, or whose system's set is empty, has no designs. Null for a
+ * story the caller does not tell, as sa_getStoryForEdit answers.
+ */
+export async function sa_getStorySystemDecks(idStory: number): Promise<StorySystemDecks | null> {
+  const user = await requireAccount();
+
+  const id = idSchema.safeParse(idStory);
+  if (!id.success) return null;
+  const story = await ownedStory(user.id, id.data);
+  if (!story) return null;
+  if (story.idSystem === null) return { systemLabel: null, designs: [] };
+
+  const [[system], set] = await Promise.all([
+    db
+      .select({
+        systemName: systems.systemName,
+        systemVersion: systems.systemVersion,
+        variant: systems.variant,
+      })
+      .from(systems)
+      .where(eq(systems.idSystem, story.idSystem))
+      .limit(1),
+    systemSet(db, story.idSystem),
+  ]);
+  const label = system ? (systemLabel(system) ?? system.systemName) : null;
+  const ids = set.map((row) => row.idDeckStock);
+  if (!ids.length) return { systemLabel: label, designs: [] };
+
+  const [counted, inSets, copies] = await Promise.all([
+    db
+      .select({ idDeckStock: cardStocks.idDeckStock, n: count() })
+      .from(cardStocks)
+      .where(inArray(cardStocks.idDeckStock, ids))
+      .groupBy(cardStocks.idDeckStock),
+    db
+      .select({ idDeckStock: systemDeckStocks.idDeckStock, idSystem: systemDeckStocks.idSystem })
+      .from(systemDeckStocks)
+      .where(inArray(systemDeckStocks.idDeckStock, ids))
+      .orderBy(asc(systemDeckStocks.idSystem)),
+    db
+      .select({
+        idDeck: decks.idDeck,
+        name: decks.name,
+        idDeckStock: decks.idDeckStock,
+        copiedVersion: decks.deckStockVersion,
+      })
+      .from(decks)
+      .where(and(eq(decks.idStory, story.idStory), inArray(decks.idDeckStock, ids)))
+      .orderBy(asc(decks.name), asc(decks.idDeck)),
+  ]);
+  const cardCounts = new Map(counted.map((row) => [row.idDeckStock, Number(row.n)]));
+  return {
+    systemLabel: label,
+    designs: set.map((design) => ({
+      design: {
+        ...design,
+        cardCount: cardCounts.get(design.idDeckStock) ?? 0,
+        systemIds: inSets
+          .filter((row) => row.idDeckStock === design.idDeckStock)
+          .map((row) => row.idSystem),
+      },
+      // A copy always records the design version it came from; one that
+      // somehow did not could not say what Update would offer, so it is left out.
+      copies: copies.flatMap((copy) =>
+        copy.idDeckStock === design.idDeckStock && copy.copiedVersion !== null
+          ? [{ idDeck: copy.idDeck, name: copy.name, copiedVersion: copy.copiedVersion }]
+          : [],
+      ),
+    })),
+  };
+}
+
+/**
  * Validates and saves the edit form over a story the caller created, then
  * redirects to the story's page. The story is read first as the caller's
  * (ownedStoryId), by the id of the s_users row requireAccount() loaded,
@@ -997,6 +1131,9 @@ export async function sa_getStoryForEdit(idStory: number): Promise<StoryValues |
  * change of system is refused on the System field and nothing is saved, so
  * a form opened before the copy was made cannot delete it unwarned. The
  * check is in the UPDATE's WHERE, so a copy made after the read is kept too.
+ *
+ * A change of system takes nothing else: the story's decks are its own, and
+ * the new system's set is not copied in (the storyteller adds those decks).
  */
 export async function sa_updateStory(
   idStory: number,
@@ -1017,7 +1154,9 @@ export async function sa_updateStory(
   const systemChanges = sql`${stories.idSystem} IS DISTINCT FROM ${values.idSystem}::integer`;
   const owned = and(eq(stories.idStory, id), eq(stories.idCreatedByUser, user.id));
   const result = await db.transaction(
-    async (tx): Promise<{ refused: string } | { updated: { idStory: number }[] }> => {
+    async (
+      tx,
+    ): Promise<{ refused: string } | { updated: { idStory: number }[] }> => {
       // A retired or archived story saved as active comes back, and counts
       // against the storyteller's limit (lib/story-limits.ts); the refusal
       // is the form's own error, shown above its buttons.

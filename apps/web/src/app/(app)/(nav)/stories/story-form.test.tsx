@@ -20,7 +20,11 @@ const sa_createStory =
   mock.fn<(values: StoryValues, afterCreate?: string) => Promise<Result>>(noErrors);
 const sa_updateStory =
   mock.fn<
-    (idStory: number, values: StoryValues, options: { dropStatBlock: boolean }) => Promise<Result>
+    (
+      idStory: number,
+      values: StoryValues,
+      options: { dropStatBlock: boolean },
+    ) => Promise<Result>
   >(noErrors);
 
 let StoryForm: typeof import("./story-form").StoryForm;
@@ -192,6 +196,24 @@ describe("StoryForm", () => {
     await user.selectOptions(screen.getByLabelText(/System/), "-6");
     expect(screen.queryByText(/It was copied from/)).toBeNull();
     expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
+  });
+
+  it("says nothing about decks when the system changes: the story keeps its own", async () => {
+    const user = userEvent.setup();
+
+    renderWithProviders(<StoryForm systems={systems} story={existing} />);
+    await user.selectOptions(screen.getByLabelText(/System/), "-26");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/decks/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(sa_updateStory.mock.callCount()).toBe(1));
+    expect(sa_updateStory.mock.calls[0].arguments).toEqual([
+      -15,
+      { ...existing.values, idSystem: -26 },
+      { dropStatBlock: false },
+    ]);
   });
 
   it("changes the system of a story with no stat block of its own without a warning", async () => {

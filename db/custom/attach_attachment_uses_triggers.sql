@@ -33,3 +33,11 @@ CREATE OR REPLACE TRIGGER tr_ad_elements_attachment_uses
 CREATE OR REPLACE TRIGGER tr_ad_scene_elements_attachment_uses
     AFTER DELETE ON scene_elements
     FOR EACH ROW EXECUTE FUNCTION tr_attachment_uses_delete_for_parent('SCENE_ELEMENT', 'id_scene_element');
+
+CREATE OR REPLACE TRIGGER tr_ad_card_stocks_attachment_uses
+    AFTER DELETE ON card_stocks
+    FOR EACH ROW EXECUTE FUNCTION tr_attachment_uses_delete_for_parent('CARD_STOCK', 'id_card_stock');
+
+CREATE OR REPLACE TRIGGER tr_ad_deck_cards_attachment_uses
+    AFTER DELETE ON deck_cards
+    FOR EACH ROW EXECUTE FUNCTION tr_attachment_uses_delete_for_parent('DECK_CARD', 'id_deck_card');

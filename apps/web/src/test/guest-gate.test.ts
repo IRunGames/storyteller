@@ -152,6 +152,35 @@ describe("server actions and guests", () => {
     expect(ungated).toEqual([]);
   });
 
+  // The deck actions serve two owners, the designs and a story's decks, from
+  // four modules, and the Edit story page reads the story's system's designs
+  // with their copies from the stories' module; each of them is a POST like
+  // any other, so the scan has to reach them for the checks above to hold
+  // them to the gate.
+  it("finds the deck, card type, system set and update actions, and the story's system decks", () => {
+    const keys = new Set(found.map(({ key }) => key));
+    const deckActions = [
+      "components/decks/actions.ts sa_listDesigns",
+      "components/decks/actions.ts sa_addDeck",
+      "components/decks/actions.ts sa_saveCard",
+      "components/decks/actions.ts sa_deleteCard",
+      "components/decks/actions.ts sa_moveCard",
+      "components/decks/actions.ts sa_searchCards",
+      "components/decks/actions.ts sa_cardsOutOfCard",
+      "components/decks/card-type-actions.ts sa_listCardTypes",
+      "components/decks/card-type-actions.ts sa_saveCardType",
+      "components/decks/card-type-actions.ts sa_deleteCardType",
+      "components/decks/system-set-actions.ts sa_listSystemSet",
+      "components/decks/system-set-actions.ts sa_addToSystemSet",
+      "components/decks/system-set-actions.ts sa_removeFromSystemSet",
+      "components/decks/update-actions.ts sa_getDeckUpdate",
+      "components/decks/update-actions.ts sa_updateDeckFromDesign",
+      "components/decks/update-actions.ts sa_replaceDeckFromDesign",
+      "components/stories/actions.ts sa_getStorySystemDecks",
+    ];
+    expect(deckActions.filter((key) => !keys.has(key))).toEqual([]);
+  });
+
   it("names only actions that still exist", () => {
     const keys = new Set(found.map(({ key }) => key));
     const stale = [...GUEST_ACTIONS, ...UNGATED_ACTIONS].filter((key) => !keys.has(key));

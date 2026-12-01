@@ -1,8 +1,9 @@
 import { notFound } from "next/navigation";
-import { Container, Grid } from "@chakra-ui/react";
+import { Container, Grid, Stack } from "@chakra-ui/react";
 import { requireSession } from "@/lib/require-session";
 import { parseRouteId } from "@/lib/route-ids";
 import { ElementForm } from "@/components/prep/element-form";
+import { HandsSection } from "@/components/hands/hands-section";
 import { HolderPictures } from "@/components/uploads/holder-pictures";
 import { sa_getElementForEdit, sa_listStatBlockSystems } from "@/components/prep/actions";
 
@@ -21,7 +22,8 @@ export const maxDuration = 60;
 // pictures (HolderPictures), its cover set apart, each uploaded one with its
 // annotation controls. The pictures take effect at once rather than on
 // Save, each saved the moment it is added; the columns stack as the page
-// narrows.
+// narrows. Under the pictures, its hands (HandsSection), made and played
+// from here as well as at the table.
 export default async function EditElementPage({ params }: { params: Promise<{ id: string }> }) {
   await requireSession();
 
@@ -45,12 +47,20 @@ export default async function EditElementPage({ params }: { params: Promise<{ id
           element={{ idElement, values: element.values }}
           statBlockSystems={statBlockSystems}
         />
-        <HolderPictures
-          idStory={element.idStory}
-          holder={{ kind: "ELEMENT", idExternal: idElement }}
-          headingLevel={2}
-          canAnnotate
-        />
+        <Stack gap="8">
+          <HolderPictures
+            idStory={element.idStory}
+            holder={{ kind: "ELEMENT", idExternal: idElement }}
+            headingLevel={2}
+            canAnnotate
+          />
+          <HandsSection
+            idStory={element.idStory}
+            owner={{ idElement }}
+            heading="Hands"
+            headingLevel={2}
+          />
+        </Stack>
       </Grid>
     </Container>
   );

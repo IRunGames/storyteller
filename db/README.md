@@ -143,7 +143,8 @@ records what the table needs, runs only the procedures those needs call for,
 and indexes every foreign key. Its other switches add the rest:
 `p_archival` (`is_archived`, `archived_at`, `id_archived_by_user` and the
 triggers that keep them in step), `p_system_fields` (`system_by`, `system_at`,
-`system_id`, nullable with no default), `p_activity_log`, `p_tags`, `p_kind_values`,
+`system_id`, nullable with no default), `p_activity_log`, `p_tags`, `p_kind_values` (a new kind
+column is NOT NULL, defaulting to the first value listed),
 `p_status_workflow_ids` (see [`STATUS_WORKFLOWS.md`](STATUS_WORKFLOWS.md)) and `p_search_fields`;
 [`procedures/_p_set_and_update_table_features.sql`](procedures/_p_set_and_update_table_features.sql)
 describes each. Copy [`custom/create_invitations_table.sql`](custom/create_invitations_table.sql)
@@ -152,6 +153,15 @@ with a status workflow, and [`custom/create_elements_table.sql`](custom/create_e
 for one with a kind, tags, an activity log and a workflow. Older scripts
 (`create_story_favorites_table.sql`, `create_news_table.sql`) spell the same steps out by hand;
 don't copy that form.
+
+To rename a table, call `_p_rename_table(p_old_table, p_new_table, p_old_id_column,
+p_new_id_column, p_rename_foreign_keys DEFAULT FALSE)`. It renames the table and its id column,
+the id's sequence, the constraints and indexes named after them, the enums of its columns and its
+`_tables` row. With `p_rename_foreign_keys` it also renames the columns elsewhere that reference
+the id and are named like it, with their foreign keys and indexes. It is safe to re-run: once the
+new table exists, it does nothing.
+[`migrations/20261201005742_rename_decks_to_deck_stocks.sql`](migrations/20261201005742_rename_decks_to_deck_stocks.sql)
+is the example.
 
 ---
 

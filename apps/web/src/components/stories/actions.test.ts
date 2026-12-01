@@ -834,6 +834,311 @@ describeWithDb("stories actions", { email: TEST_USER_EMAIL }, (suite) => {
     expect(await row()).toEqual({ idSystem: -27, copy: null });
   });
 
+  it("a change of system takes nothing from the story's decks, and asks no one to confirm it", async () => {
+    const values = {
+      title: TITLE_D,
+      idSystem: -27,
+      summary: "",
+      isLookingForPlayers: false,
+      isActive: false,
+      isArchived: false,
+      isPublic: false,
+    };
+    const [before] = await db
+      .select({ idSystem: tables.stories.idSystem })
+      .from(tables.stories)
+      .where(eq(tables.stories.idStory, storyD));
+    await db
+      .update(tables.stories)
+      .set({ idSystem: -26 })
+      .where(eq(tables.stories.idStory, storyD));
+    const [deck] = await db
+      .insert(tables.decks)
+      .values({ idStory: storyD, name: "System change deck" })
+      .returning({ id: tables.decks.idDeck });
+    const [type] = await db
+      .insert(tables.sCardTypes)
+      .values({ idDeck: deck.id, typeTitle: "System change type" })
+      .returning({ id: tables.sCardTypes.idCardType });
+    const [deckCard] = await db
+      .insert(tables.deckCards)
+      .values({ idDeck: deck.id, title: "Typed", idCardType: type.id })
+      .returning({ id: tables.deckCards.idDeckCard });
+    await db.insert(tables.cards).values({ idDeckCard: deckCard.id, idStory: storyD });
+    const [owner] = await db
+      .insert(tables.elements)
+      .values({ idStory: storyD, kind: "THING", name: "System change owner" })
+      .returning({ id: tables.elements.idElement });
+    const [hand] = await db
+      .insert(tables.hands)
+      .values({ idStory: storyD, name: "System change hand", idElement: owner.id, idDeck: deck.id })
+      .returning({ id: tables.hands.idHand });
+    try {
+      await expect(actions.sa_updateStory(storyD, values)).rejects.toThrow(/NEXT_REDIRECT/);
+      expect((await actions.sa_getStoryForEdit(storyD))?.idSystem).toBe(-27);
+      const [kept] = await db
+        .select({ idCardType: tables.deckCards.idCardType })
+        .from(tables.deckCards)
+        .where(eq(tables.deckCards.idDeckCard, deckCard.id));
+      expect(kept).toEqual({ idCardType: type.id });
+      const dealt = await db
+        .select({ id: tables.cards.idCard })
+        .from(tables.cards)
+        .where(eq(tables.cards.idDeckCard, deckCard.id));
+      expect(dealt.length).toBe(1);
+      const [home] = await db
+        .select({ idDeck: tables.hands.idDeck })
+        .from(tables.hands)
+        .where(eq(tables.hands.idHand, hand.id));
+      expect(home).toEqual({ idDeck: deck.id });
+      // Nor does the new system's set come in: the storyteller adds those.
+      const decks = await db
+        .select({ id: tables.decks.idDeck })
+        .from(tables.decks)
+        .where(eq(tables.decks.idStory, storyD));
+      expect(decks).toEqual([{ id: deck.id }]);
+    } finally {
+      await db.delete(tables.hands).where(eq(tables.hands.idHand, hand.id));
+      await db.delete(tables.elements).where(eq(tables.elements.idElement, owner.id));
+      await db.delete(tables.decks).where(eq(tables.decks.idDeck, deck.id));
+      await db
+        .update(tables.stories)
+        .set({ idSystem: before.idSystem })
+        .where(eq(tables.stories.idStory, storyD));
+    }
+  });
+
+  it("a new story gets a copy of each design in its system's set, and a story with no system none", async () => {
+    const title = "Fixture H — made with its system's decks";
+    const bare = "Fixture H — made with no system";
+    const [system] = await db
+      .insert(tables.systems)
+      .values({ systemName: "Fixture Basic Set System" })
+      .returning({ id: tables.systems.idSystem });
+    const designs = await db
+      .insert(tables.deckStocks)
+      .values([{ name: "Fixture H spells" }, { name: "Fixture H wandering monsters" }])
+      .returning({ id: tables.deckStocks.idDeckStock, name: tables.deckStocks.name });
+    const spells = designs.find((row) => row.name === "Fixture H spells")!.id;
+    const monsters = designs.find((row) => row.name === "Fixture H wandering monsters")!.id;
+    const ids = designs.map((row) => row.id);
+    await db.insert(tables.cardStocks).values([
+      { idDeckStock: spells, title: "Sleep" },
+      { idDeckStock: spells, title: "Charm Person" },
+    ]);
+    // The set lists the monsters first, which is neither the designs' name
+    // order nor their id order: the copies are made in the set's order.
+    await db.insert(tables.systemDeckStocks).values([
+      { idSystem: system.id, idDeckStock: spells, sortOrder: 2 },
+      { idSystem: system.id, idDeckStock: monsters, sortOrder: 1 },
+    ]);
+    // Adding the cards raised the spells' version; the copy records it.
+    const versions = await db
+      .select({ id: tables.deckStocks.idDeckStock, version: tables.deckStocks.version })
+      .from(tables.deckStocks)
+      .where(inArray(tables.deckStocks.idDeckStock, ids));
+    const designVersion = (id: number) => versions.find((row) => row.id === id)!.version;
+    const story = (storyTitle: string, idSystem: number | null) => ({
+      title: storyTitle,
+      idSystem,
+      summary: "",
+      isLookingForPlayers: false,
+      isActive: false,
+      isArchived: false,
+      isPublic: false,
+    });
+    const decksOf = async (storyTitle: string) =>
+      db
+        .select({
+          idDeckStock: tables.decks.idDeckStock,
+          deckStockVersion: tables.decks.deckStockVersion,
+          name: tables.decks.name,
+          version: tables.decks.version,
+          idCreatedByUser: tables.decks.idCreatedByUser,
+          cards: sql<number>`(select count(*)::int from deck_cards dc where dc.id_deck = ${tables.decks.idDeck})`,
+        })
+        .from(tables.decks)
+        .innerJoin(tables.stories, eq(tables.stories.idStory, tables.decks.idStory))
+        .where(eq(tables.stories.title, storyTitle))
+        .orderBy(tables.decks.idDeck);
+    try {
+      await expect(actions.sa_createStory(story(title, system.id))).rejects.toThrow(
+        /NEXT_REDIRECT/,
+      );
+      expect(await decksOf(title)).toEqual([
+        {
+          idDeckStock: monsters,
+          deckStockVersion: 1,
+          name: "Fixture H wandering monsters",
+          version: 1,
+          idCreatedByUser: testUser,
+          cards: 0,
+        },
+        {
+          idDeckStock: spells,
+          deckStockVersion: designVersion(spells),
+          name: "Fixture H spells",
+          version: 1,
+          idCreatedByUser: testUser,
+          cards: 2,
+        },
+      ]);
+
+      await expect(actions.sa_createStory(story(bare, null))).rejects.toThrow(/NEXT_REDIRECT/);
+      const [made] = await db
+        .select({ id: tables.stories.idStory })
+        .from(tables.stories)
+        .where(eq(tables.stories.title, bare));
+      expect(made).toBeDefined();
+      expect(await decksOf(bare)).toEqual([]);
+    } finally {
+      // The stories take their copies with them; the system takes its set.
+      await db.delete(tables.stories).where(inArray(tables.stories.title, [title, bare]));
+      await db.delete(tables.systems).where(eq(tables.systems.idSystem, system.id));
+      await db.delete(tables.deckStocks).where(inArray(tables.deckStocks.idDeckStock, ids));
+    }
+  });
+
+  it("gives the storyteller their system's set of designs, each with the story's copies of it, and nobody else", async () => {
+    const titles = {
+      withSet: "Fixture I — a story of a system with a set",
+      noSystem: "Fixture I — a story of no system",
+      emptySet: "Fixture I — a story of a system with no set",
+      others: "Fixture I — another's story of the same system",
+    };
+    const systemRows = await db
+      .insert(tables.systems)
+      .values([
+        { systemName: "Fixture I System", variant: "Basic" },
+        { systemName: "Fixture I Other System" },
+        { systemName: "Fixture I Bare System" },
+      ])
+      .returning({ id: tables.systems.idSystem, name: tables.systems.systemName });
+    const systemId = (name: string) => systemRows.find((row) => row.name === name)!.id;
+    const withSet = systemId("Fixture I System");
+    const other = systemId("Fixture I Other System");
+    const bare = systemId("Fixture I Bare System");
+    const designRows = await db
+      .insert(tables.deckStocks)
+      .values([{ name: "Fixture I monsters" }, { name: "Fixture I spells" }, { name: "Fixture I loot" }])
+      .returning({ id: tables.deckStocks.idDeckStock, name: tables.deckStocks.name });
+    const designId = (name: string) => designRows.find((row) => row.name === name)!.id;
+    const spells = designId("Fixture I spells");
+    const monsters = designId("Fixture I monsters");
+    const loot = designId("Fixture I loot");
+    await db.insert(tables.cardStocks).values([
+      { idDeckStock: spells, title: "Sleep" },
+      { idDeckStock: spells, title: "Charm Person" },
+    ]);
+    // The set lists the spells first, which is neither the designs' name
+    // order nor their id order; the spells are in the other system's set as
+    // well, and the loot only there.
+    await db.insert(tables.systemDeckStocks).values([
+      { idSystem: withSet, idDeckStock: spells, sortOrder: 1 },
+      { idSystem: withSet, idDeckStock: monsters, sortOrder: 2 },
+      { idSystem: other, idDeckStock: spells, sortOrder: 1 },
+      { idSystem: other, idDeckStock: loot, sortOrder: 2 },
+    ]);
+    // Adding the cards raised the spells' version.
+    const [spellsNow] = await db
+      .select({ version: tables.deckStocks.version })
+      .from(tables.deckStocks)
+      .where(eq(tables.deckStocks.idDeckStock, spells));
+    const storyRows = await db
+      .insert(tables.stories)
+      .values([
+        { title: titles.withSet, idCreatedByUser: testUser, idSystem: withSet, isActive: false },
+        { title: titles.noSystem, idCreatedByUser: testUser, isActive: false },
+        { title: titles.emptySet, idCreatedByUser: testUser, idSystem: bare, isActive: false },
+        { title: titles.others, idCreatedByUser: otherUserId, idSystem: withSet },
+      ])
+      .returning({ id: tables.stories.idStory, title: tables.stories.title });
+    const storyId = (title: string) => storyRows.find((row) => row.title === title)!.id;
+    const story = storyId(titles.withSet);
+    // Two copies of the spells, one behind the design; a copy of a design
+    // outside the set and a deck made from nothing, which the section leaves
+    // out; and another story's copy, which is not this story's.
+    const deckRows = await db
+      .insert(tables.decks)
+      .values([
+        {
+          idStory: story,
+          name: "Night elf spells",
+          idDeckStock: spells,
+          deckStockVersion: spellsNow.version,
+        },
+        { idStory: story, name: "Cleric spells", idDeckStock: spells, deckStockVersion: 1 },
+        { idStory: story, name: "Loot copy", idDeckStock: loot, deckStockVersion: 1 },
+        { idStory: story, name: "Blank deck" },
+        {
+          idStory: storyId(titles.others),
+          name: "Their spells",
+          idDeckStock: spells,
+          deckStockVersion: 1,
+        },
+      ])
+      .returning({ id: tables.decks.idDeck, name: tables.decks.name });
+    const deckId = (name: string) => deckRows.find((row) => row.name === name)!.id;
+    try {
+      expect(spellsNow.version).toBeGreaterThan(1);
+      expect(monsters).toBeLessThan(spells);
+      expect(await actions.sa_getStorySystemDecks(story)).toEqual({
+        systemLabel: "Fixture I System · Basic",
+        designs: [
+          {
+            design: {
+              idDeckStock: spells,
+              name: "Fixture I spells",
+              version: spellsNow.version,
+              cardCount: 2,
+              systemIds: [withSet, other].sort((a, b) => a - b),
+            },
+            copies: [
+              { idDeck: deckId("Cleric spells"), name: "Cleric spells", copiedVersion: 1 },
+              {
+                idDeck: deckId("Night elf spells"),
+                name: "Night elf spells",
+                copiedVersion: spellsNow.version,
+              },
+            ],
+          },
+          {
+            design: {
+              idDeckStock: monsters,
+              name: "Fixture I monsters",
+              version: 1,
+              cardCount: 0,
+              systemIds: [withSet],
+            },
+            copies: [],
+          },
+        ],
+      });
+      expect(await actions.sa_getStorySystemDecks(storyId(titles.noSystem))).toEqual({
+        systemLabel: null,
+        designs: [],
+      });
+      expect(await actions.sa_getStorySystemDecks(storyId(titles.emptySet))).toEqual({
+        systemLabel: "Fixture I Bare System",
+        designs: [],
+      });
+      // Only the storyteller: another's story is no story, nor is a bad id.
+      expect(await actions.sa_getStorySystemDecks(storyId(titles.others))).toBeNull();
+      expect(await actions.sa_getStorySystemDecks(2 ** 40)).toBeNull();
+    } finally {
+      // The stories take their decks with them; the systems take their sets.
+      const ids = { stories: storyRows.map((row) => row.id), systems: systemRows.map((row) => row.id) };
+      await db.delete(tables.stories).where(inArray(tables.stories.idStory, ids.stories));
+      await db.delete(tables.systems).where(inArray(tables.systems.idSystem, ids.systems));
+      await db.delete(tables.deckStocks).where(
+        inArray(
+          tables.deckStocks.idDeckStock,
+          designRows.map((row) => row.id),
+        ),
+      );
+    }
+  });
+
   it("archives a story as inactive and not looking for players, stamped with the archiver, and undoes all of it", async () => {
     const values = {
       title: TITLE_D,
