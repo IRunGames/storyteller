@@ -21,6 +21,18 @@ describe("proxy", () => {
     expect(response.headers.get("location")).toBe(`${ORIGIN}/login?redirectTo=%2Fhome`);
   });
 
+  it("keeps the query string, so the page comes back as it was asked for", () => {
+    // A verification link that fails while signed out names Home with the
+    // profile's Sign-in tab and the error in its query; logging in must
+    // bring all of it back.
+    const path = "/home?profile=sign-in&done=verified&error=TOKEN_EXPIRED";
+    const response = proxy(request(path));
+
+    expect(response.headers.get("location")).toBe(
+      `${ORIGIN}/login?redirectTo=${encodeURIComponent(path)}`,
+    );
+  });
+
   for (const path of [
     "/play",
     "/stories",
@@ -38,7 +50,14 @@ describe("proxy", () => {
     });
   }
 
-  for (const path of ["/", "/signup", "/signup/", "/join/abc123"]) {
+  for (const path of [
+    "/",
+    "/signup",
+    "/signup/",
+    "/join/abc123",
+    "/forgot-password",
+    "/reset-password?token=abc123",
+  ]) {
     it(`lets a visitor without a cookie reach ${path}`, () => {
       const response = proxy(request(path));
 

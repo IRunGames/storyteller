@@ -73,4 +73,10 @@ export type Profile = {
   /** The account's type as s_user_types names it ("Paid Storyteller"), shown beside the name. */
   userTypeName: string;
   systems: LikedSystem[];
+  /** The email has been proved the owner's (a verification link, or Google's word for it). */
+  emailVerified: boolean;
+  /** A Google account is connected, so Google signs the user in. */
+  hasGoogle: boolean;
+  /** The account has a password; one made with Google has none until a reset link sets one. */
+  hasPassword: boolean;
 };

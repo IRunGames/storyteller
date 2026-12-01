@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { Avatar, Menu, Portal, Tooltip, chakra } from "@chakra-ui/react";
 import { CircleAlert, House, Wrench } from "lucide-react";
 import { WithTooltip } from "@/components/buttons/with-tooltip";
@@ -9,9 +9,11 @@ import { useUser } from "@/components/auth/user-provider";
 import { UserTypeVisibility } from "@/components/auth/user-type-visibility";
 import { EnvironmentVisibility } from "@/components/environment/environment-visibility";
 import { useUserPreferences } from "@/components/preferences/user-preferences-provider";
-import { ProfileDialog } from "@/components/profile/profile-dialog";
+import { ProfileDialog, type ProfileTab } from "@/components/profile/profile-dialog";
+import { toaster } from "@/components/ui/toaster";
 import { builtAt, currentEnvironment, isShownIn } from "@/lib/environment";
 import { PROFILE_PREFERENCE_KEYS } from "@/lib/preference-keys";
+import { readProfileReturn } from "@/lib/profile-return";
 import { avatarSrc } from "@/lib/profile";
 import { isUserTypeShown, USER_TYPES } from "@/lib/user-types";
 
@@ -51,7 +53,43 @@ export function NavAccountMenu() {
   const triggerId = useId();
   const [causeError, setCauseError] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const closeProfile = useCallback(() => setProfileOpen(false), []);
+  const [profileTab, setProfileTab] = useState<ProfileTab | undefined>();
+  const [profileNotice, setProfileNotice] = useState<string | null>(null);
+  const closeProfile = useCallback(() => {
+    setProfileOpen(false);
+    setProfileTab(undefined);
+    setProfileNotice(null);
+  }, []);
+
+  // Connecting Google and opening a verification link both leave the app
+  // for Better Auth and come back to a page that names the profile's
+  // Sign-in tab in its address (profileReturnURL), with what was done or
+  // what went wrong. Read once the page is up, since the server's render of
+  // this menu has no address to read, and taken off the address so a reload
+  // does not open the dialog again. A success is a toast; a failure is said
+  // on the tab, where the button to try again is.
+  //
+  // The dialog opens on the next frame rather than in the effect itself, so
+  // the first render is not thrown away for a second one at once. Reading
+  // and clearing the address happen in that frame too: in development React
+  // runs an effect twice, cancelling the first frame, and an address cleared
+  // by the first run would leave the second nothing to read.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const back = readProfileReturn(window.location.search);
+      if (!back) return;
+      window.history.replaceState(null, "", window.location.pathname);
+      setProfileTab("sign-in");
+      setProfileNotice(back.error);
+      setProfileOpen(true);
+      if (back.done === "verified") {
+        toaster.create({ title: "Your email is verified.", type: "success" });
+      } else if (back.done === "connected") {
+        toaster.create({ title: "Google is connected. It signs you in now.", type: "success" });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const preferences = useUserPreferences();
   // The picture set on the profile, else the sign-in one, else initials.
   const picture = avatarSrc(preferences.get(PROFILE_PREFERENCE_KEYS.avatarUrl), user.image);
@@ -146,7 +184,12 @@ export function NavAccountMenu() {
           </Menu.Positioner>
         </Portal>
       </Menu.Root>
-      <ProfileDialog open={profileOpen} onClose={closeProfile} />
+      <ProfileDialog
+        open={profileOpen}
+        onClose={closeProfile}
+        initialTab={profileTab}
+        notice={profileNotice}
+      />
     </>
   );
 }

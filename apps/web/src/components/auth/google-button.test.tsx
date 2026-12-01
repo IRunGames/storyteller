@@ -6,15 +6,15 @@ import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/render";
 
 type SignInResult =
-  | { data: Record<string, unknown>; error: null }
-  | { data: null; error: { message?: string } };
+  { data: Record<string, unknown>; error: null } | { data: null; error: { message?: string } };
 
 type SocialOptions = { provider: string; callbackURL: string };
 
 const signIn = {
-  social: mock.fn<(options: SocialOptions) => Promise<SignInResult>>(
-    async () => ({ data: {}, error: null }),
-  ),
+  social: mock.fn<(options: SocialOptions) => Promise<SignInResult>>(async () => ({
+    data: {},
+    error: null,
+  })),
 };
 
 let GoogleButton: typeof import("./google-button").GoogleButton;
@@ -30,9 +30,11 @@ describe("GoogleButton", () => {
     signIn.social.mock.resetCalls();
   });
 
-  it("starts the Google flow with the callback URL", async () => {
+  it("starts the Google flow with the callback URL and the one to come back to on a failure", async () => {
     const user = userEvent.setup();
-    renderWithProviders(<GoogleButton callbackURL="/play" />);
+    renderWithProviders(
+      <GoogleButton callbackURL="/play" errorCallbackURL="/login?redirectTo=%2Fplay" />,
+    );
 
     await user.click(screen.getByRole("button", { name: /google/i }));
 
@@ -40,12 +42,15 @@ describe("GoogleButton", () => {
     expect(signIn.social.mock.calls[0].arguments[0]).toEqual({
       provider: "google",
       callbackURL: "/play",
+      errorCallbackURL: "/login?redirectTo=%2Fplay",
     });
   });
 
   it("stays loading on success because the browser is navigating away", async () => {
     const user = userEvent.setup();
-    renderWithProviders(<GoogleButton callbackURL="/play" />);
+    renderWithProviders(
+      <GoogleButton callbackURL="/play" errorCallbackURL="/login?redirectTo=%2Fplay" />,
+    );
 
     // Chakra hides the label while loading, so hold the element rather than
     // re-querying it by name afterwards.
@@ -65,7 +70,9 @@ describe("GoogleButton", () => {
     }));
 
     const user = userEvent.setup();
-    renderWithProviders(<GoogleButton callbackURL="/play" />);
+    renderWithProviders(
+      <GoogleButton callbackURL="/play" errorCallbackURL="/login?redirectTo=%2Fplay" />,
+    );
 
     await user.click(screen.getByRole("button", { name: /google/i }));
 
@@ -80,12 +87,12 @@ describe("GoogleButton", () => {
     }));
 
     const user = userEvent.setup();
-    renderWithProviders(<GoogleButton callbackURL="/play" />);
+    renderWithProviders(
+      <GoogleButton callbackURL="/play" errorCallbackURL="/login?redirectTo=%2Fplay" />,
+    );
 
     await user.click(screen.getByRole("button", { name: /google/i }));
 
-    expect(
-      await screen.findByText(/could not continue with google/i),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/could not continue with google/i)).toBeInTheDocument();
   });
 });

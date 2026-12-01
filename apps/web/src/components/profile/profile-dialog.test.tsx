@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
 import { UserProvider } from "@/components/auth/user-provider";
+import type { ComponentProps } from "react";
 import type { CurrentUser } from "@/lib/current-user";
 import type { LikedSystem, Profile } from "@/lib/profile";
 import type { UserPreferenceMap } from "@/lib/user-preference-schemas";
@@ -31,6 +32,9 @@ const profile: Profile = {
   createdAt: new Date("2017-05-25T12:00:00Z"),
   userTypeName: "Paid Storyteller",
   systems: [{ idSystem: -1, label: "Dungeons & Dragons (5e)" }],
+  emailVerified: false,
+  hasGoogle: false,
+  hasPassword: true,
 };
 
 const blades: LikedSystem = { idSystem: -2, label: "Blades in the Dark" };
@@ -56,12 +60,15 @@ let ProfileDialog: typeof import("./profile-dialog").ProfileDialog;
 type PreferencesModule = typeof import("@/components/preferences/user-preferences-provider");
 let UserPreferencesProvider: PreferencesModule["UserPreferencesProvider"];
 
-function renderDialog(preferences: UserPreferenceMap = {}) {
+function renderDialog(
+  preferences: UserPreferenceMap = {},
+  props: Partial<ComponentProps<typeof ProfileDialog>> = {},
+) {
   const onClose = mock.fn();
   renderWithProviders(
     <UserProvider user={user}>
       <UserPreferencesProvider preferences={preferences}>
-        <ProfileDialog open onClose={onClose} />
+        <ProfileDialog open onClose={onClose} {...props} />
       </UserPreferencesProvider>
     </UserProvider>,
   );
@@ -90,6 +97,16 @@ describe("ProfileDialog", () => {
     });
     mock.module("@/components/preferences/actions", { namedExports: { sa_setUserPreference } });
     mock.module("./load-image", { namedExports: { loadsAsImage } });
+    // The Sign-in tab's buttons go through Better Auth; its own test file
+    // covers them.
+    mock.module("@/lib/auth-client", {
+      namedExports: {
+        sendVerificationEmail: mock.fn(),
+        linkSocial: mock.fn(),
+        changePassword: mock.fn(),
+        requestPasswordReset: mock.fn(),
+      },
+    });
 
     ({ ProfileDialog } = await import("./profile-dialog"));
     ({ UserPreferencesProvider } =
@@ -112,7 +129,7 @@ describe("ProfileDialog", () => {
 
   afterEach(cleanup);
 
-  it("shows the card and the three tabs", async () => {
+  it("shows the card and the four tabs", async () => {
     renderDialog();
     const dialog = await openedDialog();
 
@@ -126,8 +143,24 @@ describe("ProfileDialog", () => {
       within(dialog)
         .getAllByRole("tab")
         .map((tab) => tab.textContent),
-    ).toEqual(["Systems", "My Stories", "Playing"]);
+    ).toEqual(["Systems", "My Stories", "Playing", "Sign-in"]);
     expect(within(dialog).getByText("Dungeons & Dragons (5e)")).toBeInTheDocument();
+  });
+
+  it("opens on the Sign-in tab when told to, saying why the trip that opened it failed", async () => {
+    renderDialog({}, { initialTab: "sign-in", notice: "Google sign-in was cancelled." });
+    // The email is on the card and on the tab, so the dialog is waited for
+    // by the tab rather than by the email, as openedDialog does.
+    const dialog = await screen.findByRole("dialog", { name: "Profile" });
+
+    expect(await within(dialog).findByRole("tab", { name: "Sign-in" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Google sign-in was cancelled.");
+    expect(
+      within(dialog).getByRole("button", { name: "Send verification email" }),
+    ).toBeInTheDocument();
   });
 
   it("saves a banner colour picked from the palette", async () => {

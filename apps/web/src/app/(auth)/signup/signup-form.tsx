@@ -18,10 +18,20 @@ import {
 import { signUp } from "@/lib/auth-client";
 import { MIN_PASSWORD_LENGTH, signUpSchema, type SignUpValues } from "@/lib/auth-schemas";
 import { withRedirect } from "@/lib/safe-redirect";
+import { profileReturnURL } from "@/lib/profile-return";
 import { GoogleButton } from "@/components/auth/google-button";
 import { FormError } from "@/components/forms/form-error";
 
-export function SignupForm({ redirectTo, email = "" }: { redirectTo: string; email?: string }) {
+export function SignupForm({
+  redirectTo,
+  email = "",
+  authError = null,
+}: {
+  redirectTo: string;
+  email?: string;
+  /** Why Better Auth sent the visitor back here, in words (authErrorMessage), or null. */
+  authError?: string | null;
+}) {
   const router = useRouter();
   const {
     register,
@@ -36,7 +46,13 @@ export function SignupForm({ redirectTo, email = "" }: { redirectTo: string; ema
   // `values` has already been through the schema, so name and email arrive
   // trimmed and nothing blank gets this far.
   async function onSubmit(values: SignUpValues) {
-    const result = await signUp.email(values);
+    // Better Auth mails a verification link on sign-up (emailVerification in
+    // lib/auth.ts); opening it lands on Home with the profile open on its
+    // Sign-in tab, which says the email is verified.
+    const result = await signUp.email({
+      ...values,
+      callbackURL: profileReturnURL("/home", "verified"),
+    });
 
     if (result.error) {
       // A "root" error belongs to no field; the next submit clears it.
@@ -46,8 +62,8 @@ export function SignupForm({ redirectTo, email = "" }: { redirectTo: string; ema
       return;
     }
 
-    // Email verification is off for now, so signup leaves the user signed in
-    // and we can go straight into the app.
+    // An unverified email does not hold sign-in back, so signup leaves the
+    // user signed in and we can go straight into the app.
     router.push(redirectTo);
     router.refresh();
   }
@@ -59,7 +75,8 @@ export function SignupForm({ redirectTo, email = "" }: { redirectTo: string; ema
         <Text color="fg.muted">Start telling stories together.</Text>
       </Stack>
 
-      <FormError message={errors.root?.message} />
+      {/* The form's own refusal replaces the one the page arrived with. */}
+      <FormError message={errors.root?.message ?? authError} />
 
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <Stack gap="4">
@@ -98,7 +115,11 @@ export function SignupForm({ redirectTo, email = "" }: { redirectTo: string; ema
         <Separator flex="1" />
       </HStack>
 
-      <GoogleButton callbackURL={redirectTo} label="Sign up with Google" />
+      <GoogleButton
+        callbackURL={redirectTo}
+        errorCallbackURL={withRedirect("/signup", redirectTo)}
+        label="Sign up with Google"
+      />
 
       <Text textStyle="sm" color="fg.muted" textAlign="center">
         Already have an account?{" "}

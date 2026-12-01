@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
 import { mockNavigation, mockRouter } from "@/test/mocks";
+import { profileReturnURL } from "@/lib/profile-return";
 
 type Details = { name: string; email: string; password: string };
 
@@ -21,7 +22,7 @@ const signUp = {
 };
 
 const signIn = {
-  social: mock.fn<() => Promise<SignUpResult>>(async () => ({
+  social: mock.fn<(options: Record<string, unknown>) => Promise<SignUpResult>>(async () => ({
     data: {},
     error: null,
   })),
@@ -68,6 +69,8 @@ describe("SignupForm", () => {
       name: "Gandalf",
       email: "gandalf@irun.games",
       password: "speak-friend",
+      // Where the verification mail's link lands once it is opened.
+      callbackURL: profileReturnURL("/home", "verified"),
     });
     await waitFor(() => expect(router.push.mock.callCount()).toBe(1));
     expect(router.push.mock.calls[0].arguments[0]).toBe("/home");
@@ -241,5 +244,27 @@ describe("SignupForm", () => {
     expect(await screen.findByText("User already exists")).toBeInTheDocument();
     expect(router.push.mock.callCount()).toBe(0);
     expect(screen.getByRole("button", { name: /create account/i })).toBeEnabled();
+  });
+
+  it("sends a Google sign-up that fails back here, still headed where it was", async () => {
+    const user = userEvent.setup();
+    signIn.social.mock.resetCalls();
+    renderWithProviders(<SignupForm redirectTo="/invite/abc" />);
+
+    await user.click(screen.getByRole("button", { name: "Sign up with Google" }));
+
+    await waitFor(() => expect(signIn.social.mock.callCount()).toBe(1));
+    expect(signIn.social.mock.calls[0].arguments[0]).toEqual({
+      provider: "google",
+      callbackURL: "/invite/abc",
+      errorCallbackURL: "/signup?redirectTo=%2Finvite%2Fabc",
+    });
+  });
+
+  it("says why the visitor was sent back", () => {
+    renderWithProviders(
+      <SignupForm redirectTo="/home" authError="Google sign-in was cancelled." />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Google sign-in was cancelled.");
   });
 });

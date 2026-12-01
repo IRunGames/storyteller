@@ -1,7 +1,14 @@
 import { describe, it } from "node:test";
 import { expect } from "expect";
 
-import { MIN_PASSWORD_LENGTH, signInSchema, signUpSchema } from "./auth-schemas";
+import {
+  changePasswordSchema,
+  forgotPasswordSchema,
+  MIN_PASSWORD_LENGTH,
+  resetPasswordSchema,
+  signInSchema,
+  signUpSchema,
+} from "./auth-schemas";
 
 function messagesFor(result: {
   success: boolean;
@@ -115,5 +122,43 @@ describe("signInSchema", () => {
     });
 
     expect(result.success).toBe(true);
+  });
+});
+
+describe("the password schemas", () => {
+  const fields = (result: { success: boolean; error?: { issues: { path: PropertyKey[] }[] } }) =>
+    (result.error?.issues ?? []).map((issue) => issue.path.join("."));
+
+  it("asks for a real address before mailing a reset link, trimmed", () => {
+    expect(forgotPasswordSchema.parse({ email: "  ada@example.test " })).toEqual({
+      email: "ada@example.test",
+    });
+    expect(fields(forgotPasswordSchema.safeParse({ email: "" }))).toEqual(["email"]);
+    expect(fields(forgotPasswordSchema.safeParse({ email: "not-an-address" }))).toEqual(["email"]);
+  });
+
+  it("holds a reset's new password to the sign-up minimum", () => {
+    const short = "x".repeat(MIN_PASSWORD_LENGTH - 1);
+    expect(fields(resetPasswordSchema.safeParse({ password: short }))).toEqual(["password"]);
+    expect(resetPasswordSchema.safeParse({ password: `${short}x` }).success).toBe(true);
+  });
+
+  it("asks for the current password without judging it, and holds the new one to the minimum", () => {
+    expect(
+      changePasswordSchema.safeParse({
+        currentPassword: "x",
+        newPassword: "long-enough",
+        revokeOtherSessions: true,
+      }).success,
+    ).toBe(true);
+    expect(
+      fields(
+        changePasswordSchema.safeParse({
+          currentPassword: "",
+          newPassword: "short",
+          revokeOtherSessions: false,
+        }),
+      ),
+    ).toEqual(["currentPassword", "newPassword"]);
   });
 });

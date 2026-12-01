@@ -11,7 +11,7 @@ import { MAX_LIKED_SYSTEMS, profileDetailsSchema, systemIdSchema } from "@/lib/p
 import { systemLabel, type StoryCardData } from "@/lib/stories";
 import { formErrors } from "@/lib/forms";
 
-const { stories, storyPlayers, systems, user: users, userSystems } = schema;
+const { account: accounts, stories, storyPlayers, systems, user: users, userSystems } = schema;
 
 // The profile dialog's server actions. They live beside the dialog rather
 // than under a route because the account menu opens it on every signed-in
@@ -75,6 +75,27 @@ export async function sa_getProfile(): Promise<Profile> {
     // Joined in by v_users, which requireAccount reads from.
     userTypeName: user.userTypeName,
     systems: await likedSystems(user.id),
+    emailVerified: user.emailVerified,
+    ...(await signInMethods(user.id)),
+  };
+}
+
+/**
+ * How the user signs in: s_accounts holds one row per method, "credential"
+ * for a password and "google" for Google, so the providers are all that is
+ * read. A password row with no hash would not sign anyone in, so it is not
+ * counted.
+ */
+async function signInMethods(
+  idUser: string,
+): Promise<{ hasGoogle: boolean; hasPassword: boolean }> {
+  const rows = await db
+    .select({ providerId: accounts.providerId, password: accounts.password })
+    .from(accounts)
+    .where(eq(accounts.userId, idUser));
+  return {
+    hasGoogle: rows.some((row) => row.providerId === "google"),
+    hasPassword: rows.some((row) => row.providerId === "credential" && row.password !== null),
   };
 }
 

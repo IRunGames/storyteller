@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Button, Stack, Text } from "@chakra-ui/react";
 import { signIn } from "@/lib/auth-client";
 
-function GoogleIcon() {
+/** Google's mark, for the buttons that go to Google: this one and the profile's Connect Google. */
+export function GoogleIcon() {
   return (
     <svg width="1em" height="1em" viewBox="0 0 48 48" aria-hidden="true">
       <path
@@ -30,12 +31,21 @@ function GoogleIcon() {
 /**
  * Google is both sign-in and sign-up — the provider decides which, so the same
  * button serves /login and /signup with different wording.
+ *
+ * A sign-in that fails at Google's end, or that Better Auth refuses when it
+ * comes back (an email that already has a password, say), returns to
+ * `errorCallbackURL` with `?error=<code>`, and the page says what happened
+ * (authErrorMessage). Without it Better Auth would send the browser to its
+ * own error page, which in production goes on to the landing page and says
+ * nothing.
  */
 export function GoogleButton({
   callbackURL,
+  errorCallbackURL,
   label = "Continue with Google",
 }: {
   callbackURL: string;
+  errorCallbackURL: string;
   label?: string;
 }) {
   const [isRedirecting, setIsRedirecting] = useState(false);
@@ -48,25 +58,17 @@ export function GoogleButton({
     // Better Auth's client resolves with { error } rather than rejecting, so
     // the failure has to be read off the result. On success the browser is
     // already navigating to Google, so the button stays in its loading state.
-    const result = await signIn.social({ provider: "google", callbackURL });
+    const result = await signIn.social({ provider: "google", callbackURL, errorCallbackURL });
 
     if (result.error) {
-      setError(
-        result.error.message ??
-          "Could not continue with Google. Please try again.",
-      );
+      setError(result.error.message ?? "Could not continue with Google. Please try again.");
       setIsRedirecting(false);
     }
   }
 
   return (
     <Stack gap="2">
-      <Button
-        variant="outline"
-        w="full"
-        loading={isRedirecting}
-        onClick={() => void start()}
-      >
+      <Button variant="outline" w="full" loading={isRedirecting} onClick={() => void start()}>
         <GoogleIcon />
         {label}
       </Button>

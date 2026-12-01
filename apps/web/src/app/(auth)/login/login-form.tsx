@@ -23,7 +23,14 @@ import { AboutStorytellerLink } from "@/components/about/about-storyteller-link"
 import { GoogleButton } from "@/components/auth/google-button";
 import { FormError } from "@/components/forms/form-error";
 
-export function LoginForm({ redirectTo }: { redirectTo: string }) {
+export function LoginForm({
+  redirectTo,
+  authError = null,
+}: {
+  redirectTo: string;
+  /** Why Better Auth sent the visitor back here, in words (authErrorMessage), or null. */
+  authError?: string | null;
+}) {
   const router = useRouter();
   const {
     register,
@@ -61,7 +68,8 @@ export function LoginForm({ redirectTo }: { redirectTo: string }) {
         <Text color="fg.muted">Sign in to continue your story.</Text>
       </Stack>
 
-      <FormError message={errors.root?.message} />
+      {/* The form's own refusal replaces the one the page arrived with. */}
+      <FormError message={errors.root?.message ?? authError} />
 
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <Stack gap="4">
@@ -76,6 +84,14 @@ export function LoginForm({ redirectTo }: { redirectTo: string }) {
             <Input type="password" autoComplete="current-password" {...register("password")} />
             <Field.ErrorText>{errors.password?.message}</Field.ErrorText>
           </Field.Root>
+
+          <Text textStyle="sm" textAlign="end">
+            <Link asChild>
+              <NextLink href={withRedirect("/forgot-password", redirectTo)}>
+                Forgot password?
+              </NextLink>
+            </Link>
+          </Text>
 
           {/* Stays loading after success: the browser is navigating away. */}
           <Button type="submit" loading={isSubmitting || isSubmitSuccessful} w="full">
@@ -92,7 +108,10 @@ export function LoginForm({ redirectTo }: { redirectTo: string }) {
         <Separator flex="1" />
       </HStack>
 
-      <GoogleButton callbackURL={redirectTo} />
+      <GoogleButton
+        callbackURL={redirectTo}
+        errorCallbackURL={withRedirect("/login", redirectTo)}
+      />
 
       <Text textStyle="sm" color="fg.muted" textAlign="center">
         Don&apos;t have an account?{" "}

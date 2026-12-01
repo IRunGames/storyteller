@@ -18,7 +18,7 @@ const signIn = {
     data: {},
     error: null,
   })),
-  social: mock.fn<() => Promise<SignInResult>>(async () => ({
+  social: mock.fn<(options: Record<string, unknown>) => Promise<SignInResult>>(async () => ({
     data: {},
     error: null,
   })),
@@ -40,6 +40,7 @@ describe("LoginForm", () => {
     router.push.mock.resetCalls();
     router.refresh.mock.resetCalls();
     signIn.email.mock.resetCalls();
+    signIn.social.mock.resetCalls();
   });
 
   it("asks for an email and a password", () => {
@@ -173,5 +174,49 @@ describe("LoginForm", () => {
     expect(router.push.mock.calls[0].arguments[0]).toBe("/play");
     // Layouts cached the signed-out session, so a refresh has to follow.
     expect(router.refresh.mock.callCount()).toBe(1);
+  });
+
+  it("sends a Google sign-in that fails back here, still headed where it was", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<LoginForm redirectTo="/stories/7/table" />);
+
+    await user.click(screen.getByRole("button", { name: "Continue with Google" }));
+
+    await waitFor(() => expect(signIn.social.mock.callCount()).toBe(1));
+    expect(signIn.social.mock.calls[0].arguments[0]).toEqual({
+      provider: "google",
+      callbackURL: "/stories/7/table",
+      errorCallbackURL: "/login?redirectTo=%2Fstories%2F7%2Ftable",
+    });
+  });
+
+  it("says why the visitor was sent back, until the form has something of its own to say", async () => {
+    const user = userEvent.setup();
+    signIn.email.mock.mockImplementationOnce(async () => ({
+      data: null,
+      error: { message: "Invalid email or password" },
+    }));
+    renderWithProviders(<LoginForm redirectTo="/home" authError="Google sign-in was cancelled." />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Google sign-in was cancelled.");
+
+    await user.type(screen.getByLabelText(/email/i), "someone@example.test");
+    await user.type(screen.getByLabelText(/password/i), "speak-friend");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Invalid email or password");
+  });
+
+  it("links to Forgot password, still headed where it was", () => {
+    renderWithProviders(<LoginForm redirectTo="/stories/7/table" />);
+    expect(screen.getByRole("link", { name: "Forgot password?" })).toHaveAttribute(
+      "href",
+      "/forgot-password?redirectTo=%2Fstories%2F7%2Ftable",
+    );
+  });
+
+  it("says nothing when the visitor arrived with no error", () => {
+    renderWithProviders(<LoginForm redirectTo="/home" />);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

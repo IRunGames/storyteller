@@ -54,6 +54,9 @@ const sa_getProfile = mock.fn(async () => ({
   createdAt: new Date("2017-05-25T12:00:00Z"),
   userTypeName: "Administrator",
   systems: [],
+  emailVerified: false,
+  hasGoogle: false,
+  hasPassword: true,
 }));
 
 // Static imports are hoisted, so the module under test can only be loaded
@@ -78,7 +81,15 @@ function renderHeader(who: CurrentUser = user) {
 describe("AppHeader", () => {
   before(async () => {
     mockNavigation({ router, pathname: () => pathname });
-    mock.module("@/lib/auth-client", { namedExports: { signOut } });
+    mock.module("@/lib/auth-client", {
+      namedExports: {
+        signOut,
+        sendVerificationEmail: mock.fn(),
+        linkSocial: mock.fn(),
+        changePassword: mock.fn(),
+        requestPasswordReset: mock.fn(),
+      },
+    });
     mock.module("@/components/feedback/actions", { namedExports: { sa_submitFeedback } });
     mock.module("@/components/preferences/actions", { namedExports: { sa_setUserPreference } });
     mock.module("@/components/profile/actions", {
@@ -468,6 +479,47 @@ describe("AppHeader", () => {
     const dialog = await screen.findByRole("dialog", { name: "Profile" });
     expect(await within(dialog).findByText("storyteller@irun.games")).toBeInTheDocument();
     expect(within(dialog).getByRole("tab", { name: "Systems" })).toBeInTheDocument();
+  });
+
+  describe("coming back from Better Auth", () => {
+    afterEach(() => window.history.replaceState(null, "", "/"));
+
+    it("opens the profile on its Sign-in tab with what went wrong, and clears the address", async () => {
+      window.history.replaceState(null, "", "/stories?profile=sign-in&error=access_denied");
+      renderHeader();
+
+      const dialog = await screen.findByRole("dialog", { name: "Profile" });
+      expect(await within(dialog).findByRole("tab", { name: "Sign-in" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      expect(within(dialog).getByRole("alert")).toBeInTheDocument();
+      // A reload must not open it again.
+      expect(window.location.pathname).toBe("/stories");
+      expect(window.location.search).toBe("");
+    });
+
+    it("opens the Sign-in tab with nothing wrong after a trip that worked", async () => {
+      window.history.replaceState(null, "", "/stories?profile=sign-in&done=connected");
+      renderHeader();
+
+      const dialog = await screen.findByRole("dialog", { name: "Profile" });
+      expect(await within(dialog).findByRole("tab", { name: "Sign-in" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      expect(within(dialog).queryByRole("alert")).toBeNull();
+      expect(window.location.search).toBe("");
+    });
+
+    it("opens nothing for a page reached any other way", async () => {
+      window.history.replaceState(null, "", "/stories?error=access_denied");
+      renderHeader();
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByRole("dialog", { name: "Profile" })).toBeNull();
+      expect(window.location.search).toBe("?error=access_denied");
+    });
   });
 
   describe("the Cause error item", () => {

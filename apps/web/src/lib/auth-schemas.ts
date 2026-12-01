@@ -19,12 +19,16 @@ const email = z
   .min(1, "Please enter your email.")
   .pipe(z.email("Please enter a valid email."));
 
+// A password being chosen: at sign-up, from a reset link, or on the profile.
+// The server checks the same minimum (minPasswordLength in lib/auth.ts).
+const newPassword = z
+  .string()
+  .min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+
 export const signUpSchema = z.object({
   name,
   email,
-  password: z
-    .string()
-    .min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`),
+  password: newPassword,
 });
 
 export type SignUpValues = z.infer<typeof signUpSchema>;
@@ -38,3 +42,23 @@ export const signInSchema = z.object({
 });
 
 export type SignInValues = z.infer<typeof signInSchema>;
+
+/** The address a password reset link is mailed to (/forgot-password). */
+export const forgotPasswordSchema = z.object({ email });
+
+export type ForgotPasswordValues = z.infer<typeof forgotPasswordSchema>;
+
+/** The new password a reset link sets (/reset-password). */
+export const resetPasswordSchema = z.object({ password: newPassword });
+
+export type ResetPasswordValues = z.infer<typeof resetPasswordSchema>;
+
+// The current password is only checked for being there, as at sign-in:
+// whether it is right is Better Auth's to say.
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, "Please enter your current password."),
+  newPassword,
+  revokeOtherSessions: z.boolean(),
+});
+
+export type ChangePasswordValues = z.infer<typeof changePasswordSchema>;

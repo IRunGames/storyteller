@@ -24,16 +24,18 @@ Route groups set the access tier. The group name is not part of the URL.
 
 These are the only pages reachable without a session.
 
-| URL               | Source                                                                      | Who can reach it                                                                                                                           |
-| ----------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/`               | [`(public)/page.tsx`](<../src/app/(public)/page.tsx>)                       | Anyone, signed in or not                                                                                                                   |
-| `/login`          | [`(auth)/login/`](<../src/app/(auth)/login/page.tsx>)                       | Signed-out only — signed-in users bounce to `/home`, guests excepted                                                                       |
-| `/signup`         | [`(auth)/signup/`](<../src/app/(auth)/signup/page.tsx>)                     | Signed-out only — same bounce                                                                                                              |
-| `/join/[code]`    | [`(public)/join/[code]/`](<../src/app/(public)/join/[code]/page.tsx>)       | Anyone holding a story's join link; see [Guests](#guests)                                                                                  |
-| `/invite/[token]` | [`(public)/invite/[token]/`](<../src/app/(public)/invite/[token]/page.tsx>) | Anyone holding an invitation's link; see [Invitations](#invitations)                                                                       |
-| `/api/auth/*`     | [`api/auth/[...all]/route.ts`](../src/app/api/auth/[...all]/route.ts)       | Better Auth's own handler                                                                                                                  |
-| `/api/cron/*`     | [`api/cron/`](../src/app/api/cron/)                                         | Vercel Cron only — no session, each job checks `Authorization: Bearer $CRON_SECRET` itself: `blob-sweep` and `guest-sweep`                 |
-| `/images/*`       | [`public/images/`](../public/images/)                                       | Anyone — the pictures the landing, waiting and error pages paint; the proxy skips them so a visitor with no cookie sees the landing page's |
+| URL                | Source                                                                      | Who can reach it                                                                                                                           |
+| ------------------ | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/`                | [`(public)/page.tsx`](<../src/app/(public)/page.tsx>)                       | Anyone, signed in or not                                                                                                                   |
+| `/login`           | [`(auth)/login/`](<../src/app/(auth)/login/page.tsx>)                       | Signed-out only — signed-in users bounce to `/home`, guests excepted                                                                       |
+| `/signup`          | [`(auth)/signup/`](<../src/app/(auth)/signup/page.tsx>)                     | Signed-out only — same bounce                                                                                                              |
+| `/forgot-password` | [`(auth)/forgot-password/`](<../src/app/(auth)/forgot-password/page.tsx>)   | Signed-out only — same bounce; see [Passwords](#passwords)                                                                                 |
+| `/reset-password`  | [`(public)/reset-password/`](<../src/app/(public)/reset-password/page.tsx>) | Anyone holding a password reset link, signed in or not; see [Passwords](#passwords)                                                        |
+| `/join/[code]`     | [`(public)/join/[code]/`](<../src/app/(public)/join/[code]/page.tsx>)       | Anyone holding a story's join link; see [Guests](#guests)                                                                                  |
+| `/invite/[token]`  | [`(public)/invite/[token]/`](<../src/app/(public)/invite/[token]/page.tsx>) | Anyone holding an invitation's link; see [Invitations](#invitations)                                                                       |
+| `/api/auth/*`      | [`api/auth/[...all]/route.ts`](../src/app/api/auth/[...all]/route.ts)       | Better Auth's own handler                                                                                                                  |
+| `/api/cron/*`      | [`api/cron/`](../src/app/api/cron/)                                         | Vercel Cron only — no session, each job checks `Authorization: Bearer $CRON_SECRET` itself: `blob-sweep` and `guest-sweep`                 |
+| `/images/*`        | [`public/images/`](../public/images/)                                       | Anyone — the pictures the landing, waiting and error pages paint; the proxy skips them so a visitor with no cookie sees the landing page's |
 
 ### Private pages
 
@@ -82,6 +84,19 @@ Google is both sign-up and sign-in — the provider decides which — so
 [`GoogleButton`](../src/components/auth/google-button.tsx) is the same component
 on both pages with different wording.
 
+**A Google sign-in that fails comes back to the page it started on.** The
+button hands Better Auth an `errorCallbackURL` of `/login` or `/signup`,
+carrying the same `redirectTo`, and Better Auth adds `?error=<code>`. The
+page looks the code up in [`authErrorMessage`](../src/lib/auth-errors.ts)
+and shows the words above the form; the code itself is never shown. The
+commonest is `account_not_linked`: a Google sign-in for an email that
+already has an account with a password, which Better Auth refuses until
+that email is verified ([Email verification](#email-verification)). A
+failure Better Auth meets before it knows where the visitor came from goes
+to `onAPIError.errorURL`, which is `/login` too. Without these, production
+sent the visitor through Better Auth's own `/api/auth/error` to the landing
+page with the code in the address and nothing said.
+
 **Support hears of every new account.** A `databaseHooks.user.create.after`
 hook in [`auth.ts`](../src/lib/auth.ts) mails support@storyteller.irun.games
 the account's name, email and when it was made, in UTC
@@ -104,7 +119,7 @@ can't open a `pg` pool. All it buys is skipping a round trip to a page that
 would redirect anyway.
 
 It only guards the signed-out direction (no cookie on a protected route →
-`/login`). It deliberately does _not_ bounce cookie-holders away from `/login`:
+`/login`, with the page asked for, query and all, as `redirectTo`). It deliberately does _not_ bounce cookie-holders away from `/login`:
 a stale cookie (session row deleted or expired while the browser still has the
 token) would then loop — `(app)/layout` sends the visitor to `/login`, the proxy
 sends them straight back. Better Auth tries to clear the stale cookie from
@@ -152,6 +167,111 @@ guarantee.
 [`safeRedirect()`](../src/lib/safe-redirect.ts) narrows it to a same-origin
 path — `https://evil.example` and the protocol-relative `//evil.example` both
 fall back to `/home`.
+
+## Email verification
+
+An account made with a password has an unverified email until its owner
+opens a link mailed to it. Better Auth makes the link and calls
+[`sendVerificationLink`](../src/lib/verification-email.ts)
+(`emailVerification` in [`auth.ts`](../src/lib/auth.ts)), which mails it
+through `sendEmail`, so outside production it goes to
+`EMAIL_NON_PRODUCTION_TO` like any other mail. It is sent:
+
+- on sign-up with a password (`sendOnSignUp`);
+- from **Send verification email** on the profile's Sign-in tab
+  ([`profile-sign-in-tab.tsx`](../src/components/profile/profile-sign-in-tab.tsx)),
+  for an account made before verification mail was sent, or a link that
+  ran out.
+
+A link works for a day (`VERIFY_EMAIL_TTL_SECONDS`). Opening it marks
+`email_verified` and signs its owner in (`autoSignInAfterVerification`), so a
+link opened on another device lands on the page it names rather than at the
+login form. That page is Home, or the page the profile was open on, with the
+profile open on its Sign-in tab ([below](#coming-back-to-the-profile)). A
+Google sign-up's email is verified already: Google says so.
+
+**An unverified email does not hold sign-in back** (`requireEmailVerification:
+false`): every account made before the mail was sent is unverified, and would
+be locked out. What verifying buys is Google.
+
+**Why Google needs it.** When a Google sign-in arrives for an email that
+already has an account, Better Auth joins the Google account to it only when
+the existing account's email is verified (`requireLocalEmailVerified`, left
+at its default). Otherwise someone could sign up under another person's
+address with a password of their own, wait for that person to arrive with
+Google, and keep a password to the account they joined. An unverified
+account is refused with `account_not_linked`, and the login page says to
+sign in with the password instead.
+
+## Connecting Google
+
+An account made with a password can have Google joined to it while its owner
+is signed in, whether or not the email is verified: **Connect Google** on the
+profile's Sign-in tab calls Better Auth's `linkSocial`. Being signed in is the
+proof Better Auth wants, so the verification rule above does not apply. The
+Google account must be under the same email as the account
+(`allowDifferentEmails` is left off); one that is not comes back with
+`email_does_not_match`, and one already joined to another account with
+`account_already_linked_to_different_user`. Once joined, Google signs in to
+the account like its password does: each is an `s_accounts` row of its own,
+`credential` for the password and `google` for Google.
+
+### Coming back to the profile
+
+Connecting Google and opening a verification link both leave the app and
+come back to a page whose address names the profile's Sign-in tab, with what
+was done or the error Better Auth added
+([`profileReturnURL`](../src/lib/profile-return.ts)). The account menu reads
+that address once the page is up, takes it off the address, opens the
+profile on the Sign-in tab, and says what happened: a toast for a success, and
+the error on the tab for a failure, where the button to try again is. A link
+opened while signed out that has run out sends its owner to log in first;
+the proxy keeps the query in `redirectTo`, so the profile opens with the
+error once they have.
+
+## Passwords
+
+**Forgetting one.** "Forgot password?" under the login form's password field
+opens `/forgot-password`, which asks for an email and has Better Auth mail a
+link to it ([`sendPasswordResetLink`](../src/lib/password-reset-email.ts),
+`sendResetPassword` in [`auth.ts`](../src/lib/auth.ts)). The page says the
+same whether or not the address has an account, as Better Auth does, so it
+tells nobody which addresses do. A guest's placeholder address is never
+mailed. The link works for an hour, and once
+(`RESET_PASSWORD_TTL_SECONDS`).
+
+The link goes to Better Auth first, which checks the token and sends the
+browser on to `/reset-password?token=…`, or `?error=INVALID_TOKEN` for a
+link used or run out, where the page offers a new one. Setting the new
+password there:
+
+- signs the account out everywhere (`revokeSessionsOnPasswordReset`): a
+  reset is what someone does when they think another person has their
+  account;
+- marks the email verified (`onPasswordReset`): opening the link proved the
+  person holds it, as a verification link does, and whatever password
+  someone else might have set is gone, so Google may join the account
+  afterwards ([Email verification](#email-verification));
+- sets a first password on an account made with Google, which has none
+  until then: Better Auth adds the `credential` row.
+
+The page then sends the visitor to `/login` with a toast. `redirectTo` rides
+along the whole way, from the login form to the reset link and back.
+
+`/reset-password` is in `(public)` rather than `(auth)`, because `(auth)`
+sends anyone signed in to `/home`, and someone who has forgotten their
+password may still be signed in on the device they read their mail on. It
+looks like the login page all the same:
+[`AuthShell`](../src/components/auth/auth-shell.tsx) draws both.
+
+**Changing one.** The profile's Sign-in tab has a Password section
+([`profile-password-section.tsx`](../src/components/profile/profile-password-section.tsx)):
+the current password and a new one, through Better Auth's `changePassword`,
+which signs out the account's other devices unless "Sign out my other
+devices" is cleared. Under it, "Mail me a link to reset it" sends the same
+reset link, for a password forgotten while still signed in. An account with
+no password (made with Google) gets no form, only "Mail me a link to set
+one".
 
 ## Guests
 
@@ -317,17 +437,15 @@ dbmate owns the schema (see [`db/README.md`](../../../db/README.md)).
 
 ## Current gaps
 
-- **Email verification is off.** Resend is wired up for invitations and the
-  sign-up notice (`lib/email.ts`), but Better Auth is not given a `sendVerificationEmail`, so
-  `requireEmailVerification: false` and `email_verified` stays false. Sign-in
-  is not blocked by it.
+- **An unverified email does not block sign-in.** Verification is mailed and
+  offered ([Email verification](#email-verification)), but nothing requires
+  it beyond Google joining an account with a password.
 - **Google sign-in is optional per environment.** It needs
   `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` ([`.example.env`](../.example.env)).
   With no client id or secret, Better Auth refuses the Google sign-in when it is tried
   (`CLIENT_ID_AND_SECRET_REQUIRED`) and email sign-in is unaffected
   ([`auth.ts`](../src/lib/auth.ts)). The button is still drawn and shows the
   refusal under itself.
-- **No password reset or "forgot password" flow yet.**
 
 ## Local setup
 

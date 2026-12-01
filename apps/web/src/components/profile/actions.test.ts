@@ -102,8 +102,43 @@ describeWithDb("profile actions", {}, (suite) => {
       // The fixture takes s_users' default type, -10.
       userTypeName: "Unpaid Player",
       systems: [],
+      emailVerified: false,
+      hasGoogle: false,
+      // The fixture is made straight into s_users, with no s_accounts row.
+      hasPassword: false,
     });
     expect(profile.createdAt).toBeInstanceOf(Date);
+  });
+
+  it("says when the caller's email is verified, Google is connected and there is a password", async () => {
+    await db.update(tables.user).set({ emailVerified: true }).where(eq(tables.user.id, me));
+    await db.insert(tables.account).values([
+      {
+        accountId: "profile-fixture-google",
+        providerId: "google",
+        userId: me,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      {
+        accountId: me,
+        providerId: "credential",
+        userId: me,
+        password: "not-a-real-hash",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ]);
+    try {
+      expect(await actions.sa_getProfile()).toMatchObject({
+        emailVerified: true,
+        hasGoogle: true,
+        hasPassword: true,
+      });
+    } finally {
+      await db.delete(tables.account).where(eq(tables.account.userId, me));
+      await db.update(tables.user).set({ emailVerified: false }).where(eq(tables.user.id, me));
+    }
   });
 
   it("saves the name, nickname and bio, trimmed", async () => {

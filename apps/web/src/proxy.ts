@@ -25,9 +25,18 @@ import { getSessionCookie } from "better-auth/cookies";
  * file; a new public page must be added here. Keep in sync with app/(public)/
  * and app/(auth)/. /join is a story's join link, which a guest follows with
  * no account and no cookie, and /invite an invitation's link, which someone
- * follows before they have an account.
+ * follows before they have an account. /forgot-password and /reset-password
+ * are for someone who cannot sign in.
  */
-const PUBLIC_ROUTES = ["/", "/login", "/signup", "/join", "/invite"];
+const PUBLIC_ROUTES = [
+  "/",
+  "/login",
+  "/signup",
+  "/forgot-password",
+  "/reset-password",
+  "/join",
+  "/invite",
+];
 
 const SIGNED_OUT_HOME = "/login";
 
@@ -41,13 +50,16 @@ function isPublic(pathname: string) {
 }
 
 export default function proxy(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+  const { pathname, search } = request.nextUrl;
   const hasSessionCookie = Boolean(getSessionCookie(request));
 
   if (!hasSessionCookie && !isPublic(pathname)) {
     const target = new URL(SIGNED_OUT_HOME, request.url);
-    // Preserve where they were headed so login can return them there.
-    target.searchParams.set("redirectTo", pathname);
+    // Preserve where they were headed so login can return them there, query
+    // and all: a link that names a tab or carries an error (a verification
+    // link that has expired) means nothing without it. safeRedirect still
+    // narrows it to this site when login reads it.
+    target.searchParams.set("redirectTo", pathname + search);
     return NextResponse.redirect(target);
   }
 

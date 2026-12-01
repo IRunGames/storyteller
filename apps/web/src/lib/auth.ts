@@ -1,12 +1,15 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { eq } from "drizzle-orm";
 import { nextCookies } from "better-auth/next-js";
 import { anonymous } from "better-auth/plugins";
 import { db, schema } from "@/db";
 import { moveGuestToUser } from "@/db/guests";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth-schemas";
 import { serverEnv } from "@/lib/env";
+import { RESET_PASSWORD_TTL_SECONDS, sendPasswordResetLink } from "@/lib/password-reset-email";
 import { notifySupportOfSignup } from "@/lib/signup-email";
+import { sendVerificationLink, VERIFY_EMAIL_TTL_SECONDS } from "@/lib/verification-email";
 
 const env = serverEnv();
 
@@ -22,13 +25,49 @@ export const auth = betterAuth({
   },
   emailAndPassword: {
     enabled: true,
-    // Better Auth is given no sendVerificationEmail yet (lib/email.ts only
-    // sends invitations and the sign-up notice so far), so there is nothing
-    // to send a verification link with. Sign-in stays unblocked and `email_verified` simply stays
-    // false until it is.
+    // An unverified email does not hold sign-in back: every account made
+    // before verification mail was sent is unverified, and would be locked
+    // out. What verifying buys is Google, below.
     requireEmailVerification: false,
     minPasswordLength: MIN_PASSWORD_LENGTH,
+    // Forgot password: a link mailed from /forgot-password or the profile's
+    // Sign-in tab, which opens /reset-password to choose a new one. For an
+    // account made with Google it sets a first password.
+    sendResetPassword: ({ user, url }) => sendPasswordResetLink(user, url),
+    resetPasswordTokenExpiresIn: RESET_PASSWORD_TTL_SECONDS,
+    // Whoever has the old password, or a session made with it, is shut out
+    // by the new one: a reset is what someone does when they think another
+    // person has their account.
+    revokeSessionsOnPasswordReset: true,
+    // Opening the link proved the person holds the account's email, as a
+    // verification link does, so the email is marked verified too. That is
+    // safe for Google joining the account later (emailVerification, below):
+    // whatever password someone else might have set is gone with the reset.
+    onPasswordReset: async ({ user }) => {
+      await db.update(schema.user).set({ emailVerified: true }).where(eq(schema.user.id, user.id));
+    },
   },
+  // A link that proves the account's owner holds its email: mailed on
+  // sign-up with a password, and again from the profile's Sign-in tab.
+  // Google will not sign in to an account with a password until its email is
+  // verified (Better Auth's requireLocalEmailVerified, left on): otherwise
+  // someone could sign up under another person's address, wait for them to
+  // arrive with Google, and keep a password to the account they joined.
+  // Opening the link signs its owner in, so a link opened on another device,
+  // or after the session ended, lands them on the page it names rather than
+  // at the login form.
+  emailVerification: {
+    sendVerificationEmail: ({ user, url }) => sendVerificationLink(user, url),
+    sendOnSignUp: true,
+    autoSignInAfterVerification: true,
+    expiresIn: VERIFY_EMAIL_TTL_SECONDS,
+  },
+  // Where Better Auth sends someone when something fails before it knows the
+  // page they came from (an OAuth state it cannot find, say), and where its
+  // own /api/auth/error page sends them on to. Without it production lands
+  // them on the public landing page with the code in the address and nothing
+  // said; the login page says it in words (authErrorMessage).
+  onAPIError: { errorURL: "/login" },
   // A guest is made only by sa_joinAsGuest, which checks the story's join
   // link first and calls the plugin's endpoint from the server (auth.api).
   // Left open over HTTP, anyone could make guests without a link. Deleting

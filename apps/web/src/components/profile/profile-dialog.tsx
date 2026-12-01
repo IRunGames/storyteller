@@ -6,20 +6,28 @@ import { Alert, CloseButton, Dialog, Grid, Portal, Skeleton, Stack, Tabs } from 
 import type { Profile } from "@/lib/profile";
 import { sa_getProfile } from "./actions";
 import { ProfileCard } from "./profile-card";
+import { ProfileSignInTab } from "./profile-sign-in-tab";
 import { ProfileStoriesTab } from "./profile-stories-tab";
 import { ProfileSystemsTab } from "./profile-systems-tab";
+
+/** The tab the dialog opens on when it is told to, rather than Systems. */
+export type ProfileTab = "sign-in";
 
 type Props = {
   open: boolean;
   onClose: () => void;
+  /** Open on this tab: Sign-in, after a round trip through Better Auth. */
+  initialTab?: ProfileTab;
+  /** Why that trip failed, in words, for the Sign-in tab to show; or null. */
+  notice?: string | null;
 };
 
 /**
  * The signed-in user's profile, opened from the account menu: the card on
- * the left and three tabs on the right. The profile is read each time the
+ * the left and four tabs on the right. The profile is read each time the
  * dialog opens, so it never shows what a previous opening loaded.
  */
-export function ProfileDialog({ open, onClose }: Props) {
+export function ProfileDialog({ open, onClose, initialTab, notice = null }: Props) {
   return (
     <Dialog.Root
       open={open}
@@ -36,7 +44,9 @@ export function ProfileDialog({ open, onClose }: Props) {
             <Dialog.Header>
               <Dialog.Title>Profile</Dialog.Title>
             </Dialog.Header>
-            <Dialog.Body pb="6">{open && <ProfileBody onClose={onClose} />}</Dialog.Body>
+            <Dialog.Body pb="6">
+              {open && <ProfileBody onClose={onClose} initialTab={initialTab} notice={notice} />}
+            </Dialog.Body>
             <Dialog.CloseTrigger asChild>
               <CloseButton size="sm" />
             </Dialog.CloseTrigger>
@@ -47,8 +57,17 @@ export function ProfileDialog({ open, onClose }: Props) {
   );
 }
 
-// Only drawn while the dialog is open, so each opening loads afresh.
-function ProfileBody({ onClose }: { onClose: () => void }) {
+// Only drawn while the dialog is open, so each opening loads afresh, and
+// opens on the tab it is given.
+function ProfileBody({
+  onClose,
+  initialTab,
+  notice,
+}: {
+  onClose: () => void;
+  initialTab?: ProfileTab;
+  notice: string | null;
+}) {
   // A story card is a link, and the dialog sits in the header, which stays
   // mounted across pages: following one would leave the dialog open over
   // the story. It closes when the page changes instead. The body mounts as
@@ -100,11 +119,12 @@ function ProfileBody({ onClose }: { onClose: () => void }) {
   return (
     <Grid templateColumns={{ base: "1fr", md: "minmax(0, 24rem) 1fr" }} gap="8" alignItems="start">
       <ProfileCard profile={profile} />
-      <Tabs.Root defaultValue="systems" variant="line" lazyMount>
+      <Tabs.Root defaultValue={initialTab ?? "systems"} variant="line" lazyMount>
         <Tabs.List>
           <Tabs.Trigger value="systems">Systems</Tabs.Trigger>
           <Tabs.Trigger value="mine">My Stories</Tabs.Trigger>
           <Tabs.Trigger value="playing">Playing</Tabs.Trigger>
+          <Tabs.Trigger value="sign-in">Sign-in</Tabs.Trigger>
         </Tabs.List>
         <Tabs.Content value="systems">
           <ProfileSystemsTab initialSystems={profile.systems} />
@@ -114,6 +134,15 @@ function ProfileBody({ onClose }: { onClose: () => void }) {
         </Tabs.Content>
         <Tabs.Content value="playing">
           <ProfileStoriesTab list="playing" emptyText="You are not playing in any stories yet." />
+        </Tabs.Content>
+        <Tabs.Content value="sign-in">
+          <ProfileSignInTab
+            email={profile.email}
+            emailVerified={profile.emailVerified}
+            hasGoogle={profile.hasGoogle}
+            hasPassword={profile.hasPassword}
+            notice={notice}
+          />
         </Tabs.Content>
       </Tabs.Root>
     </Grid>
