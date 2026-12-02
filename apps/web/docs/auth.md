@@ -12,9 +12,11 @@ How sign-up, sign-in and route protection work in the web app.
 | Next.js 16 App Router                        | Route groups for access tiers, `proxy.ts` for the cheap gate           |
 | Chakra UI v3                                 | The forms                                                              |
 
-Two sign-in methods are enabled: **email + password** (minimum 8 characters) and
-**Google OAuth**. A third kind of session has no account behind it: a **guest**,
-someone who followed a story's join link (see [Guests](#guests)).
+Two sign-in methods are enabled:
+
+1. **email + password** (minimum 8 characters)
+2. **Google OAuth**
+3. a **guest**, someone who followed a story's join link (see [Guests](#guests)).
 
 ## Routes
 
