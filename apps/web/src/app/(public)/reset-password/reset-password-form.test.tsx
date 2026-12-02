@@ -1,11 +1,12 @@
 import { afterEach, before, beforeEach, describe, it, mock } from "node:test";
 import { expect } from "expect";
-import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
+import { clearToasts, settle } from "@/test/act";
 import { mockNavigation, mockRouter } from "@/test/mocks";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { Toaster } from "@/components/ui/toaster";
 
 type AuthResult = {
   data: Record<string, unknown> | null;
@@ -42,7 +43,7 @@ describe("ResetPasswordForm", () => {
   });
 
   afterEach(() => {
-    act(() => toaster.remove());
+    clearToasts();
     cleanup();
   });
 
@@ -90,8 +91,9 @@ describe("ResetPasswordForm", () => {
     expect(screen.getByRole("link", { name: "Ask for a new link" })).toBeInTheDocument();
   });
 
-  it("offers a new link instead of a form when the link did not work", () => {
+  it("offers a new link instead of a form when the link did not work", async () => {
     render(null, "/stories/7/table");
+    await settle();
 
     expect(screen.queryByLabelText(/new password/i)).toBeNull();
     expect(screen.getByRole("link", { name: "Ask for a new link" })).toHaveAttribute(

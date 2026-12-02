@@ -4,7 +4,8 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { clearToasts, settle } from "@/test/act";
+import { Toaster } from "@/components/ui/toaster";
 import { UserProvider } from "@/components/auth/user-provider";
 import type { SceneItem } from "@/lib/scene-elements";
 import type { RunScene } from "@/lib/run";
@@ -206,12 +207,11 @@ describe("LiveTable", () => {
     push.mock.resetCalls();
   });
 
-  afterEach(() => {
-    toaster.remove();
-  });
+  afterEach(clearToasts);
 
-  it("has the library and the scene's stacks, but none of the table's panels, toggles, scene select or reload", () => {
+  it("has the library and the scene's stacks, but none of the table's panels, toggles, scene select or reload", async () => {
     renderTable();
+    await settle();
 
     expect(screen.getByRole("region", { name: "Library" })).toBeInTheDocument();
     const space = screen.getByRole("region", { name: "Play space" });
@@ -227,8 +227,9 @@ describe("LiveTable", () => {
     expect(within(space).queryByRole("button", { name: /picture to the players/ })).toBeNull();
   });
 
-  it("puts the scene's status chip beside its title in the play space, and SCENE BUILDER on the same line", () => {
+  it("puts the scene's status chip beside its title in the play space, and SCENE BUILDER on the same line", async () => {
     renderTable();
+    await settle();
 
     const space = screen.getByRole("region", { name: "Play space" });
     const title = within(space).getByRole("heading", { name: scene.title });
@@ -267,8 +268,9 @@ describe("LiveTable", () => {
     expect(select).toHaveValue("");
   });
 
-  it("does not offer Not played yet for a complete scene", () => {
+  it("does not offer Not played yet for a complete scene", async () => {
     renderTable({ ...scene, status: "COMPLETE" });
+    await settle();
 
     const select = within(screen.getByRole("banner")).getByRole("combobox", { name: "Session" });
     expect(within(select).getByRole("option", { name: "Not played yet" })).toBeDisabled();
@@ -392,8 +394,9 @@ describe("LiveTable", () => {
     expect(await screen.findByText("The cover image has been removed.")).toBeInTheDocument();
   });
 
-  it("has no cover icon on a complete scene, whose pictures are locked", () => {
+  it("has no cover icon on a complete scene, whose pictures are locked", async () => {
     renderTable({ ...scene, status: "COMPLETE" }, -30, "https://x.test/docks.png");
+    await settle();
     expect(screen.queryByRole("button", { name: "Remove cover image" })).not.toBeInTheDocument();
   });
 });

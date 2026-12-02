@@ -5,6 +5,17 @@ import { z } from "zod";
 import { idSchema } from "@/lib/schemas";
 import { db, schema } from "@/db";
 import { statBlockSystems } from "@/db/stat-block-systems";
+import {
+  announceRoll,
+  holderSchema,
+  loadHolder,
+  NO_STATS,
+  sayRoll,
+  statBlockTarget,
+  type LoadedHolder,
+  type RollAs,
+  type StatBlockHolder,
+} from "@/db/stat-rolls";
 import { ownedStory } from "@/db/story-access";
 import { requireAccount } from "@/lib/authorize";
 import { publishLater } from "@/lib/realtime/publish";
@@ -33,14 +44,14 @@ import {
   type StatRow,
   type StatValue,
 } from "@/lib/stat-blocks";
-import { normalizeDice, rollText, type Roll } from "@/lib/roll";
+import { normalizeDice, type Roll } from "@/lib/roll";
 import { rollDice, rollTotal } from "@/lib/dice";
-import { currentScene, type CurrentScene } from "@/db/scene-items";
-import { insertChat } from "@/db/chats";
-import { publishChat } from "@/lib/realtime/publish";
-import { isElementShowing, pillText, SCENE_ELEMENT_HIDDEN } from "@/lib/scene-elements";
+import { currentScene } from "@/db/scene-items";
+import { rollTitle, SCENE_ELEMENT_HIDDEN } from "@/lib/scene-elements";
 import { formErrors } from "@/lib/forms";
 import { ELEMENT_NOT_YOURS, NOTHING_TO_ROLL } from "@/lib/messages";
+
+export type { RollAs, StatBlockHolder } from "@/db/stat-rolls";
 
 const { elements, sceneElements, stories, storyScenes } = schema;
 
@@ -55,10 +66,6 @@ const { elements, sceneElements, stories, storyScenes } = schema;
 // are not held by its scene's lock: the storyteller keeps the stats of a
 // finished scene's creatures up to date after the fact, so these writes
 // set the lock aside on purpose where the other writes to a link refuse it.
-
-/** Whose blocks: an element's own, or a scene element's copy. Both within a story of the caller's. */
-export type StatBlockHolder =
-  { idStory: number; idElement: number } | { idStory: number; idSceneElement: number };
 
 /** One system's block on a holder, worked out for showing. */
 export type ElementStatBlock = {
@@ -113,13 +120,6 @@ export type StatRoll = {
 export type SetElementStatResult =
   { ok: true; block: ElementStatBlock } | { ok: false; error: string };
 
-/**
- * Whose roll a die at the table makes: the words the chat gives it (what
- * the pill shows the element as), and whether it stays off the chat and is
- * only shown to the storyteller, as a roll for an invisible element is.
- */
-export type RollAs = { title: string; quiet: boolean };
-
 /** A roll made from a stat's die: the roll, and whether the chat has it or only the caller does. */
 export type RollStatResult =
   { ok: true; roll: Roll; posted: boolean } | { ok: false; error: string };
@@ -172,10 +172,6 @@ const patchSchema = z.object({
   min: z.number().finite().optional(),
   max: z.number().finite().optional(),
 });
-const holderSchema = z.union([
-  z.object({ idStory: idSchema, idElement: idSchema }),
-  z.object({ idStory: idSchema, idSceneElement: idSchema }),
-]);
 const changeSchema = z.object({
   idSystem: idSchema,
   group: nameSchema,
@@ -192,76 +188,6 @@ const rollSchema = z.object({
 });
 
 const NOT_SETTABLE = { ok: false as const, error: "That stat is not one that can be set." };
-const NO_STATS = { ok: false as const, error: "That system has no stats to fill in." };
-
-/**
- * The holder's row as the actions need it: its stored blocks, the story's
- * system, and, for a scene element, the element and scene it links, which
- * the realtime event names. Null when the holder is not the story's.
- */
-type Loaded = {
-  blocks: StatBlocks;
-  storySystem: number | null;
-  /**
-   * For a scene element, what its change is published as (the scene and the
-   * link's own id, which the table draws a pill by) and the element it links,
-   * whose own blocks a first save may fill in.
-   */
-  link: { idStoryScene: number; idSceneElement: number; idElement: number } | null;
-  /** For a scene element, its element's own blocks; null for an element. */
-  elementBlocks: StatBlocks | null;
-};
-
-async function loadHolder(holder: StatBlockHolder): Promise<Loaded | null> {
-  if ("idElement" in holder) {
-    const [row] = await db
-      .select({ statBlocks: elements.statBlocks, storySystem: stories.idSystem })
-      .from(elements)
-      .innerJoin(stories, eq(stories.idStory, elements.idStory))
-      .where(and(eq(elements.idElement, holder.idElement), eq(elements.idStory, holder.idStory)))
-      .limit(1);
-    return row
-      ? {
-          blocks: readStatBlocks(row.statBlocks),
-          storySystem: row.storySystem,
-          link: null,
-          elementBlocks: null,
-        }
-      : null;
-  }
-  const [row] = await db
-    .select({
-      statBlocks: sceneElements.statBlocks,
-      storySystem: stories.idSystem,
-      idStoryScene: sceneElements.idStoryScene,
-      idSceneElement: sceneElements.idSceneElement,
-      idElement: sceneElements.idElement,
-      elementBlocks: elements.statBlocks,
-    })
-    .from(sceneElements)
-    .innerJoin(storyScenes, eq(storyScenes.idStoryScene, sceneElements.idStoryScene))
-    .innerJoin(stories, eq(stories.idStory, storyScenes.idStory))
-    .innerJoin(elements, eq(elements.idElement, sceneElements.idElement))
-    .where(
-      and(
-        eq(sceneElements.idSceneElement, holder.idSceneElement),
-        eq(storyScenes.idStory, holder.idStory),
-      ),
-    )
-    .limit(1);
-  return row
-    ? {
-        blocks: readStatBlocks(row.statBlocks),
-        storySystem: row.storySystem,
-        link: {
-          idStoryScene: row.idStoryScene,
-          idSceneElement: row.idSceneElement,
-          idElement: row.idElement,
-        },
-        elementBlocks: readStatBlocks(row.elementBlocks),
-      }
-    : null;
-}
 
 /**
  * The holder's stat_blocks column set to an expression over itself, within
@@ -300,7 +226,7 @@ async function writeBlocks(
 }
 
 /** Tells the table what changed: the element, or the scene element in its scene. */
-function announce(holder: StatBlockHolder, loaded: Loaded) {
+function announce(holder: StatBlockHolder, loaded: LoadedHolder) {
   if ("idElement" in holder) {
     publishLater(() => publishElementChanged(holder.idStory, holder.idElement));
   } else if (loaded.link) {
@@ -445,39 +371,11 @@ function clamped(
   }
 }
 
-/**
- * The holder and the system a change names, checked for the caller; or the
- * refusal to answer with. The caller is asked for by each action itself
- * (requireAccount), as test/guest-gate.test.ts wants to see. A holder or a
- * system that is not one is refused as an element that is not the caller's.
- */
-async function target(
-  userId: string,
-  holder: StatBlockHolder,
-  idSystem: number,
-): Promise<
-  | { ok: true; holder: StatBlockHolder; found: Loaded; system: StatBlockSystem }
-  | { ok: false; error: string }
-> {
-  const parsed = holderSchema.safeParse(holder);
-  const system = idSchema.safeParse(idSystem);
-  if (!parsed.success || !system.success) return { ok: false, error: ELEMENT_NOT_YOURS };
-  if ((await ownedStory(userId, parsed.data.idStory)) === null) {
-    return { ok: false, error: ELEMENT_NOT_YOURS };
-  }
-  const found = await loadHolder(parsed.data);
-  if (!found) return { ok: false, error: ELEMENT_NOT_YOURS };
-  const systems = await statBlockSystems(parsed.data.idStory);
-  const known = systems.find((candidate) => candidate.idSystem === system.data);
-  if (!known) return NO_STATS;
-  return { ok: true, holder: parsed.data, found, system: known };
-}
-
 /** The system's block as written, worked out for the answer, with the element's blocks beside a scene element's. */
 function evaluatedWritten(
   system: StatBlockSystem,
   written: unknown,
-  found: Loaded,
+  found: LoadedHolder,
 ): ElementStatBlock {
   return evaluated(
     system,
@@ -557,7 +455,7 @@ export async function sa_setStat(
   const asked = changeSchema.safeParse(change);
   if (!asked.success) return NOT_SETTABLE;
   const { group: groupName, stat: statName, patch, rowKey: key } = asked.data;
-  const checked = await target(user.id, holder, asked.data.idSystem);
+  const checked = await statBlockTarget(user.id, holder, asked.data.idSystem);
   if (!checked.ok) return checked;
   const { found, system } = checked;
   const groupDefinition = findGroup(system.definition, groupName);
@@ -743,7 +641,7 @@ export async function sa_copyStatBlocksToElement(
   idSystem: number,
 ): Promise<CopyStatBlocksResult> {
   const user = await requireAccount();
-  const checked = await target(user.id, holder, idSystem);
+  const checked = await statBlockTarget(user.id, holder, idSystem);
   if (!checked.ok) return checked;
   const { found, system } = checked;
   if (!("idSceneElement" in checked.holder) || !found.link) {
@@ -831,7 +729,7 @@ export async function sa_setDefaultRow(
     error: "Only a repeating stat block has a default row.",
   };
   if (!groupName.success || !key.success || key.data === undefined) return notRepeating;
-  const checked = await target(user.id, holder, idSystem);
+  const checked = await statBlockTarget(user.id, holder, idSystem);
   if (!checked.ok) return checked;
   const { found, system } = checked;
   const groupDefinition = findGroup(system.definition, groupName.data);
@@ -868,7 +766,7 @@ export async function sa_rollStat(
   const asked = rollSchema.safeParse(roll);
   if (!asked.success) return { ok: false, error: NOTHING_TO_ROLL };
   const { group: groupName, stat: statName, as: rollAs, rowKey: key } = asked.data;
-  const checked = await target(user.id, holder, asked.data.idSystem);
+  const checked = await statBlockTarget(user.id, holder, asked.data.idSystem);
   if (!checked.ok) return checked;
   const { found, system } = checked;
 
@@ -888,12 +786,8 @@ export async function sa_rollStat(
   const title = rollAs.title === "" ? rolled.label : `${rollAs.title}: ${rolled.label}`;
   const result = rollDice(notation, `for ${title}`);
   if (!result.ok) return result;
-  if (rollAs.quiet) return { ok: true, roll: result.roll, posted: false };
-
-  const current = await currentScene(checked.holder.idStory);
-  if (current === null) return { ok: true, roll: result.roll, posted: false };
-  await sayRoll(checked.holder.idStory, current, user.id, result.roll);
-  return { ok: true, roll: result.roll, posted: true };
+  const posted = await announceRoll(checked.holder.idStory, user.id, result.roll, rollAs.quiet);
+  return { ok: true, roll: result.roll, posted };
 }
 
 /**
@@ -917,7 +811,7 @@ export async function sa_rollGroupRows(
   const groupName = nameSchema.safeParse(group);
   const rollAs = rollAsSchema.safeParse(as);
   if (!groupName.success || !rollAs.success) return notRolledAll;
-  const checked = await target(user.id, holder, idSystem);
+  const checked = await statBlockTarget(user.id, holder, idSystem);
   if (!checked.ok) return checked;
   const { found, system } = checked;
 
@@ -959,19 +853,6 @@ function notationFor(rolled: EvaluatedStat): string {
   return rolled.roll;
 }
 
-/** Says a roll in the table chat, on the scene being played. */
-async function sayRoll(idStory: number, current: CurrentScene, userId: string, roll: Roll) {
-  const chat = await insertChat({
-    idStory,
-    idStoryScene: current.idStoryScene,
-    text: rollText(roll),
-    isSystem: false,
-    userId,
-    roll,
-  });
-  publishLater(() => publishChat(idStory, chat));
-}
-
 /**
  * The scene's links with their stored blocks and what the pane needs beside
  * them, by name. Each link's element is held to the story as well, as
@@ -1011,11 +892,10 @@ type SceneLink = Awaited<ReturnType<typeof sceneLinks>>[number];
 
 /** The words a link's rolls go by: what its pill shows the element as. */
 function linkTitle(link: SceneLink): string {
-  const showing = isElementShowing(link.showing) ? link.showing : "name";
-  return pillText(
+  return rollTitle(
     { initial_name: link.initialName, name: link.name, title: link.title, label: link.label },
-    showing,
-  ).label;
+    link.showing,
+  );
 }
 
 /**

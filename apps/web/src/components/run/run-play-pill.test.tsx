@@ -5,8 +5,9 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
+import { clearToasts, pause, settle } from "@/test/act";
 import { sceneItemsStub } from "@/test/scene-items";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { Toaster } from "@/components/ui/toaster";
 import { SceneItemsProvider } from "@/components/table-shell/scene-items-context";
 import { useSceneItems } from "@/components/table-shell/use-scene-items";
 import type { ElementPanelDetail } from "@/lib/run";
@@ -433,9 +434,7 @@ describe("RunPlayPill", () => {
     linkRows = [picture(42, "Lantern.png", "SCENE_ELEMENT")];
   });
 
-  afterEach(() => {
-    toaster.remove();
-  });
+  afterEach(clearToasts);
 
   // The pill as the table holds it: in the table's own play space
   // (useSceneItems), so the status menu's change shows.
@@ -560,14 +559,16 @@ describe("RunPlayPill", () => {
     ).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("draws a hidden element with a border and glow, and a disabled one in grey italics", () => {
+  it("draws a hidden element with a border and glow, and a disabled one in grey italics", async () => {
     const hidden = render(linked("INVISIBLE"));
+    await settle();
     const hiddenPill = hidden.container.querySelector("[data-scene-status]");
     expect(hiddenPill).toHaveStyle({ borderWidth: "2px" });
     expect(getComputedStyle(hiddenPill!).boxShadow).toContain("run-hidden");
     hidden.unmount();
 
     const disabled = render(linked("DISABLED"));
+    await settle();
     expect(within(disabled.container).getByText("A hooded figure").parentElement).toHaveStyle({
       fontStyle: "italic",
     });
@@ -578,6 +579,7 @@ describe("RunPlayPill", () => {
 
     // Tapped: no border, and the menu's button says so.
     const tapped = render(linked("TAPPED"));
+    await settle();
     expect(
       within(tapped.container).getByRole("button", {
         name: "Tapped: change A hooded figure's status",
@@ -602,6 +604,7 @@ describe("RunPlayPill", () => {
     hurt.unmount();
 
     const fine = render(linked("READY"));
+    await settle();
     expect(within(fine.container).queryByRole("img", { name: /^Health/ })).not.toBeInTheDocument();
   });
 
@@ -862,8 +865,9 @@ describe("RunPlayPill", () => {
     ).toBeInTheDocument();
   });
 
-  it("bolds a field other than the name in the second highlight", () => {
+  it("bolds a field other than the name in the second highlight", async () => {
     const { container } = render(linked("READY"));
+    await settle();
 
     const trigger = within(container).getByRole("button", {
       name: "A hooded figure, choose what the pill shows",
@@ -873,8 +877,9 @@ describe("RunPlayPill", () => {
     expect(getComputedStyle(trigger).color).toContain("run-initial-name");
   });
 
-  it("shows the name plainly", () => {
+  it("shows the name plainly", async () => {
     const { container } = render({ ...linked("READY"), label: "Dafydd", showing: "name" });
+    await settle();
 
     const trigger = within(container).getByRole("button", {
       name: "Dafydd, choose what the pill shows",
@@ -1104,8 +1109,9 @@ describe("RunPlayPill", () => {
     ).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("gives an element without a picture, or one the page alone holds, no tack", () => {
+  it("gives an element without a picture, or one the page alone holds, no tack", async () => {
     const { container, unmount } = render(linked("READY"));
+    await settle();
     expect(within(container).queryByRole("button", { name: /picture to the players$/ })).toBeNull();
     unmount();
 
@@ -1116,6 +1122,7 @@ describe("RunPlayPill", () => {
       detail: null,
       imageUrl: "https://x.test/9.png",
     });
+    await settle();
     expect(screen.queryByRole("button", { name: /picture to the players$/ })).toBeNull();
   });
 
@@ -1246,6 +1253,7 @@ describe("RunPlayPill", () => {
     covered.unmount();
 
     const shown = render({ ...linked("READY"), imageUrl: "https://x.test/copy.webp" });
+    await settle();
     expect(within(shown.container).queryByText("Image is covered in fog")).toBeNull();
   });
 
@@ -1515,7 +1523,7 @@ describe("RunPlayPill", () => {
       // A title that fits has none.
       const short = render(linked("READY"));
       await u.hover(within(short.container).getByText("Shell seller"));
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await pause(300);
       expect(screen.queryByRole("tooltip")).toBeNull();
     });
   });
@@ -1538,16 +1546,18 @@ describe("RunPlayPill", () => {
     expect(within(pictures).queryByRole("list", { name: "Other images" })).toBeNull();
   });
 
-  it("gives an element with a picture no +", () => {
+  it("gives an element with a picture no +", async () => {
     const { container } = render({ ...linked("READY"), imageUrl: "https://x.test/9.png" });
+    await settle();
 
     expect(
       within(container).queryByRole("button", { name: /^Add an image to / }),
     ).not.toBeInTheDocument();
   });
 
-  it("gives something the page alone holds no status, no info toggle, no chevron and no ✕", () => {
+  it("gives something the page alone holds no status, no info toggle, no chevron and no ✕", async () => {
     render({ key: "PERSON:5", kind: "PERSON", label: "Dafydd", detail: null, imageUrl: null });
+    await settle();
 
     expect(screen.queryByRole("button", { name: /status$/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /info$/ })).not.toBeInTheDocument();

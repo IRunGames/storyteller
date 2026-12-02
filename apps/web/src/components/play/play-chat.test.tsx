@@ -4,6 +4,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
+import { pause } from "@/test/act";
 import { UserProvider } from "@/components/auth/user-provider";
 import { toChatEntry, type ChatEntry } from "@/lib/chat";
 import type { PublicChat } from "@/lib/realtime/chat-events";
@@ -261,7 +262,7 @@ describe("PlayChat", () => {
         </UserProvider>,
       );
       // Given a moment in which a toast would have appeared.
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await pause(50);
       expect(screen.queryByText("From the load.")).not.toBeInTheDocument();
     });
   });

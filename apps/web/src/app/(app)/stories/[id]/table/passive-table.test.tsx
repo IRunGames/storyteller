@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 
 import type { PublicChat } from "@/lib/realtime/chat-events";
 import { renderWithProviders } from "@/test/render";
+import { settle } from "@/test/act";
 import { UserProvider } from "@/components/auth/user-provider";
 import type { CurrentUser } from "@/lib/current-user";
 import type { PlayScene } from "@/lib/play-scene";
@@ -173,16 +174,18 @@ describe("PassiveTable", () => {
     sa_listChats.mock.resetCalls();
   });
 
-  it("shows the scene's title, then the story and session, over the table", () => {
+  it("shows the scene's title, then the story and session, over the table", async () => {
     renderTable();
+    await settle();
 
     expect(screen.getByRole("heading", { level: 1, name: "The docks" })).toBeInTheDocument();
     expect(screen.getByText("Psychoneira — 3. Kildealg")).toBeInTheDocument();
     expect(screen.getByText("Storyteller")).toBeInTheDocument();
   });
 
-  it("shows a guest the elements large, with a picture icon in place of a picture, and nothing to press", () => {
+  it("shows a guest the elements large, with a picture icon in place of a picture, and nothing to press", async () => {
     renderTable(guest);
+    await settle();
 
     const stack = screen.getByRole("region", { name: "scene" });
     expect(stack).not.toHaveAttribute("data-wide");
@@ -235,7 +238,7 @@ describe("PassiveTable", () => {
     expect(sa_setPlayElementNotes.mock.calls[0].arguments).toEqual([7, 5, "Owes us a boat."]);
   });
 
-  it("draws a stack the storyteller has widened across the whole table, for a guest too", () => {
+  it("draws a stack the storyteller has widened across the whole table, for a guest too", async () => {
     renderWithProviders(
       <UserProvider user={guest}>
         <UserPreferencesProvider preferences={{}}>
@@ -250,6 +253,7 @@ describe("PassiveTable", () => {
         </UserPreferencesProvider>
       </UserProvider>,
     );
+    await settle();
 
     // The width is the storyteller's to set: nothing here changes it.
     const stack = screen.getByRole("region", { name: "scene" });
@@ -257,7 +261,7 @@ describe("PassiveTable", () => {
     expect(within(stack).queryAllByRole("button")).toEqual([]);
   });
 
-  it("gives no info button for an element whose info the storyteller keeps back", () => {
+  it("gives no info button for an element whose info the storyteller keeps back", async () => {
     renderWithProviders(
       <UserProvider user={member}>
         <UserPreferencesProvider preferences={{}}>
@@ -278,6 +282,7 @@ describe("PassiveTable", () => {
         </UserPreferencesProvider>
       </UserProvider>,
     );
+    await settle();
 
     const stack = screen.getByRole("region", { name: "scene" });
     expect(within(stack).queryAllByRole("button", { name: /^About / })).toEqual([]);
@@ -301,13 +306,15 @@ describe("PassiveTable", () => {
     expect(screen.getByRole("region", { name: "Table Chat" })).toBeInTheDocument();
   });
 
-  it("gives a guest no eye", () => {
+  it("gives a guest no eye", async () => {
     renderTable(guest);
+    await settle();
     expect(screen.queryByRole("button", { name: "Show background" })).toBeNull();
   });
 
-  it("takes a player back to the players' table", () => {
+  it("takes a player back to the players' table", async () => {
     renderTable(member);
+    await settle();
 
     expect(screen.getByRole("link", { name: "Back to the play table" })).toHaveAttribute(
       "href",
@@ -315,8 +322,9 @@ describe("PassiveTable", () => {
     );
   });
 
-  it("takes the storyteller back to their own table", () => {
+  it("takes the storyteller back to their own table", async () => {
     renderTable(member, true);
+    await settle();
 
     expect(screen.getByRole("link", { name: "Back to the run table" })).toHaveAttribute(
       "href",
@@ -324,8 +332,9 @@ describe("PassiveTable", () => {
     );
   });
 
-  it("offers a guest an account, coming back here after", () => {
+  it("offers a guest an account, coming back here after", async () => {
     renderTable(guest);
+    await settle();
 
     expect(screen.getByRole("link", { name: "Log in / Sign up" })).toHaveAttribute(
       "href",
@@ -353,11 +362,13 @@ describe("PassiveTable", () => {
     Object.defineProperty(navigator, "sendBeacon", { value: sendBeacon, configurable: true });
 
     const { unmount } = renderTable(member);
+    await settle();
     window.dispatchEvent(new window.Event("pagehide"));
     expect(sendBeacon.mock.callCount()).toBe(0);
     unmount();
 
     renderTable(guest);
+    await settle();
     window.dispatchEvent(new window.Event("pagehide"));
     expect(sendBeacon.mock.callCount()).toBe(1);
     const [url, body] = sendBeacon.mock.calls[0].arguments;
@@ -365,8 +376,9 @@ describe("PassiveTable", () => {
     expect(JSON.parse(await body.text())).toEqual({ idStory: 7 });
   });
 
-  it("gives someone with an account no Leave", () => {
+  it("gives someone with an account no Leave", async () => {
     renderTable(member);
+    await settle();
     expect(screen.queryByRole("button", { name: "Leave" })).toBeNull();
   });
 
@@ -397,8 +409,9 @@ describe("PassiveTable", () => {
     expect(screen.getByRole("textbox", { name: "Message" })).toBeInTheDocument();
   });
 
-  it("starts with the chat box hidden when that was the choice", () => {
+  it("starts with the chat box hidden when that was the choice", async () => {
     renderTable(member, false, { "table.showChatBox": false });
+    await settle();
 
     expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
     expect(screen.getByRole("button", { name: "Chat box" })).toHaveAttribute(

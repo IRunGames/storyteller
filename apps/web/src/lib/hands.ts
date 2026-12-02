@@ -1,4 +1,5 @@
 import type { DeckKind, DeckOrder } from "./deck-schemas";
+import type { StatBlockNeed } from "./card-rolls";
 import { sortCards, type SortableCard } from "./decks";
 
 // The parts of a hand that need no database: a blind draw, a hand's cards
@@ -53,6 +54,7 @@ export type HandDeck = {
   kind: DeckKind;
   spentReturnsDirectly: boolean;
   order: DeckOrder;
+  statBlockNeeds: StatBlockNeed[];
 };
 
 /**
@@ -65,7 +67,9 @@ export function groupHandCards<T extends { idDeck: number } & SortableCard>(
   decks: HandDeck[],
   homeDeck: number | null,
 ): { deck: HandDeck; cards: T[] }[] {
-  const collator = new Intl.Collator(undefined, { sensitivity: "base" });
+  // A fixed locale, not the runtime's: the server works out a track's next
+  // card from this order and the browser draws it, so both must agree.
+  const collator = new Intl.Collator("en", { sensitivity: "base" });
   return decks
     .map((deck) => ({
       deck,
@@ -90,4 +94,40 @@ export function stackTop<T extends { idCard: number }>(cards: T[]): T | null {
     if (top === null || card.idCard > top.idCard) top = card;
   }
   return top;
+}
+
+/** The selectable cards of a hand's groups, in the order the groups show them. */
+export function trackOrder<T extends { isSelectable: boolean }>(
+  groups: { cards: T[] }[],
+): T[] {
+  return groups.flatMap((group) =>
+    group.cards.filter((card) => card.isSelectable),
+  );
+}
+
+/**
+ * The card a track steps to: one step in `delta`'s direction from the first
+ * active card in `order`. With none active, the first (forward) or the last
+ * (back). Null at either end, and for an empty track.
+ */
+export function trackStep(
+  order: { idCard: number; isSelected: boolean }[],
+  delta: -1 | 1,
+): number | null {
+  if (!order.length) return null;
+  const active = order.findIndex((card) => card.isSelected);
+  if (active === -1) return (delta === 1 ? order[0] : order.at(-1))!.idCard;
+  return order[active + delta]?.idCard ?? null;
+}
+
+/** Each group with only its cards that cannot be active; groups left empty are dropped. */
+export function otherGroups<T extends { isSelectable: boolean }, D>(
+  groups: { deck: D; cards: T[] }[],
+): { deck: D; cards: T[] }[] {
+  return groups
+    .map(({ deck, cards }) => ({
+      deck,
+      cards: cards.filter((card) => !card.isSelectable),
+    }))
+    .filter((group) => group.cards.length > 0);
 }

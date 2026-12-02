@@ -157,6 +157,7 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
         idCardType: tables.deckCards.idCardType,
         copies: tables.deckCards.copies,
         sortOrder: tables.deckCards.sortOrder,
+        rolls: tables.deckCards.rolls,
         snapshot: tables.deckCards.sourceSnapshot,
       })
       .from(tables.deckCards)
@@ -678,6 +679,134 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     expect(await copyCards(idDeck)).toEqual(before.cards);
   });
 
+  it("offers no source change for a copy made before decks had a source, and records the source it now has", async () => {
+    const design = await makeDesign();
+    const idDeck = await copyInto(design);
+    // A copy as it was before source_text and source_link: its snapshot has
+    // neither key.
+    await db.execute(sql`
+      update decks set source_snapshot = source_snapshot - 'source_text' - 'source_link'
+      where id_deck = ${idDeck}`);
+    expect((await deckRow(idDeck)).sourceSnapshot).not.toHaveProperty("source_text");
+    await editDesign(design, (tx) =>
+      tx
+        .update(tables.deckStocks)
+        .set({ description: "Every spell of the Basic rules." })
+        .where(eq(tables.deckStocks.idDeckStock, design.id)),
+    );
+
+    const update = await actions.sa_getDeckUpdate(idDeck);
+    expect(update?.items[0]).toMatchObject({
+      key: "settings",
+      fields: [
+        { field: "description", designThen: null, designNow: "Every spell of the Basic rules.", yours: null },
+      ],
+    });
+
+    const applied = await actions.sa_updateDeckFromDesign(
+      idDeck,
+      update!.designVersion,
+      update!.deckVersion,
+      ["settings"],
+    );
+    expect(applied.ok).toBe(true);
+    expect((await deckRow(idDeck)).sourceSnapshot).toMatchObject({
+      source_text: null,
+      source_link: null,
+    });
+    expect(await settingsLikeDesign(idDeck)).toBe(true);
+  });
+
+  it("takes a design's needs and a card's rolls, and Take everything gives them back", async () => {
+    const design = await makeDesign();
+    const idDeck = await copyInto(design);
+    const needs = [{ idSystem: -122, group: "stats" }];
+    const rolls = [{ label: "Heal", dice: "1d6+1", stat: "stats.str" }];
+    await editDesign(design, async (tx) => {
+      await tx
+        .update(tables.deckStocks)
+        .set({ statBlockNeeds: needs })
+        .where(eq(tables.deckStocks.idDeckStock, design.id));
+      await tx
+        .update(tables.cardStocks)
+        .set({ rolls })
+        .where(eq(tables.cardStocks.idCardStock, design.cards["Bless"]));
+    });
+
+    const update = await actions.sa_getDeckUpdate(idDeck);
+    const settingsItem = update?.items.find((one) => one.key === "settings");
+    expect(settingsItem?.fields.map((one) => one.field)).toEqual(["stat_block_needs"]);
+    const blessKey = `card:${design.cards["Bless"]}`;
+    const blessItem = update?.items.find((one) => one.key === blessKey);
+    expect(blessItem?.fields.map((one) => one.field)).toEqual(["rolls"]);
+
+    const applied = await actions.sa_updateDeckFromDesign(
+      idDeck,
+      update!.designVersion,
+      update!.deckVersion,
+      ["settings", blessKey],
+    );
+    expect(applied.ok).toBe(true);
+    expect((await deckRow(idDeck)).statBlockNeeds).toEqual(needs);
+    expect((await copyCard(idDeck, "Bless")).rolls).toEqual(rolls);
+    expect(await settingsLikeDesign(idDeck)).toBe(true);
+    expect(await snapshotsBehindDesign(idDeck)).toEqual([]);
+    expect(await actions.sa_getDeckUpdate(idDeck)).toMatchObject({ items: [] });
+
+    // The storyteller changes both on the copy; the design moves on, so
+    // there is something to review, and Take everything puts the design's back.
+    await db
+      .update(tables.decks)
+      .set({ statBlockNeeds: [] })
+      .where(eq(tables.decks.idDeck, idDeck));
+    await db
+      .update(tables.deckCards)
+      .set({ rolls: [{ label: "Mine", dice: "1d4", stat: "" }] })
+      .where(eq(tables.deckCards.idDeckCard, (await copyCard(idDeck, "Bless")).id));
+    await editDesign(design, (tx) =>
+      tx
+        .update(tables.deckStocks)
+        .set({ description: "Every spell of the Basic rules." })
+        .where(eq(tables.deckStocks.idDeckStock, design.id)),
+    );
+    const again = await actions.sa_getDeckUpdate(idDeck);
+    const replaced = await actions.sa_replaceDeckFromDesign(
+      idDeck,
+      again!.designVersion,
+      again!.deckVersion,
+    );
+    expect(replaced.ok).toBe(true);
+    expect((await deckRow(idDeck)).statBlockNeeds).toEqual(needs);
+    expect((await copyCard(idDeck, "Bless")).rolls).toEqual(rolls);
+    expect(await settingsLikeDesign(idDeck)).toBe(true);
+    expect(await actions.sa_getDeckUpdate(idDeck)).toMatchObject({ items: [] });
+  });
+
+  it("a copy made before needs existed reads its settings as unchanged", async () => {
+    const design = await makeDesign();
+    const idDeck = await copyInto(design);
+    // A copy as it was before stat_block_needs: its snapshot lacks the key.
+    // Then complete it as migration 20261201201237 does, with the version
+    // trigger off since that is bookkeeping, no edit.
+    await db.execute(sql`
+      update decks set source_snapshot = source_snapshot - 'stat_block_needs'
+      where id_deck = ${idDeck}`);
+    expect((await deckRow(idDeck)).sourceSnapshot).not.toHaveProperty("stat_block_needs");
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`alter table decks disable trigger tr_bu_decks_version`);
+      await tx.execute(sql`
+        update decks
+        set source_snapshot = source_snapshot || '{"stat_block_needs": []}'::jsonb
+        where id_deck = ${idDeck}
+          and source_snapshot is not null
+          and not source_snapshot ? 'stat_block_needs'`);
+      await tx.execute(sql`alter table decks enable trigger tr_bu_decks_version`);
+    });
+
+    const update = await actions.sa_getDeckUpdate(idDeck);
+    expect(update?.items.map((one) => one.key) ?? []).not.toContain("settings");
+  });
+
   it("applies nothing when the design changes the deck's kind while its cards are out", async () => {
     const design = await makeDesign();
     const idDeck = await copyInto(design);
@@ -949,12 +1078,17 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     // rewritten, so only the Standard rule clears them.
     await db.insert(tables.deckCards).values({ idDeck, title: "Turn Undead", copies: 2 });
     // One save of the design: turned Standard as the deck editor turns it
-    // (its cards' copies cleared), described, Magic User renamed, and the
-    // Illusionist card type, which no card carries, removed.
+    // (its cards' copies cleared), described, given a source, Magic User
+    // renamed, and the Illusionist card type, which no card carries, removed.
     await editDesign(design, async (tx) => {
       await tx
         .update(tables.deckStocks)
-        .set({ kind: "STANDARD", description: "Every spell of the Basic rules." })
+        .set({
+          kind: "STANDARD",
+          description: "Every spell of the Basic rules.",
+          sourceText: "Rules Cyclopedia",
+          sourceLink: "https://example.com/rules-cyclopedia.pdf",
+        })
         .where(eq(tables.deckStocks.idDeckStock, design.id));
       await tx
         .update(tables.cardStocks)
@@ -974,6 +1108,13 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
         ticked: true,
         fields: [
           { field: "description", designThen: null, designNow: "Every spell of the Basic rules.", yours: null },
+          { field: "source_text", designThen: null, designNow: "Rules Cyclopedia", yours: null },
+          {
+            field: "source_link",
+            designThen: null,
+            designNow: "https://example.com/rules-cyclopedia.pdf",
+            yours: null,
+          },
           { field: "kind", designThen: "SUPPLY", designNow: "STANDARD", yours: "SUPPLY" },
         ],
       }),
@@ -998,6 +1139,8 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
       version: before.version + 1,
       kind: "STANDARD",
       description: "Every spell of the Basic rules.",
+      sourceText: "Rules Cyclopedia",
+      sourceLink: "https://example.com/rules-cyclopedia.pdf",
       name: "Fixture Update Spells",
     });
     expect(await settingsLikeDesign(idDeck)).toBe(true);

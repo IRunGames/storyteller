@@ -4,7 +4,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { clearToasts } from "@/test/act";
+import { Toaster } from "@/components/ui/toaster";
 import type { InviteToStoryResult, StoryInvitation } from "@/components/stories/actions";
 
 const waiting: StoryInvitation = {
@@ -64,7 +65,7 @@ describe("EmailInvitePopover", () => {
     sa_revokeStoryInvitation.mock.resetCalls();
   });
 
-  afterEach(() => toaster.remove());
+  afterEach(clearToasts);
 
   it("lists the invitations still waiting", async () => {
     const { dialog } = await openPopover();

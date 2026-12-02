@@ -20,6 +20,7 @@ const home: HandDeck = {
   name: "Abilities",
   kind: "STANDARD",
   spentReturnsDirectly: false,
+  statBlockNeeds: [],
   order,
 };
 
@@ -31,6 +32,7 @@ const hand = (over: Partial<Hand> = {}): Hand => ({
   layout: "grid",
   state: null,
   idDeck: 1,
+  slots: [],
   cards: [],
   decks: [home],
   canEdit: true,
@@ -46,6 +48,10 @@ const sa_saveHand = mock.fn(async (_input: unknown): Promise<unknown> => ({
 }));
 const none = async () => ({ ok: true as const, hand: hand() });
 const sa_listDecks = mock.fn(async (_owner: unknown) => [] as Deck[]);
+
+const sa_heldStatBlocks = mock.fn(
+  async (_owner: unknown, _from: unknown): Promise<string[] | null> => [],
+);
 
 let HandsSection: typeof import("./hands-section").HandsSection;
 
@@ -66,7 +72,13 @@ describe("HandsSection", () => {
         sa_setCardTapped: none,
         sa_setCardCounter: none,
         sa_untapHand: none,
+        sa_setCardSelected: none,
+        sa_stepTrack: none,
+        sa_setCardSlot: none,
       },
+    });
+    mock.module("./roll-actions", {
+      namedExports: { sa_rollCard: async () => ({ ok: true }), sa_heldStatBlocks },
     });
     mock.module("@/components/decks/actions", {
       namedExports: { sa_listDecks },
@@ -77,6 +89,7 @@ describe("HandsSection", () => {
   beforeEach(() => {
     sa_listHands.mock.resetCalls();
     sa_saveHand.mock.resetCalls();
+    sa_heldStatBlocks.mock.resetCalls();
   });
 
   function show(
@@ -146,5 +159,46 @@ describe("HandsSection", () => {
     show();
     await waitFor(() => expect(sa_listHands.mock.callCount()).toBe(1));
     expect(screen.queryByText("Hands")).toBeNull();
+  });
+
+  it("asks what the holder carries, from the section's link, and says what a deck needs", async () => {
+    sa_listHands.mock.mockImplementationOnce(async () => [
+      hand({
+        decks: [
+          {
+            ...home,
+            statBlockNeeds: [
+              { idSystem: 1, group: "stats" },
+              { idSystem: 1, group: "attack" },
+            ],
+          },
+        ],
+      }),
+    ]);
+    sa_heldStatBlocks.mock.mockImplementationOnce(async () => ["stats"]);
+    show({ rollFrom: { idSceneElement: 9 } });
+    expect(await screen.findByText("Needs: attack")).toBeTruthy();
+    expect(sa_heldStatBlocks.mock.calls[0].arguments).toEqual([
+      { idElement: 4 },
+      { idSceneElement: 9 },
+    ]);
+  });
+
+  it("shows no note when what the holder carries cannot be read", async () => {
+    sa_listHands.mock.mockImplementationOnce(async () => [
+      hand({
+        decks: [
+          { ...home, statBlockNeeds: [{ idSystem: 1, group: "stats" }] },
+        ],
+      }),
+    ]);
+    sa_heldStatBlocks.mock.mockImplementationOnce(async () => {
+      throw new Error("nope");
+    });
+    show();
+    expect(await screen.findByText("Spell hand")).toBeTruthy();
+    await waitFor(() => expect(sa_heldStatBlocks.mock.callCount()).toBe(1));
+    expect(screen.queryByText(/Needs:/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

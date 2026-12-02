@@ -3,6 +3,8 @@ import { expect } from "expect";
 
 import {
   drawSchema,
+  LAYOUT_LABELS,
+  OFFERED_LAYOUTS,
   handFieldsSchema,
   handOwnerSchema,
   HAND_LAYOUTS,
@@ -25,7 +27,7 @@ describe("HAND_LAYOUTS", () => {
 });
 
 describe("handFieldsSchema", () => {
-  const ok = { name: "Hand", layout: "grid", idDeck: null };
+  const ok = { name: "Hand", layout: "grid", idDeck: null, slots: [] };
 
   it("accepts a valid hand", () => {
     expect(handFieldsSchema.safeParse(ok).success).toBe(true);
@@ -37,10 +39,61 @@ describe("handFieldsSchema", () => {
     expect(r.error?.issues[0].message).toBe("Name the hand.");
   });
 
-  it("refuses the select layout in this slice", () => {
-    expect(
-      handFieldsSchema.safeParse({ ...ok, layout: "select" }).success,
-    ).toBe(false);
+  it("accepts all eight layouts", () => {
+    expect(OFFERED_LAYOUTS).toHaveLength(8);
+    for (const layout of OFFERED_LAYOUTS)
+      expect(handFieldsSchema.safeParse({ ...ok, layout }).success).toBe(true);
+  });
+
+  it("names each offered layout", () => {
+    expect(LAYOUT_LABELS).toEqual({
+      grid: "Grid",
+      block: "Row",
+      "block-vertical": "Column",
+      stack: "Stack",
+      select: "Select",
+      track: "Track",
+      current: "Current effects",
+      character: "Equipment",
+    });
+  });
+
+  describe("slots", () => {
+    const message = (slots: string[]) =>
+      handFieldsSchema.safeParse({ ...ok, slots }).error?.issues[0].message;
+
+    it("refuses a blank name", () => {
+      expect(message([" "])).toBe("Name the slot.");
+    });
+
+    it("refuses a name over 40 characters", () => {
+      expect(message(["x".repeat(41)])).toBe(
+        "A slot name is at most 40 characters.",
+      );
+      expect(
+        handFieldsSchema.safeParse({ ...ok, slots: ["x".repeat(40)] }).success,
+      ).toBe(true);
+    });
+
+    it("refuses more than 12 slots", () => {
+      const names = Array.from({ length: 13 }, (_, n) => `Slot ${n}`);
+      expect(message(names)).toBe("A hand has at most 12 slots.");
+    });
+
+    it("refuses two names that are the same once trimmed", () => {
+      const r = handFieldsSchema.safeParse({
+        ...ok,
+        slots: ["Head", " Head "],
+      });
+      expect(r.success).toBe(false);
+      expect(r.error?.issues[0].message).toBe("Each slot needs its own name.");
+      expect(r.error?.issues[0].path).toEqual(["slots"]);
+    });
+
+    it("trims each name", () => {
+      const r = handFieldsSchema.safeParse({ ...ok, slots: [" Belt "] });
+      expect(r.success && r.data.slots).toEqual(["Belt"]);
+    });
   });
 });
 

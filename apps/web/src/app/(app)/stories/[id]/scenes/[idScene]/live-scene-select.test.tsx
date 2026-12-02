@@ -4,7 +4,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { clearToasts } from "@/test/act";
+import { Toaster } from "@/components/ui/toaster";
 import type { RunPlaySpace, RunScene } from "@/lib/run";
 import type { StatusOption } from "@/lib/status";
 
@@ -95,9 +96,7 @@ describe("LiveSceneSelect", () => {
     sa_duplicateLiveScene.mock.mockImplementation(async () => ({ ok: true, idStoryScene: -19 }));
   });
 
-  afterEach(() => {
-    toaster.remove();
-  });
+  afterEach(clearToasts);
 
   function render(onChoose: (id: number) => void = () => {}) {
     return renderWithProviders(

@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import type { AnnotationOp, SaveAnnotationInput } from "@/lib/annotation-schemas";
 import type { PictureAnnotation } from "@/lib/annotations";
 import { fireEvent, renderWithProviders, screen, waitFor, within } from "@/test/render";
+import { pause } from "@/test/act";
 
 type SaveResult = { ok: true; revision: number } | { ok: false; error: string; stale?: true };
 
@@ -333,7 +334,7 @@ describe("AnnotatorDialog", () => {
 
     // Past the pause a change waits for: nothing went, and the drawing's own
     // step is still there to undo.
-    await new Promise((resolve) => setTimeout(resolve, SAVE_DELAY_MS + 100));
+    await pause(SAVE_DELAY_MS + 100);
     expect(sa_saveAnnotation.mock.callCount()).toBe(0);
     expect(within(dialog).getByRole("status")).toHaveTextContent("Saved");
     expect(within(dialog).getByRole("button", { name: "Undo" })).toHaveAttribute(

@@ -1,6 +1,13 @@
 import { describe, it } from "node:test";
 import { expect } from "expect";
-import { elementIdOf, pillText, playStacks, withShowing, type SceneItem } from "./scene-elements";
+import {
+  elementIdOf,
+  pillText,
+  playStacks,
+  rollTitle,
+  withShowing,
+  type SceneItem,
+} from "./scene-elements";
 
 describe("playStacks", () => {
   const item = (key: string, sceneTags?: string[]): SceneItem => ({
@@ -94,6 +101,29 @@ describe("pillText", () => {
       detail: null,
       highlighted: false,
     });
+  });
+});
+
+describe("rollTitle", () => {
+  const fields = {
+    initial_name: "A hooded figure",
+    name: "Dafydd",
+    title: "Shell seller",
+    label: "Goblin 1",
+  };
+
+  it("is the words the pill shows for the field chosen", () => {
+    expect(rollTitle(fields, "label")).toBe("Goblin 1");
+    expect(rollTitle(fields, "title")).toBe("Shell seller");
+  });
+
+  it("is the name when the chosen field is empty", () => {
+    expect(rollTitle({ ...fields, label: null }, "label")).toBe("Dafydd");
+  });
+
+  it("is the name for a showing that is not one", () => {
+    expect(rollTitle(fields, "nonsense")).toBe("Dafydd");
+    expect(rollTitle(fields, null)).toBe("Dafydd");
   });
 });
 

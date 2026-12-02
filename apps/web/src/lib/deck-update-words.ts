@@ -1,3 +1,4 @@
+import { readCardRolls, readStatBlockNeeds, rollFormula } from "./card-rolls";
 import { SORT_LABELS, type SortColumn } from "./deck-schemas";
 import type { ReplaceLosses, UpdateGroup } from "./deck-update";
 
@@ -17,6 +18,7 @@ const SETTINGS_LABELS: Record<string, string> = {
   sort_tags: "Sort tags",
   sort_column: "Sort by",
   sort_descending: "Direction",
+  stat_block_needs: "Stat blocks needed",
 };
 
 const CARD_TYPE_LABELS: Record<string, string> = {
@@ -63,8 +65,9 @@ export function fieldLabel(group: UpdateGroup, field: string): string {
  * A field's value in words: a kind or a card order as the forms say it,
  * Descending or Ascending for the direction, Yes or No for a switch, a list
  * joined, a card with no limit Unlimited (as the deck's card table says),
- * and nothing at all None. A value with parts of its own (a card's rolls or
- * properties) is shown as it is stored.
+ * and nothing at all None. A deck's needs are the stat block names joined; a
+ * card's rolls are each "label: formula", joined by "; ". Other values with
+ * parts of their own (a card's properties) are shown as stored.
  */
 export function fieldValue(field: string, value: unknown): string {
   if (field === "copies" && (value === null || value === undefined)) return "Unlimited";
@@ -77,6 +80,14 @@ export function fieldValue(field: string, value: unknown): string {
     return value ? "Descending" : "Ascending";
   }
   if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (field === "stat_block_needs") {
+    const names = readStatBlockNeeds(value).map((need) => need.group);
+    return names.length === 0 ? "None" : names.join(", ");
+  }
+  if (field === "rolls") {
+    const rolls = readCardRolls(value).map((roll) => `${roll.label}: ${rollFormula(roll)}`);
+    return rolls.length === 0 ? "None" : rolls.join("; ");
+  }
   if (Array.isArray(value)) {
     if (value.length === 0) return "None";
     return value.map((one) => (typeof one === "string" ? one : JSON.stringify(one))).join(", ");

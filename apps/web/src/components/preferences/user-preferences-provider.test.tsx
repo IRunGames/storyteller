@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { useTheme } from "next-themes";
 
 import { renderWithProviders } from "@/test/render";
+import { pause } from "@/test/act";
 import type { UserPreferenceMap } from "@/lib/user-preference-schemas";
 
 // The provider imports its server action itself, so the whole actions module
@@ -172,7 +173,7 @@ describe("UserPreferencesProvider", () => {
     await userEvent.click(screen.getByRole("button", { name: "Other tab" }));
 
     await waitFor(() => expect(document.documentElement).toHaveClass("mint"));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await pause(50);
     expect(document.documentElement).toHaveClass("mint");
     expect(document.documentElement).not.toHaveClass("halloween");
   });
@@ -187,7 +188,7 @@ describe("UserPreferencesProvider", () => {
 
     // next-themes applies a change in an effect, so give it a moment before
     // asserting that nothing moved.
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await pause(20);
     expect(document.documentElement).toHaveClass("dark");
     expect(document.documentElement).not.toHaveClass("neon");
   });

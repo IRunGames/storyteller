@@ -5,9 +5,10 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
+import { clearToasts } from "@/test/act";
 import { sceneItemsStub } from "@/test/scene-items";
 import { SceneItemsProvider } from "@/components/table-shell/scene-items-context";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { Toaster } from "@/components/ui/toaster";
 import {
   carriedGroups,
   defaultFormat,
@@ -279,7 +280,7 @@ describe("ElementStatBlocks", () => {
     sa_rollStat.mock.resetCalls();
   });
 
-  afterEach(() => toaster.remove());
+  afterEach(clearToasts);
 
   it("loads the holder's blocks and draws each carried block's visible stats on their lines", async () => {
     renderWithProviders(<ElementStatBlocks holder={holder} canEdit />);

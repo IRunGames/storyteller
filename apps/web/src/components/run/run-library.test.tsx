@@ -5,6 +5,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
+import { clearToasts, settle } from "@/test/act";
 import { resetSceneItemsStub, sceneItemsStub } from "@/test/scene-items";
 import { SceneItemsProvider } from "@/components/table-shell/scene-items-context";
 import type { Attachment } from "@/lib/attachments";
@@ -13,7 +14,7 @@ import type { AttachmentSort, ElementDetail } from "@/lib/run";
 import type { LibraryItem, RunLibrarySource } from "@/lib/scene-elements";
 import type { StatusOption } from "@/lib/status";
 import { UserProvider } from "@/components/auth/user-provider";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { Toaster } from "@/components/ui/toaster";
 import { currentUser, mockNavigation } from "@/test/mocks";
 
 const user = currentUser();
@@ -261,9 +262,7 @@ describe("RunLibrary", () => {
     onSceneCoverChange.mock.resetCalls();
   });
 
-  afterEach(() => {
-    toaster.remove();
-  });
+  afterEach(clearToasts);
 
   // The table holds the tab, for the sort menu beside its heading; this
   // stands in for it.
@@ -302,8 +301,9 @@ describe("RunLibrary", () => {
   );
   const render = (...args: Parameters<typeof library>) => renderWithProviders(library(...args));
 
-  it("offers a search and a tab for attachments and each kind of element", () => {
+  it("offers a search and a tab for attachments and each kind of element", async () => {
     render();
+    await settle();
 
     expect(screen.getByRole("searchbox", { name: "Search the library" })).toBeInTheDocument();
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([

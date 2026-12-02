@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { attachmentUrlSchema } from "./attachment-schemas";
+import { cardRollsSchema, statBlockNeedsSchema } from "./card-rolls";
 import { idSchema } from "./schemas";
 
 // What a deck, a card and a card type are made of, checked wherever a form or
@@ -85,6 +86,7 @@ export const deckFieldsSchema = deckOrderSchema.extend({
   description: z.string().max(5000),
   kind: z.enum(DECK_KINDS),
   spentReturnsDirectly: z.boolean(),
+  statBlockNeeds: statBlockNeedsSchema,
 });
 
 export type DeckFields = z.infer<typeof deckFieldsSchema>;
@@ -115,6 +117,7 @@ export const cardFieldsSchema = z.object({
   counterMax: z.int().min(1).max(9999).nullable(),
   faceImageUrl: attachmentUrlSchema.nullable(),
   properties: cardPropertiesSchema,
+  rolls: cardRollsSchema,
 });
 
 export type CardFields = z.infer<typeof cardFieldsSchema>;
@@ -203,6 +206,8 @@ export const cardFormSchema = z.object({
     }
     return checked(fields.properties, parsed, ctx);
   }),
+  // Filled from the roll editor's rows, not typed as one text.
+  rolls: fields.rolls,
 });
 export type CardFormInput = z.input<typeof cardFormSchema>;
 export type CardFormValues = z.output<typeof cardFormSchema>;

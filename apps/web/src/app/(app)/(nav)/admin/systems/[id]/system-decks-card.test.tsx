@@ -13,6 +13,7 @@ const deck = (over: Partial<Deck> = {}): Deck => ({
   description: "",
   kind: "SUPPLY",
   spentReturnsDirectly: false,
+  statBlockNeeds: [],
   order: {
     sortByTags: true,
     sortTags: [],

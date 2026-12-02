@@ -4,7 +4,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { clearToasts } from "@/test/act";
+import { Toaster } from "@/components/ui/toaster";
 import type { ElementValues } from "@/lib/element-schemas";
 import { mockNavigation, mockRouter } from "@/test/mocks";
 
@@ -77,7 +78,7 @@ describe("ElementForm", () => {
     await waitFor(() => expect(push.mock.calls[0]?.arguments).toEqual(["/stories/-15/library"]));
     expect(sa_deleteElement.mock.calls[0].arguments).toEqual([7]);
     expect(await screen.findByText("Glenys has been deleted.")).toBeInTheDocument();
-    toaster.remove();
+    clearToasts();
   });
 
   it("keeps the element when the question is cancelled, and says a refusal in place", async () => {

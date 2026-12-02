@@ -335,7 +335,8 @@ engineering skills consume this file.
 
 - **Deck design**: a deck as the application offers it (`deck_stocks`): name,
   description, kind (Standard or Supply), card order, Spent cards return
-  directly, card types, cards, version and last edited. Kept by administrators
+  directly, the stat blocks it needs, card types, cards, version and last
+  edited. Kept by administrators
   under Admin → Decks; it belongs to no system and no story, and is never dealt
   from. A story plays with its own copy of one. An administrator's edit to a
   design changes no story's deck.
@@ -420,10 +421,35 @@ engineering skills consume this file.
   demand and not copied from the element's, its cards going back to their decks
   if the link is deleted. It may hold cards of any of the story's decks.
 - **Home deck**: the deck a hand's Draw takes from, chosen on the hand's settings.
-- **Layout**: how a hand shows its cards (`s_hand_types`). Four are offered:
+- **Layout**: how a hand shows its cards (`s_hand_types`). Eight are offered:
   Grid (a wrapping grid, the default), Row (one line that scrolls sideways),
-  Column (one column) and Stack (a pile showing its top card, which opens to show
-  all and closes again; open or closed is kept on the hand).
+  Column (one column), Stack (a pile showing its top card, which opens to show
+  all and closes again; open or closed is kept on the hand), Select, Track,
+  Current effects and Equipment. Changing a hand's layout turns every card's
+  selection off; leaving Equipment takes every card out of its slot.
+- **Active card**: a selectable card turned on in a Select, Track or Current
+  effects hand (`cards.is_selected`). At most one in a Select or a Track. A card
+  stops reading as active when its deck card stops being selectable; it then
+  shows under Other cards in a Select or a Track, and under Show all without a
+  toggle in Current effects.
+- **Select**: a layout showing one of the hand's selectable cards at a time,
+  chosen from a dropdown (None turns it off); the chosen card is the active one,
+  badged Active. Cards that cannot be active sit under Other cards.
+- **Track**: a layout stepping through the hand's selectable cards with Previous
+  card and Next card, showing "n of m". The active card is the one shown; with
+  none active, Next makes the first active. It does not wrap.
+- **Current effects**: a layout listing the active cards as chips, each with Turn
+  off; Show all lists every card, each selectable one with Turn on or Turn off.
+  Any number can be active.
+- **Equipment**: a layout with one row per slot holding a card in full or reading
+  Empty, then the cards in no slot under Not equipped.
+- **Slots**: an Equipment hand's slot names, edited in the hand's settings: 1 to
+  40 characters each, no two the same, at most 12. A hand saved with none gets
+  the default slots: Head, Body, Main hand and Off hand. A card put in an
+  occupied slot sends the other to Not equipped; removing a slot does the same
+  to its card.
+- **Not equipped**: an Equipment hand's cards in no slot, or in a slot the hand
+  no longer has. Each offers Equip in…; an equipped card offers Unequip.
 - **Draw**: deal a number of cards at random from what is left in the hand's home
   deck, weighted by copies left (a card without a limit weighs as one copy),
   optionally only cards carrying a chosen tag.
@@ -439,6 +465,22 @@ engineering skills consume this file.
   element.
 - **Counter**: a card's own number, starting at its card's counter maximum and
   nudged at the table.
+- **Stat blocks needed**: the stat blocks of a template that a deck's card rolls
+  take their stats from, each named by a system and the stat block's name
+  ("Dungeons & Dragons (Basic) · stats"). They are kept in the deck's settings:
+  a design picks them from any system's template, a story's deck from its
+  story's, and a copy gets its design's. At the table a story reads the
+  holder's stat block of the same name in its own template. A hand whose holder
+  lacks one says "Needs: …".
+- **Card roll**: one of a card's rolls: a label, dice ("2d6", or none) and,
+  optionally, a stat of one of its deck's needed stat blocks, whose value is
+  added. A Dice stat's dice are added instead, and so is a Rack's die. It is
+  rolled from a hand in the run panel, with the stats of the scene copy that
+  holds the hand, else the copy whose pill opened the panel, else the
+  element's own; a repeating stat block gives its default row. The line goes to
+  the chat like a stat roll; only the storyteller sees it when the copy is
+  invisible or no session is being played. A stat the holder lacks rolls the
+  dice alone and says "(no <stat>)".
 - **Piles**: where a deck's copies stand: In deck (copies less those out), In
   hands, and Discard pile.
 - **Shuffle discard in**: put a deck's discard pile back into the deck.

@@ -26,7 +26,13 @@ import {
 } from "./stat-blocks";
 import { formErrors } from "./forms";
 import { formulaReferences, parseFormula } from "./stat-formula";
-import { isRollNotation, MAX_ROLL_NOTATION, normalizeDice } from "./roll";
+import {
+  DICE_LIMITS,
+  exceedsDiceLimits,
+  isRollNotation,
+  MAX_ROLL_NOTATION,
+  normalizeDice,
+} from "./roll";
 
 // The zod side of stat blocks (lib/stat-blocks.ts has the shapes and the
 // reading): what the administrators' editor and the element forms check
@@ -43,7 +49,7 @@ const MAX_FORMULA = 500;
 /** On the serialised definition, as a user preference is capped (user-preference-schemas.ts). */
 const MAX_DEFINITION_LENGTH = 50_000;
 
-const identifierSchema = z
+export const identifierSchema = z
   .string()
   .trim()
   .min(1, "Please give it a name.")
@@ -594,7 +600,10 @@ function statValueSchema(stat: StatDefinition) {
           if (text.trim() === "") return undefined;
           const dice = normalizeDice(text);
           if (dice === null) {
-            ctx.addIssue({ code: "custom", message: "Write dice as 2d6, d8 or 2d6+2." });
+            const message = exceedsDiceLimits(text)
+              ? DICE_LIMITS
+              : "Write dice as 2d6, d8 or 2d6+2.";
+            ctx.addIssue({ code: "custom", message });
             return z.NEVER;
           }
           return dice;

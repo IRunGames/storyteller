@@ -54,12 +54,15 @@ const CARD_KEYS = [
 const SETTINGS_KEYS = [
   "name",
   "description",
+  "source_text",
+  "source_link",
   "kind",
   "spent_returns_directly",
   "sort_by_tags",
   "sort_tags",
   "sort_column",
   "sort_descending",
+  "stat_block_needs",
 ];
 const CARD_TYPE_KEYS = ["type_title", "details", "tags"];
 
@@ -102,11 +105,19 @@ async function attemptWhileHeld(
 // The up section of the migration that copied each system's set into that
 // system's existing stories, read from its file so the test runs what ran.
 function copySetsMigration(): string {
+  return upSection("_copy_system_sets_into_stories.sql");
+}
+
+// The up section of the migration that gave existing copies' settings
+// snapshots an empty stat_block_needs.
+function fillNeedsMigration(): string {
+  return upSection("_fill_stat_block_needs_in_copy_snapshots.sql");
+}
+
+function upSection(suffix: string): string {
   const dir = path.resolve(process.cwd(), "../../db/migrations");
-  const [file] = readdirSync(dir).filter((name) =>
-    name.endsWith("_copy_system_sets_into_stories.sql"),
-  );
-  if (!file) throw new Error("No *_copy_system_sets_into_stories.sql in db/migrations.");
+  const [file] = readdirSync(dir).filter((name) => name.endsWith(suffix));
+  if (!file) throw new Error(`No *${suffix} in db/migrations.`);
   const text = readFileSync(path.join(dir, file), "utf8");
   const up = text.indexOf("-- migrate:up");
   const down = text.indexOf("-- migrate:down");
@@ -120,6 +131,7 @@ describeWithDb(
     let pair: StoryPair | undefined;
     let idElement = 0;
     const idsDesigns: number[] = [];
+    const idsSystems: number[] = [];
 
     before(async () => {
       const { db, tables } = suite;
@@ -142,6 +154,8 @@ describeWithDb(
         await db
           .delete(tables.deckStocks)
           .where(inArray(tables.deckStocks.idDeckStock, idsDesigns));
+      if (idsSystems.length)
+        await db.delete(tables.systems).where(inArray(tables.systems.idSystem, idsSystems));
     });
 
     async function rolledBack(work: (tx: Tx) => Promise<void>) {
@@ -240,6 +254,8 @@ describeWithDb(
         {
           name: "Rich design",
           description: "Every setting set",
+          sourceText: "Rules Cyclopedia",
+          sourceLink: "https://example.com/rules-cyclopedia.pdf",
           kind: "SUPPLY",
           spentReturnsDirectly: true,
           sortByTags: false,
@@ -677,6 +693,24 @@ describeWithDb(
       expect(await deckStamp(deck)).toEqual(before);
     });
 
+    it("changing the stat blocks a design or a story deck needs is one edit", async () => {
+      const { db, tables } = suite;
+      const needs = [{ idSystem: -1, group: "stats" }];
+      const design = await makeDesign();
+      await db
+        .update(tables.deckStocks)
+        .set({ statBlockNeeds: needs })
+        .where(eq(tables.deckStocks.idDeckStock, design));
+      expect((await designStamp(design)).version).toBe(2);
+
+      const deck = await makeStoryDeck(pair!.mine);
+      expect(
+        await editDeck(deck, (tx) =>
+          tx.update(tables.decks).set({ statBlockNeeds: needs }).where(eq(tables.decks.idDeck, deck)),
+        ),
+      ).toEqual({ version: 2, stamped: true });
+    });
+
     // ---- Snapshots -------------------------------------------------------
 
     it("snapshots are keyed by the content columns' SQL names", async () => {
@@ -687,12 +721,15 @@ describeWithDb(
       expect(settings[0].snapshot).toEqual({
         name: "Rich design",
         description: "Every setting set",
+        source_text: "Rules Cyclopedia",
+        source_link: "https://example.com/rules-cyclopedia.pdf",
         kind: "SUPPLY",
         spent_returns_directly: true,
         sort_by_tags: false,
         sort_tags: ["level 2", "level 1"],
         sort_column: "sort_order",
         sort_descending: true,
+        stat_block_needs: [],
       });
 
       const { rows: cards } = await suite.db.execute<{ snapshot: Snapshot; type: number }>(sql`
@@ -821,9 +858,15 @@ describeWithDb(
       const { db, tables } = suite;
       const mine = pair!.mine;
       const design = await makeRichDesign();
+      const [{ id: system }] = await db
+        .insert(tables.systems)
+        .values({ systemName: "Deck copies needs", systemVersion: "1e", variant: "Needs" })
+        .returning({ id: tables.systems.idSystem });
+      idsSystems.push(system);
+      const needs = [{ idSystem: system, group: "stats" }];
       await db
         .update(tables.deckStocks)
-        .set({ name: "Rich design, revised" })
+        .set({ name: "Rich design, revised", statBlockNeeds: needs })
         .where(eq(tables.deckStocks.idDeckStock, design));
       await db
         .update(tables.cardStocks)
@@ -849,14 +892,18 @@ describeWithDb(
           version: 1,
           name: "Rich design, revised",
           description: "Every setting set",
+          sourceText: "Rules Cyclopedia",
+          sourceLink: "https://example.com/rules-cyclopedia.pdf",
           kind: "SUPPLY",
           spentReturnsDirectly: true,
           sortByTags: false,
           sortTags: ["level 2", "level 1"],
           sortColumn: "sort_order",
           sortDescending: true,
+          statBlockNeeds: needs,
           idCreatedByUser: null,
         });
+        expect(deck.sourceSnapshot).toMatchObject({ stat_block_needs: needs });
         expect(cards).toHaveLength(3);
         expect(types).toHaveLength(2);
       }
@@ -1046,6 +1093,57 @@ describeWithDb(
           .from(tables.decks)
           .where(and(eq(tables.decks.idStory, holding), eq(tables.decks.idDeckStock, first)));
         expect(kept).toBe(already);
+      });
+    });
+
+    // ---- Filling the snapshots of copies made before needs ---------------
+
+    it("the snapshot fill gives copies made before needs an empty list, once, and leaves their version", async () => {
+      const up = fillNeedsMigration();
+      const { db } = suite;
+      const needs = [{ idSystem: -1, group: "stats" }];
+      const old = await copy(db, await makeRichDesign(), pair!.mine);
+      const withNeeds = await copy(
+        db,
+        await makeDesign({ statBlockNeeds: needs }),
+        pair!.mine,
+      );
+      const versionOf = async (tx: Tx, idDeck: number) => {
+        const { rows } = await tx.execute<{ version: number }>(
+          sql`select version from decks where id_deck = ${idDeck}`,
+        );
+        return rows[0].version;
+      };
+      const snapshotOf = async (tx: Tx, idDeck: number) => {
+        const { rows } = await tx.execute<{ snapshot: Snapshot }>(
+          sql`select source_snapshot as snapshot from decks where id_deck = ${idDeck}`,
+        );
+        return rows[0].snapshot;
+      };
+
+      await rolledBack(async (tx) => {
+        // A copy as it was before the key: strip it without the trigger, so
+        // the strip is no edit either.
+        await tx.execute(sql`alter table decks disable trigger tr_bu_decks_version`);
+        await tx.execute(sql`
+          update decks set source_snapshot = source_snapshot - 'stat_block_needs'
+          where id_deck = ${old}`);
+        await tx.execute(sql`alter table decks enable trigger tr_bu_decks_version`);
+        expect(await snapshotOf(tx, old)).not.toHaveProperty("stat_block_needs");
+        const versionBefore = await versionOf(tx, old);
+        const withNeedsBefore = await snapshotOf(tx, withNeeds);
+        expect(withNeedsBefore).toMatchObject({ stat_block_needs: needs });
+
+        await tx.execute(sql.raw(up));
+        await tx.execute(sql.raw(up));
+
+        expect(await snapshotOf(tx, old)).toMatchObject({ stat_block_needs: [] });
+        expect(await versionOf(tx, old)).toBe(versionBefore);
+        expect(await snapshotOf(tx, withNeeds)).toEqual(withNeedsBefore);
+        const { rows } = await tx.execute<{ enabled: string }>(sql`
+          select tgenabled as enabled from pg_trigger
+          where tgrelid = 'decks'::regclass and tgname = 'tr_bu_decks_version'`);
+        expect(rows).toEqual([{ enabled: "O" }]);
       });
     });
   },

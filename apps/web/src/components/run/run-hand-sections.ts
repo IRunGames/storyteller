@@ -1,9 +1,12 @@
+import type { RollFrom } from "@/lib/card-rolls";
 import type { HandOwner } from "@/lib/hand-schemas";
 
 export type HandSectionSpec = {
   owner: HandOwner;
   heading: string;
   canAdd: boolean;
+  /** What a roll from this section passes to read the holder's stats from. */
+  rollFrom: RollFrom;
 };
 
 /**
@@ -29,9 +32,17 @@ export function handSectionsFor({
         owner: { idSceneElement: linkIdSceneElement },
         heading: "In this scene",
         canAdd: !locked,
+        rollFrom: {},
       },
-      { owner: { idElement }, heading: "Always", canAdd: true },
+      {
+        owner: { idElement },
+        heading: "Always",
+        canAdd: true,
+        rollFrom: { idSceneElement: linkIdSceneElement },
+      },
     ];
   }
-  return [{ owner: { idElement }, heading: "Hands", canAdd: true }];
+  return [
+    { owner: { idElement }, heading: "Hands", canAdd: true, rollFrom: {} },
+  ];
 }

@@ -967,6 +967,10 @@ describe("statBlockSchema", () => {
     expect(blank.success && blank.data).toEqual({ arms: { damage: {} } });
     const errors = errorsOf(dice.safeParse({ arms: { damage: { value: "six" } } }));
     expect(errors).toEqual({ "arms.damage.value": "Write dice as 2d6, d8 or 2d6+2." });
+    const tooMany = errorsOf(dice.safeParse({ arms: { damage: { value: "200d6" } } }));
+    expect(tooMany).toEqual({
+      "arms.damage.value": "Keep a roll to 100 dice of up to 1000 sides each.",
+    });
   });
 
   it("wants a number where one is needed, but lets any box stay blank", () => {

@@ -3,7 +3,15 @@ import { expect } from "expect";
 
 import type { DeckOrder } from "./deck-schemas";
 import type { SortableCard } from "./decks";
-import { chooseDraw, groupHandCards, stackTop, type HandDeck } from "./hands";
+import {
+  chooseDraw,
+  groupHandCards,
+  otherGroups,
+  stackTop,
+  trackOrder,
+  trackStep,
+  type HandDeck,
+} from "./hands";
 
 // A small seeded source so the weighting check is stable.
 function mulberry32(seed: number) {
@@ -106,6 +114,7 @@ const deck = (idDeck: number, name: string, o = order()): HandDeck => ({
   name,
   kind: "STANDARD",
   spentReturnsDirectly: false,
+  statBlockNeeds: [],
   order: o,
 });
 
@@ -147,5 +156,52 @@ describe("stackTop", () => {
 
   it("is null for an empty stack", () => {
     expect(stackTop([])).toBeNull();
+  });
+});
+
+describe("trackStep", () => {
+  const order = (active?: number) =>
+    [1, 2, 3].map((idCard) => ({ idCard, isSelected: idCard === active }));
+
+  it("starts at the first card going forward and the last going back", () => {
+    expect(trackStep(order(), 1)).toBe(1);
+    expect(trackStep(order(), -1)).toBe(3);
+  });
+
+  it("steps one card from the active one", () => {
+    expect(trackStep(order(2), 1)).toBe(3);
+    expect(trackStep(order(2), -1)).toBe(1);
+  });
+
+  it("stops at either end", () => {
+    expect(trackStep(order(3), 1)).toBeNull();
+    expect(trackStep(order(1), -1)).toBeNull();
+  });
+
+  it("has nowhere to go with no cards", () => {
+    expect(trackStep([], 1)).toBeNull();
+    expect(trackStep([], -1)).toBeNull();
+  });
+});
+
+describe("trackOrder and otherGroups", () => {
+  const c = (idCard: number, isSelectable: boolean) => ({
+    idCard,
+    isSelectable,
+  });
+  const groups = [
+    { deck: deck(1, "One"), cards: [c(1, true), c(2, false), c(3, true)] },
+    { deck: deck(2, "Two"), cards: [c(4, false)] },
+    { deck: deck(3, "Three"), cards: [c(5, true)] },
+  ];
+
+  it("lists the selectable cards in the order the groups show them", () => {
+    expect(trackOrder(groups).map((x) => x.idCard)).toEqual([1, 3, 5]);
+  });
+
+  it("keeps only the other cards, and drops a group left empty", () => {
+    const others = otherGroups(groups);
+    expect(others.map((g) => g.deck.idDeck)).toEqual([1, 2]);
+    expect(others.map((g) => g.cards.map((x) => x.idCard))).toEqual([[2], [4]]);
   });
 });

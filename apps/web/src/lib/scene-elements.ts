@@ -215,6 +215,14 @@ export function pillText(
   };
 }
 
+/**
+ * The words a roll goes by for a link: what its pill shows the element as,
+ * the name where the showing is not one the pill knows.
+ */
+export function rollTitle(fields: ElementFields, showing: unknown): string {
+  return pillText(fields, isElementShowing(showing) ? showing : "name").label;
+}
+
 /** A linked element's item showing another of its fields, label and detail with it. */
 export function withShowing(item: SceneItem, showing: ElementShowing): SceneItem {
   if (!item.fields) return item;

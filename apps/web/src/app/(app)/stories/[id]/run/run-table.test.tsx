@@ -5,7 +5,8 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { clearToasts, settle } from "@/test/act";
+import { Toaster } from "@/components/ui/toaster";
 import { UserProvider } from "@/components/auth/user-provider";
 import type { CurrentUser } from "@/lib/current-user";
 import type { StoryElement } from "@/lib/elements";
@@ -405,12 +406,11 @@ describe("RunTable", () => {
     connect.mock.resetCalls();
   });
 
-  afterEach(() => {
-    toaster.remove();
-  });
+  afterEach(clearToasts);
 
-  it("names the story and the session in the header, with the session's status beside it", () => {
+  it("names the story and the session in the header, with the session's status beside it", async () => {
     renderTable();
+    await settle();
     const header = screen.getByRole("banner");
 
     expect(within(header).getByText("Psychoneira")).toBeInTheDocument();
@@ -424,8 +424,9 @@ describe("RunTable", () => {
     expect(selector).toBeEnabled();
   });
 
-  it("opens with the library beside the play space, and the chat and character closed", () => {
+  it("opens with the library beside the play space, and the chat and character closed", async () => {
     renderTable();
+    await settle();
 
     expect(screen.getByRole("region", { name: "Library" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Play space" })).toBeInTheDocument();
@@ -670,8 +671,9 @@ describe("RunTable", () => {
     expect(within(sessions).getAllByRole("button", { name: /^Edit / }).length).toBeGreaterThan(0);
   });
 
-  it("shows no story box once the table is on a scene", () => {
+  it("shows no story box once the table is on a scene", async () => {
     renderTable({}, kildealg, { scene, tags: ["scene"], coverUrl: null, inPlay: [] });
+    await settle();
     expect(screen.queryByTestId("story-playing-box")).not.toBeInTheDocument();
   });
 
@@ -784,12 +786,13 @@ describe("RunTable", () => {
     ).toBeInTheDocument();
   });
 
-  it("offers no reload with no scene at the table, since there is none to reload", () => {
+  it("offers no reload with no scene at the table, since there is none to reload", async () => {
     renderTable();
+    await settle();
     expect(screen.queryByRole("button", { name: "Reload the scene" })).not.toBeInTheDocument();
   });
 
-  it("stacks the scene's elements by its tags, the untagged in the first", () => {
+  it("stacks the scene's elements by its tags, the untagged in the first", async () => {
     const inPlay: SceneItem[] = [
       {
         key: "PERSON:5",
@@ -810,6 +813,7 @@ describe("RunTable", () => {
       },
     ];
     renderTable({}, kildealg, { scene, tags: ["elements", "scene"], coverUrl: null, inPlay });
+    await settle();
     const space = screen.getByRole("region", { name: "Play space" });
     // The scene selector and its status sit in the header, after the session.
     const header = screen.getByRole("banner");
@@ -845,8 +849,9 @@ describe("RunTable", () => {
     expect(screen.queryByTestId("play-space-cover")).not.toBeInTheDocument();
   });
 
-  it("shows one Default stack for a scene with no tags", () => {
+  it("shows one Default stack for a scene with no tags", async () => {
     renderTable({}, kildealg, { scene, tags: [], coverUrl: null, inPlay: [] });
+    await settle();
     const space = screen.getByRole("region", { name: "Play space" });
 
     const stack = within(space).getByRole("region", { name: "Default" });
@@ -1270,8 +1275,9 @@ describe("RunTable", () => {
     expect(await screen.findByText("That could not be changed. Try again.")).toBeInTheDocument();
   });
 
-  it("offers no stack controls with no scene at the table", () => {
+  it("offers no stack controls with no scene at the table", async () => {
     renderTable();
+    await settle();
 
     expect(screen.queryByRole("button", { name: "Manage stacks" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Add to the / })).not.toBeInTheDocument();
@@ -1525,8 +1531,9 @@ describe("RunTable", () => {
     });
   });
 
-  it("offers only All with no scene at the table", () => {
+  it("offers only All with no scene at the table", async () => {
     renderTable();
+    await settle();
     const library = screen.getByRole("region", { name: "Library" });
 
     expect(within(library).getByRole("radio", { name: "All" })).toBeChecked();
@@ -1564,28 +1571,30 @@ describe("RunTable", () => {
     expect(within(sceneStack).getAllByRole("listitem")).toHaveLength(1);
   });
 
-  it("shows the scene's cover behind the play space", () => {
+  it("shows the scene's cover behind the play space", async () => {
     renderTable({}, kildealg, {
       scene,
       tags: ["scene"],
       coverUrl: "https://x.test/docks.png",
       inPlay: [],
     });
+    await settle();
 
     expect(screen.getByTestId("play-space-cover")).toHaveStyle({
       backgroundImage: 'url("https://x.test/docks.png")',
     });
   });
 
-  it("shows the story's cover behind the play space when there is no scene", () => {
+  it("shows the story's cover behind the play space when there is no scene", async () => {
     renderTable({}, kildealg, EMPTY_PLAY_SPACE, user, "https://x.test/story.png");
+    await settle();
 
     expect(screen.getByTestId("play-space-cover")).toHaveStyle({
       backgroundImage: 'url("https://x.test/story.png")',
     });
   });
 
-  it("shows the story's cover for a scene without one, and the scene's own over it", () => {
+  it("shows the story's cover for a scene without one, and the scene's own over it", async () => {
     const { unmount } = renderTable(
       {},
       kildealg,
@@ -1593,6 +1602,7 @@ describe("RunTable", () => {
       user,
       "https://x.test/story.png",
     );
+    await settle();
     expect(screen.getByTestId("play-space-cover")).toHaveStyle({
       backgroundImage: 'url("https://x.test/story.png")',
     });
@@ -1605,6 +1615,7 @@ describe("RunTable", () => {
       user,
       "https://x.test/story.png",
     );
+    await settle();
     expect(screen.getByTestId("play-space-cover")).toHaveStyle({
       backgroundImage: 'url("https://x.test/docks.png")',
     });

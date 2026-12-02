@@ -291,12 +291,15 @@ async function writeChanges(
       UPDATE decks AS d
       SET name                   = ds.name,
           description            = ds.description,
+          source_text            = ds.source_text,
+          source_link            = ds.source_link,
           kind                   = ds.kind::text::decks_kind,
           spent_returns_directly = ds.spent_returns_directly,
           sort_by_tags           = ds.sort_by_tags,
           sort_tags              = ds.sort_tags,
           sort_column            = ds.sort_column,
           sort_descending        = ds.sort_descending,
+          stat_block_needs       = ds.stat_block_needs,
           source_snapshot        = deck_settings_snapshot(ds),
           id_updated_by_user     = ${userId}::uuid
       FROM deck_stocks AS ds

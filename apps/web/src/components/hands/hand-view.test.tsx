@@ -21,6 +21,7 @@ const home: HandDeck = {
   name: "Abilities",
   kind: "STANDARD",
   spentReturnsDirectly: false,
+  statBlockNeeds: [],
   order,
 };
 const other: HandDeck = { ...home, idDeck: 2, name: "Loot" };
@@ -29,6 +30,8 @@ const card = (over: Partial<HandCard> = {}): HandCard => ({
   idCard: 1,
   isTapped: false,
   counter: null,
+  isSelected: false,
+  slot: null,
   id: 1,
   idDeck: 1,
   title: "Alpha",
@@ -44,6 +47,7 @@ const card = (over: Partial<HandCard> = {}): HandCard => ({
   faceImageUrl: null,
   coverUrl: null,
   properties: {},
+  rolls: [],
   createdAt: new Date(0),
   ...over,
 });
@@ -56,6 +60,7 @@ const hand = (over: Partial<Hand> = {}): Hand => ({
   layout: "grid",
   state: null,
   idDeck: 1,
+  slots: [],
   cards: [],
   decks: [home],
   canEdit: true,
@@ -119,7 +124,13 @@ describe("HandView", () => {
         sa_setCardTapped,
         sa_setCardCounter,
         sa_untapHand,
+        sa_setCardSelected: async () => ({ ok: true, hand: hand() }),
+        sa_stepTrack: async () => ({ ok: true, hand: hand() }),
+        sa_setCardSlot: async () => ({ ok: true, hand: hand() }),
       },
+    });
+    mock.module("./roll-actions", {
+      namedExports: { sa_rollCard: async () => ({ ok: true }), sa_heldStatBlocks: async () => [] },
     });
     mock.module("@/components/decks/actions", {
       namedExports: { sa_listDecks },
@@ -392,5 +403,76 @@ describe("HandView", () => {
     await waitFor(() =>
       expect(sa_untapHand.mock.calls[0].arguments).toEqual([10]),
     );
+  });
+
+  describe("card rolls and needs", () => {
+    const rolled = card({
+      idCard: 7,
+      title: "Fireball",
+      rolls: [{ label: "Damage", dice: "2d6", stat: "stats.str" }],
+    });
+
+    it("gives a card a die per roll inside its group, editor or not", () => {
+      for (const canEdit of [true, false]) {
+        const { unmount } = renderWithProviders(
+          <HandView
+            hand={hand({ cards: [rolled], canEdit })}
+            idStory={3}
+            rollFrom={{}}
+            onChanged={() => {}}
+            onDeleted={() => {}}
+          />,
+        );
+        expect(
+          within(screen.getByRole("group", { name: "Fireball" })).getByRole(
+            "button",
+            { name: "Roll Damage" },
+          ),
+        ).toBeDefined();
+        unmount();
+      }
+    });
+
+    it("lists the rolls as text when the hand has no link to roll from", () => {
+      renderHand(hand({ cards: [rolled] }));
+      const group = within(screen.getByRole("group", { name: "Fireball" }));
+      expect(group.getByText("Damage: 2d6 + stats.str")).toBeDefined();
+      expect(group.queryByRole("button", { name: "Roll Damage" })).toBeNull();
+    });
+
+    const needy = hand({
+      decks: [
+        {
+          ...home,
+          statBlockNeeds: [
+            { idSystem: 1, group: "stats" },
+            { idSystem: 1, group: "attack" },
+          ],
+        },
+      ],
+    });
+    const renderCarried = (carried?: string[]) =>
+      renderWithProviders(
+        <HandView
+          hand={needy}
+          idStory={3}
+          carried={carried}
+          onChanged={() => {}}
+          onDeleted={() => {}}
+        />,
+      );
+
+    it("says which needed stat blocks the holder lacks", () => {
+      renderCarried(["stats"]);
+      expect(screen.getByText("Needs: attack")).toBeDefined();
+    });
+
+    it("says nothing when all are carried or it is not known", () => {
+      const { unmount } = renderCarried(["stats", "attack"]);
+      expect(screen.queryByText(/Needs:/)).toBeNull();
+      unmount();
+      renderCarried(undefined);
+      expect(screen.queryByText(/Needs:/)).toBeNull();
+    });
   });
 });

@@ -7,7 +7,9 @@
 import { after, before, it } from "node:test";
 import { expect } from "expect";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { needLabel } from "@/lib/card-rolls";
 import { SCENE_LOCKED_STATUS } from "@/lib/status";
+import type { StatBlockDefinition, StatDefinition } from "@/lib/stat-blocks";
 import type { DeckOwner } from "@/lib/deck-schemas";
 import {
   describeWithDb,
@@ -48,14 +50,71 @@ const order = {
   sortDescending: false,
 };
 
+const stat = (
+  name: string,
+  overrides: Partial<StatDefinition> = {},
+): StatDefinition => ({
+  name,
+  label: "",
+  description: "",
+  type: "display",
+  rack: [],
+  computedAs: "",
+  visible: true,
+  format: "",
+  sticky: false,
+  static: false,
+  roll: "",
+  global: false,
+  upDown: false,
+  leftRight: false,
+  initialRoll: "",
+  initialFrom: "",
+  ...overrides,
+});
+
+const group = (
+  name: string,
+  keyedBy: string,
+  stats: StatDefinition[],
+): StatBlockDefinition["groups"][number] => ({
+  name,
+  label: "",
+  keyedBy,
+  rollAll: false,
+  canHaveMultiples: false,
+  stats,
+});
+
+/** The fixture system's template: a plain stat block and a repeating one. */
+const TEMPLATE: StatBlockDefinition = {
+  groups: [
+    {
+      ...group("stats", "", [
+        stat("str", { format: "number", label: "Strength", roll: "1d20" }),
+        stat("ac", { format: "number", label: "AC" }),
+        stat("hd", { type: "dice" }),
+      ]),
+      label: "Ability scores",
+    },
+    group("attack", "weapon", [stat("weapon"), stat("damage", { type: "dice" })]),
+  ],
+};
+
 const deckFields = (
   name: string,
-  extra: Partial<typeof order & { kind: "STANDARD" | "SUPPLY" }> = {},
+  extra: Partial<
+    typeof order & {
+      kind: "STANDARD" | "SUPPLY";
+      statBlockNeeds: { idSystem: number; group: string }[];
+    }
+  > = {},
 ) => ({
   name: `${DECK_PREFIX}${name}`,
   description: "",
   kind: "STANDARD" as "STANDARD" | "SUPPLY",
   spentReturnsDirectly: false,
+  statBlockNeeds: [] as { idSystem: number; group: string }[],
   ...order,
   ...extra,
 });
@@ -71,6 +130,7 @@ const cardFields = (title: string, extra: Record<string, unknown> = {}) => ({
   counterMax: null,
   faceImageUrl: null,
   properties: {},
+  rolls: [] as { label: string; dice: string; stat: string }[],
   ...extra,
 });
 
@@ -120,6 +180,9 @@ async function card(
   return saved.card;
 }
 
+const readDeckCardsOf = async (owner: DeckOwner, idDeck: number) =>
+  (await actions.sa_getDeck(owner, idDeck))?.cards ?? [];
+
 const deal = (idDeckCard: number) =>
   db
     .insert(tables.cards)
@@ -147,14 +210,18 @@ describeWithDb("deck actions", {}, (harness) => {
       .update(tables.user)
       .set({ idUserType: -25 })
       .where(inArray(tables.user.id, [teller, otherTeller]));
-    for (const name of [SYSTEM_NAME, OTHER_SYSTEM_NAME]) {
+    for (const name of [
+      SYSTEM_NAME,
+      OTHER_SYSTEM_NAME,
+      "Fixture Deck Throwaway System",
+    ]) {
       await db
         .delete(tables.systems)
         .where(eq(tables.systems.systemName, name));
     }
     const [system] = await db
       .insert(tables.systems)
-      .values({ systemName: SYSTEM_NAME })
+      .values({ systemName: SYSTEM_NAME, statBlockDefinition: TEMPLATE })
       .returning({ idSystem: tables.systems.idSystem });
     idSystem = system.idSystem;
     const [other] = await db
@@ -224,6 +291,131 @@ describeWithDb("deck actions", {}, (harness) => {
     const got = await actions.sa_getDeck(DESIGN, made.idDeck);
     expect(got?.cards.map((one) => one.id)).toEqual([typed.id]);
     expect(got?.cards[0]).toMatchObject({ idDeck: made.idDeck, title: "Fireball" });
+  });
+
+  it("a deck keeps the stat blocks it needs, labelled, and changing them is one save", async () => {
+    const label = needLabel(SYSTEM_NAME, "stats");
+    const needs = [{ idSystem, group: "stats" }];
+
+    const made = await design("Needs design", { statBlockNeeds: needs });
+    expect(made.statBlockNeeds).toEqual([{ ...needs[0], label }]);
+    suite.caller = admin;
+    const kept = await actions.sa_saveDeck({
+      owner: DESIGN,
+      idDeck: made.idDeck,
+      ...deckFields("Needs design", { statBlockNeeds: [] }),
+    });
+    suite.caller = teller;
+    expect(kept).toMatchObject({
+      ok: true,
+      deck: { statBlockNeeds: [], version: made.version + 1 },
+    });
+
+    const mine = await storyDeck("Needs story", { statBlockNeeds: needs });
+    expect(mine.statBlockNeeds).toEqual([{ ...needs[0], label }]);
+    expect((await read({ idStory }, mine.idDeck))?.statBlockNeeds).toEqual([
+      { ...needs[0], label },
+    ]);
+    const changed = await actions.sa_saveDeck({
+      owner: { idStory },
+      idDeck: mine.idDeck,
+      ...deckFields("Needs story", {
+        statBlockNeeds: [...needs, { idSystem, group: "attack" }],
+      }),
+    });
+    expect(changed).toMatchObject({ ok: true, deck: { version: mine.version + 1 } });
+
+    // A need whose system is gone reads as a deleted system.
+    const [gone] = await db
+      .insert(tables.systems)
+      .values({ systemName: "Fixture Deck Throwaway System" })
+      .returning({ idSystem: tables.systems.idSystem });
+    const orphan = await storyDeck("Needs orphan", {
+      statBlockNeeds: [{ idSystem: gone.idSystem, group: "stats" }],
+    });
+    await db
+      .delete(tables.systems)
+      .where(eq(tables.systems.idSystem, gone.idSystem));
+    expect((await read({ idStory }, orphan.idDeck))?.statBlockNeeds).toEqual([
+      { idSystem: gone.idSystem, group: "stats", label: "A deleted system · stats" },
+    ]);
+  });
+
+  it("a deck refuses a stat block it already needs", async () => {
+    const result = await actions.sa_saveDeck({
+      owner: { idStory },
+      ...deckFields("Needs twice", {
+        statBlockNeeds: [
+          { idSystem, group: "stats" },
+          { idSystem: idOtherSystem, group: "stats" },
+        ],
+      }),
+    });
+    expect(result).toEqual({
+      ok: false,
+      errors: {
+        "statBlockNeeds.1.group":
+          "This deck already needs a stat block named stats.",
+      },
+    });
+  });
+
+  it("lists the stat blocks a design may need for administrators, and a story's for its storyteller", async () => {
+    suite.caller = admin;
+    const designs = await actions.sa_listStatBlockChoices(DESIGN);
+    suite.caller = teller;
+    expect(designs?.find((one) => one.idSystem === idSystem)).toEqual({
+      idSystem,
+      systemLabel: SYSTEM_NAME,
+      groups: [
+        { name: "stats", label: "Ability scores" },
+        { name: "attack", label: "attack" },
+      ],
+    });
+    expect(await actions.sa_listStatBlockChoices({ idStory })).toEqual([
+      {
+        idSystem,
+        systemLabel: SYSTEM_NAME,
+        groups: [
+          { name: "stats", label: "Ability scores" },
+          { name: "attack", label: "attack" },
+        ],
+      },
+    ]);
+    // Not the designs for a storyteller, nor another's story.
+    expect(await actions.sa_listStatBlockChoices(DESIGN)).toBeNull();
+    suite.caller = otherTeller;
+    expect(await actions.sa_listStatBlockChoices({ idStory })).toBeNull();
+    suite.caller = teller;
+    expect(await actions.sa_listStatBlockChoices({ idStory: -1 })).toBeNull();
+  });
+
+  it("a story whose template has no stat blocks lists none, and the design list leaves out a system with no stats", async () => {
+    const [bare] = await db
+      .insert(tables.stories)
+      .values({ title: "Fixture Deck Bare Story", idSystem: idOtherSystem, idCreatedByUser: teller })
+      .returning({ idStory: tables.stories.idStory });
+    try {
+      expect(await actions.sa_listStatBlockChoices({ idStory: bare.idStory })).toEqual([]);
+      suite.caller = admin;
+      const designs = await actions.sa_listStatBlockChoices(DESIGN);
+      suite.caller = teller;
+      expect(designs?.some((one) => one.idSystem === idSystem)).toBe(true);
+      expect(designs?.some((one) => one.idSystem === idOtherSystem)).toBe(false);
+    } finally {
+      suite.caller = teller;
+      await db.delete(tables.stories).where(eq(tables.stories.idStory, bare.idStory));
+    }
+  });
+
+  it("a copy carries its design's needs", async () => {
+    const needs = [{ idSystem, group: "attack" }];
+    const source = await design("Needs copied", { statBlockNeeds: needs });
+    const copied = await actions.sa_addDeck(idStory, source.idDeck);
+    if (!copied.ok) throw new Error(JSON.stringify(copied));
+    expect((await read({ idStory }, copied.idDeck))?.statBlockNeeds).toEqual([
+      { ...needs[0], label: needLabel(SYSTEM_NAME, "attack") },
+    ]);
   });
 
   it("a storyteller neither makes, reads nor changes a design", async () => {
@@ -824,6 +1016,172 @@ describeWithDb("deck actions", {}, (harness) => {
         .set({ properties: sql`'[]'::jsonb` })
         .where(eq(tables.deckCards.idDeckCard, saved.id)),
     ).rejects.toThrow();
+  });
+
+  it("a card keeps its rolls, tidied, and changing them alone is one save", async () => {
+    const needs = [{ idSystem, group: "stats" }];
+    const rolls = [{ label: " Damage ", dice: "2D6", stat: "stats.str" }];
+    const tidy = [{ label: "Damage", dice: "2d6", stat: "stats.str" }];
+
+    const stock = await design("Rolls design", { statBlockNeeds: needs });
+    suite.caller = admin;
+    const stocked = await card(DESIGN, stock.idDeck, "Strike", { rolls });
+    expect(stocked.rolls).toEqual(tidy);
+    expect(
+      (await actions.sa_getDeck(DESIGN, stock.idDeck))?.cards[0].rolls,
+    ).toEqual(tidy);
+    suite.caller = teller;
+
+    const mine = await storyDeck("Rolls story", { statBlockNeeds: needs });
+    const saved = await card({ idStory }, mine.idDeck, "Strike");
+    expect(saved.rolls).toEqual([]);
+    const before = await read({ idStory }, mine.idDeck);
+    const changed = await actions.sa_saveCard(
+      { idStory },
+      { idDeck: mine.idDeck, id: saved.id, ...cardFields("Strike", { rolls }) },
+    );
+    expect(changed).toMatchObject({ ok: true, card: { rolls: tidy } });
+    expect((await read({ idStory }, mine.idDeck))?.version).toBe(
+      before!.version + 1,
+    );
+  });
+
+  it("a roll's stat must be of a stat block the deck needs", async () => {
+    const needs = [{ idSystem, group: "stats" }];
+    const mine = await storyDeck("Rolls wrong block", { statBlockNeeds: needs });
+    const refused = await actions.sa_saveCard(
+      { idStory },
+      {
+        idDeck: mine.idDeck,
+        ...cardFields("Strike", {
+          rolls: [{ label: "Hit", dice: "1d6", stat: "attack.damage" }],
+        }),
+      },
+    );
+    expect(refused).toEqual({
+      ok: false,
+      errors: {
+        "rolls.0.stat": "Pick a stat of a stat block this deck needs, or none.",
+      },
+    });
+    expect(await readDeckCardsOf({ idStory }, mine.idDeck)).toEqual([]);
+  });
+
+  it("blank dice with a stat that has no die is refused, for a design and a story deck alike", async () => {
+    const needs = [{ idSystem, group: "stats" }];
+    const blank = (stat: string) => [{ label: "Hit", dice: "", stat }];
+    const stock = await design("Rolls blank design", { statBlockNeeds: needs });
+    const mine = await storyDeck("Rolls blank story", { statBlockNeeds: needs });
+    for (const [owner, idDeck, caller] of [
+      [DESIGN, stock.idDeck, admin],
+      [{ idStory }, mine.idDeck, teller],
+    ] as const) {
+      suite.caller = caller;
+      expect(
+        await actions.sa_saveCard(owner, {
+          idDeck,
+          ...cardFields("Blank AC", { rolls: blank("stats.ac") }),
+        }),
+      ).toEqual({
+        ok: false,
+        errors: {
+          "rolls.0.dice": "AC has no die of its own, so give the roll dice.",
+        },
+      });
+      for (const stat of ["stats.str", "stats.hd"]) {
+        expect(
+          await actions.sa_saveCard(owner, {
+            idDeck,
+            ...cardFields(`Blank ${stat}`, { rolls: blank(stat) }),
+          }),
+        ).toMatchObject({ ok: true });
+      }
+    }
+    suite.caller = teller;
+  });
+
+  it("a roll with neither dice nor stat is refused on its dice", async () => {
+    const mine = await storyDeck("Rolls empty");
+    expect(
+      await actions.sa_saveCard(
+        { idStory },
+        {
+          idDeck: mine.idDeck,
+          ...cardFields("Empty", {
+            rolls: [{ label: "Nothing", dice: "", stat: "" }],
+          }),
+        },
+      ),
+    ).toEqual({
+      ok: false,
+      errors: { "rolls.0.dice": "Give the roll dice, a stat, or both." },
+    });
+  });
+
+  it("lists each need's stats for the deck's editor", async () => {
+    const needs = [
+      { idSystem, group: "stats" },
+      { idSystem, group: "attack" },
+    ];
+    const refs = (listed: Awaited<ReturnType<typeof actions.sa_listRollStats>>) =>
+      listed?.map((need) => need.stats?.map((one) => one.ref) ?? null);
+
+    const stock = await design("Rolls listed design", { statBlockNeeds: needs });
+    suite.caller = admin;
+    const listed = await actions.sa_listRollStats(DESIGN, stock.idDeck);
+    expect(listed?.map((need) => need.label)).toEqual([
+      needLabel(SYSTEM_NAME, "stats"),
+      needLabel(SYSTEM_NAME, "attack"),
+    ]);
+    expect(refs(listed)).toEqual([
+      ["stats.str", "stats.ac", "stats.hd"],
+      ["attack.damage"],
+    ]);
+    suite.caller = teller;
+
+    const mine = await storyDeck("Rolls listed story", { statBlockNeeds: needs });
+    const own: StatBlockDefinition = {
+      groups: [group("stats", "", [stat("hd", { type: "dice" })])],
+    };
+    await db
+      .update(tables.stories)
+      .set({ statBlockDefinition: own })
+      .where(eq(tables.stories.idStory, idStory));
+    try {
+      expect(
+        refs(await actions.sa_listRollStats({ idStory }, mine.idDeck)),
+      ).toEqual([["stats.hd"], null]);
+    } finally {
+      await db
+        .update(tables.stories)
+        .set({ statBlockDefinition: null })
+        .where(eq(tables.stories.idStory, idStory));
+    }
+
+    suite.caller = otherTeller;
+    expect(await actions.sa_listRollStats({ idStory }, mine.idDeck)).toBeNull();
+    expect(await actions.sa_listRollStats(DESIGN, stock.idDeck)).toBeNull();
+    suite.caller = teller;
+  });
+
+  it("lists no stats for a story deck whose story has no template at all", async () => {
+    const [bare] = await db
+      .insert(tables.stories)
+      .values({ title: "Fixture Deck Bare Story", idSystem: idOtherSystem, idCreatedByUser: teller })
+      .returning({ idStory: tables.stories.idStory });
+    try {
+      const mine = await makeDeck({ idStory: bare.idStory }, "Rolls no template", {
+        statBlockNeeds: [
+          { idSystem, group: "stats" },
+          { idSystem, group: "attack" },
+        ],
+      });
+      const listed = await actions.sa_listRollStats({ idStory: bare.idStory }, mine.idDeck);
+      expect(listed?.length).toBe(2);
+      expect(listed?.map((need) => need.stats)).toEqual([null, null]);
+    } finally {
+      await db.delete(tables.stories).where(eq(tables.stories.idStory, bare.idStory));
+    }
   });
 
   it("Manual order moves a card up and down", async () => {

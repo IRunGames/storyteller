@@ -4,7 +4,8 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { clearToasts } from "@/test/act";
+import { Toaster } from "@/components/ui/toaster";
 import type { StoryPlayer } from "@/lib/stories";
 import { mockNavigation, mockRouter } from "@/test/mocks";
 
@@ -32,7 +33,7 @@ describe("JoinStoryButton", () => {
     router.refresh.mock.resetCalls();
   });
 
-  afterEach(() => toaster.remove());
+  afterEach(clearToasts);
 
   function render(onJoined: (player: StoryPlayer) => void = () => {}) {
     return renderWithProviders(

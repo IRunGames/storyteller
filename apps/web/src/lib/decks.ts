@@ -20,7 +20,9 @@ export type SortableCard = {
   createdAt: Date;
 };
 
-const collator = new Intl.Collator(undefined, { sensitivity: "base" });
+// A fixed locale, not the runtime's: a track steps through cards in this order
+// on the server and shows them in it in the browser, so both must sort alike.
+const collator = new Intl.Collator("en", { sensitivity: "base" });
 
 // Nulls last whichever way the column runs, so the direction is applied by the
 // caller only to what this calls non-null.

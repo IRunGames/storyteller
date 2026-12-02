@@ -16,12 +16,33 @@ describe("fieldLabel", () => {
     expect(fieldLabel("changedCard", "face_image_url")).toBe("Face image address");
   });
 
+  it("names the stat blocks a deck needs", () => {
+    expect(fieldLabel("settings", "stat_block_needs")).toBe("Stat blocks needed");
+  });
+
   it("names a field it does not know from its key", () => {
     expect(fieldLabel("changedCard", "flavour_text")).toBe("Flavour text");
   });
 });
 
 describe("fieldValue", () => {
+  it("shows the stat blocks a deck needs by name, and a card's rolls by what they roll", () => {
+    expect(
+      fieldValue("stat_block_needs", [
+        { idSystem: 3, group: "stats" },
+        { idSystem: 3, group: "attack" },
+      ]),
+    ).toBe("stats, attack");
+    expect(
+      fieldValue("rolls", [
+        { label: "Heal", dice: "1d6+1", stat: "" },
+        { label: "Damage", dice: "2d6", stat: "stats.str" },
+      ]),
+    ).toBe("Heal: 1d6+1; Damage: 2d6 + stats.str");
+    expect(fieldValue("stat_block_needs", [])).toBe("None");
+    expect(fieldValue("rolls", [])).toBe("None");
+  });
+
   it("shows kinds, the card order and yes or no in words", () => {
     expect(fieldValue("kind", "SUPPLY")).toBe("Supply");
     expect(fieldValue("kind", "TAPPABLE")).toBe("Tappable");

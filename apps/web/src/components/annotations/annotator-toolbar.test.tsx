@@ -3,6 +3,7 @@ import { expect } from "expect";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders, screen, within } from "@/test/render";
+import { settle } from "@/test/act";
 import { AnnotatorSaveState, AnnotatorToolbar } from "./annotator-toolbar";
 
 // A slider's thumb is hidden until the browser has measured its track, which
@@ -31,7 +32,7 @@ const handlers = {
   onFinishWall: mock.fn(() => {}),
 };
 
-function toolbar(props: Partial<Parameters<typeof AnnotatorToolbar>[0]> = {}) {
+async function toolbar(props: Partial<Parameters<typeof AnnotatorToolbar>[0]> = {}) {
   const { container } = renderWithProviders(
     <AnnotatorToolbar
       tool="brush"
@@ -49,6 +50,9 @@ function toolbar(props: Partial<Parameters<typeof AnnotatorToolbar>[0]> = {}) {
       {...props}
     />,
   );
+  // The sliders' machines record their thumb's size in a microtask after
+  // mount; let that happen inside act so the toolbar comes back at rest.
+  await settle();
   return within(container).getByRole("toolbar", { name: "Annotation tools" });
 }
 
@@ -59,7 +63,7 @@ describe("AnnotatorToolbar", () => {
 
   it("keeps the annotations' tools on one side and the fog's on the other, one tool in hand", async () => {
     const user = userEvent.setup();
-    const bar = toolbar();
+    const bar = await toolbar();
     const annotations = within(bar).getByRole("group", { name: "Annotations" });
     const fog = within(bar).getByRole("group", { name: "Fog" });
     expect(
@@ -91,7 +95,7 @@ describe("AnnotatorToolbar", () => {
 
   it("picks a shape from the shape tool's dropdown, which takes the shape tool in hand", async () => {
     const user = userEvent.setup();
-    const bar = toolbar({ shape: "triangle" });
+    const bar = await toolbar({ shape: "triangle" });
     await user.click(within(bar).getByRole("button", { name: "Shape: Triangle" }));
     const menu = await screen.findByRole("menu");
     expect(
@@ -108,8 +112,8 @@ describe("AnnotatorToolbar", () => {
     expect(handlers.onToolChange.mock.calls.map((call) => call.arguments[0])).toEqual(["shape"]);
   });
 
-  it("marks the shape tool pressed while it is in hand, with the pen's color and width", () => {
-    const bar = toolbar({ tool: "shape", shape: "pentagon" });
+  it("marks the shape tool pressed while it is in hand, with the pen's color and width", async () => {
+    const bar = await toolbar({ tool: "shape", shape: "pentagon" });
     expect(within(bar).getByRole("button", { name: "Shape: Pentagon" })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -120,7 +124,7 @@ describe("AnnotatorToolbar", () => {
 
   it("offers the pen's color and width for the pen", async () => {
     const user = userEvent.setup();
-    const bar = toolbar({ tool: "pen" });
+    const bar = await toolbar({ tool: "pen" });
     expect(within(bar).getByRole("button", { name: "Pen" })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -139,15 +143,15 @@ describe("AnnotatorToolbar", () => {
     ]);
   });
 
-  it("hides the pen's choices for the eraser", () => {
-    const bar = toolbar({ tool: "eraser" });
+  it("hides the pen's choices for the eraser", async () => {
+    const bar = await toolbar({ tool: "eraser" });
     expect(slider(bar, "Width")).toBeNull();
     expect(within(bar).queryByRole("button", { name: "Pen color" })).toBeNull();
   });
 
   it("offers Reveal or Cover for the fog's tools, and the brush's size for the brush", async () => {
     const user = userEvent.setup();
-    const bar = toolbar();
+    const bar = await toolbar();
     const modes = within(bar).getByRole("radiogroup", { name: "Fog mode" });
     await user.click(within(modes).getByRole("radio", { name: "Cover" }));
     expect(handlers.onModeChange.mock.calls.map((call) => call.arguments[0])).toEqual(["cover"]);
@@ -155,7 +159,7 @@ describe("AnnotatorToolbar", () => {
   });
 
   it("offers the flood among the fog tools, under Reveal or Cover", async () => {
-    const bar = toolbar({ tool: "flood" });
+    const bar = await toolbar({ tool: "flood" });
     const fogTools = within(bar).getByRole("radiogroup", { name: "Fog tool" });
     expect(
       within(fogTools)
@@ -173,7 +177,7 @@ describe("AnnotatorToolbar", () => {
 
   it("offers the wall pen and wall eraser, without Reveal or Cover", async () => {
     const user = userEvent.setup();
-    const bar = toolbar({ tool: "wall" });
+    const bar = await toolbar({ tool: "wall" });
     const fog = within(bar).getByRole("group", { name: "Fog" });
     const wallTools = within(fog).getByRole("radiogroup", { name: "Wall tool" });
     const clearAll = within(fog).getByRole("button", { name: "Clear all" });
@@ -198,10 +202,10 @@ describe("AnnotatorToolbar", () => {
 
   it("shows Finish wall only while a wall is being drawn", async () => {
     const user = userEvent.setup();
-    const idle = toolbar({ tool: "wall" });
+    const idle = await toolbar({ tool: "wall" });
     expect(within(idle).queryByRole("button", { name: "Finish wall" })).toBeNull();
 
-    const drawing = toolbar({ tool: "wall", wallInProgress: true });
+    const drawing = await toolbar({ tool: "wall", wallInProgress: true });
     const finish = within(drawing).getByRole("button", { name: "Finish wall" });
     const wallTools = within(drawing).getByRole("radiogroup", { name: "Wall tool" });
     expect(
@@ -211,15 +215,15 @@ describe("AnnotatorToolbar", () => {
     expect(handlers.onFinishWall.mock.callCount()).toBe(1);
   });
 
-  it("leaves out the fog's modes and the brush's size while an annotation tool is in hand", () => {
-    const bar = toolbar({ tool: "pen" });
+  it("leaves out the fog's modes and the brush's size while an annotation tool is in hand", async () => {
+    const bar = await toolbar({ tool: "pen" });
     expect(within(bar).queryByRole("radiogroup", { name: "Fog mode" })).toBeNull();
     expect(slider(bar, "Brush size")).toBeNull();
   });
 
   it("erases every annotation, covers the picture in fog, and clears it", async () => {
     const user = userEvent.setup();
-    const bar = toolbar();
+    const bar = await toolbar();
     const annotations = within(bar).getByRole("group", { name: "Annotations" });
     const fog = within(bar).getByRole("group", { name: "Fog" });
     await user.click(within(annotations).getByRole("button", { name: "Erase all annotations" }));
@@ -230,8 +234,8 @@ describe("AnnotatorToolbar", () => {
     expect(handlers.onClearAll.mock.callCount()).toBe(1);
   });
 
-  it("shows both fogs' opacities, each a slider and a percentage", () => {
-    const bar = toolbar();
+  it("shows both fogs' opacities, each a slider and a percentage", async () => {
+    const bar = await toolbar();
     expect(slider(bar, "My fog")).toHaveAttribute("aria-valuenow", "50");
     expect(slider(bar, "Players' fog")).toHaveAttribute("aria-valuenow", "100");
     expect(within(bar).getByRole("spinbutton", { name: "My fog percentage" })).toHaveValue(50);
@@ -240,8 +244,8 @@ describe("AnnotatorToolbar", () => {
     );
   });
 
-  it("offers My fog's slider from 1 to 100 and Players' fog's from 50 to 100", () => {
-    const bar = toolbar();
+  it("offers My fog's slider from 1 to 100 and Players' fog's from 50 to 100", async () => {
+    const bar = await toolbar();
     expect(slider(bar, "My fog")).toHaveAttribute("aria-valuemin", "1");
     expect(slider(bar, "My fog")).toHaveAttribute("aria-valuemax", "100");
     expect(slider(bar, "Players' fog")).toHaveAttribute("aria-valuemin", "50");
@@ -250,7 +254,7 @@ describe("AnnotatorToolbar", () => {
 
   it("takes a fog under 50 typed in, and shows one without committing it", async () => {
     const user = userEvent.setup();
-    const bar = toolbar({ ownFog: 30 });
+    const bar = await toolbar({ ownFog: 30 });
     expect(within(bar).getByRole("spinbutton", { name: "My fog percentage" })).toHaveValue(30);
     expect(handlers.onOwnFogChange.mock.callCount()).toBe(0);
     expect(handlers.onPlayersFogChange.mock.callCount()).toBe(0);
@@ -263,7 +267,7 @@ describe("AnnotatorToolbar", () => {
 
   it("takes a fog's percentage typed in once it is entered, and puts back one out of range", async () => {
     const user = userEvent.setup();
-    const bar = toolbar();
+    const bar = await toolbar();
     const players = within(bar).getByRole("spinbutton", { name: "Players' fog percentage" });
     await user.clear(players);
     await user.type(players, "65{Enter}");
@@ -279,7 +283,7 @@ describe("AnnotatorToolbar", () => {
 
   it("hides the fog from the storyteller's own view with a switch, and shows it again", async () => {
     const user = userEvent.setup();
-    const bar = toolbar();
+    const bar = await toolbar();
     const fogSwitch = within(bar).getByRole("switch", { name: "Show fog" });
     expect(fogSwitch).toBeChecked();
     // Hide on one side of it and Show on the other.
@@ -290,7 +294,7 @@ describe("AnnotatorToolbar", () => {
 
   it("chooses the fog's color from its swatches", async () => {
     const user = userEvent.setup();
-    const bar = toolbar();
+    const bar = await toolbar();
     await user.click(within(bar).getByRole("button", { name: "Fog color" }));
     const colors = await screen.findByRole("radiogroup", { name: "Fog color" });
     expect(within(colors).getByRole("radio", { name: "Slate" })).toHaveAttribute(

@@ -32,6 +32,7 @@ const settings = (name: string, over: Snapshot = {}): Snapshot => ({
   sort_tags: [],
   sort_column: "title",
   sort_descending: false,
+  stat_block_needs: [],
   ...over,
 });
 
@@ -391,6 +392,46 @@ describe("deckUpdateItems", () => {
         yours: null,
       },
     ]);
+  });
+
+  it("offers a need the design added as a settings change, ticked, with a stat_block_needs field", () => {
+    const need = { idSystem: 3, group: "stats" };
+    const design = designV4({ settings: settings("Basic D&D Spells", { stat_block_needs: [need] }) });
+
+    expect(deckUpdateItems(clericCopy(), design)[0]).toMatchObject({
+      key: "settings",
+      ticked: true,
+      changedByYou: false,
+      fields: [{ field: "stat_block_needs", designThen: [], designNow: [need], yours: [] }],
+    });
+  });
+
+  it("offers a card whose rolls the design changed, with a rolls field; unticked when the storyteller changed them too", () => {
+    const roll = { label: "Heal", dice: "1d6+1", stat: "" };
+    const design = designV4({
+      cards: designV4().cards.map((one) =>
+        one.id === CURE ? { ...one, content: { ...one.content, rolls: [roll] } } : one,
+      ),
+    });
+
+    expect(item(deckUpdateItems(clericCopy(), design), `card:${CURE}`)).toMatchObject({
+      group: "changedCard",
+      ticked: true,
+      changedByYou: false,
+      fields: expect.arrayContaining([{ field: "rolls", designThen: [], designNow: [roll], yours: [] }]),
+    });
+
+    const mine = [{ label: "Heal", dice: "1d8", stat: "" }];
+    const copy = clericCopy({
+      cards: [copied(CURE, { content: { rolls: mine } }), copied(PROTECTION)],
+    });
+    expect(item(deckUpdateItems(copy, design), `card:${CURE}`)).toMatchObject({
+      ticked: false,
+      changedByYou: true,
+      fields: expect.arrayContaining([
+        { field: "rolls", designThen: [], designNow: [roll], yours: mine },
+      ]),
+    });
   });
 
   it("offers nothing for settings only the storyteller changed", () => {

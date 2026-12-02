@@ -111,8 +111,9 @@ rounded="10px" color="nav.icon"`. The right-hand group uses `gap="1"`.
   [`toaster.tsx`](../src/components/ui/toaster.tsx), Chakra's own snippet.
   The `Toaster` is mounted once in the root
   [`layout.tsx`](../src/app/layout.tsx); a test that expects a toast renders
-  `<Toaster />` itself and calls `toaster.remove()` in `afterEach`. Never
-  toast an error the user has to act on.
+  `<Toaster />` itself and empties the store with `afterEach(clearToasts)`
+  from [`act.ts`](../src/test/act.ts). Never toast an error the user has to
+  act on.
 - **Prefer `aria-disabled` over `disabled`** when the control must stay
   focusable; a disabled button also swallows pointer events, which is why the
   tooltip that says why a control is unavailable would never open on one. The
@@ -407,6 +408,14 @@ The full guide is [`db/README.md`](../../../db/README.md). The short version:
 - **Zag's floating layers need patience under jsdom:** `findByRole` and
   `waitFor` for popovers, and the pointer-nudge loop in the logout test for
   menu items.
+- **Let a component finish its work inside `act`,** with the helpers in
+  [`act.ts`](../src/test/act.ts), so a run prints no "not wrapped in
+  act(...)" warning. What a tree does after mounting (a zag machine
+  starting, a table loading its chat) lands after `render`'s own `act` has
+  closed: a test that goes on to `findBy*`, `waitFor` or user-event is
+  covered by them, and one that only asserts awaits `settle()` after the
+  render. A test that waits for time to pass uses `pause(ms)`, not a bare
+  `setTimeout`. The warning is a real update; fix the test, never mute it.
 - **Write the test first** and watch it fail for the right reason before
   writing the code that makes it pass.
 

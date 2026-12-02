@@ -20,13 +20,22 @@ export const HAND_LAYOUTS = {
 } as const;
 export type HandLayout = keyof typeof HAND_LAYOUTS;
 
-/** The layouts a hand may be given in this slice. */
+/** The layouts a hand may be given. */
 export const OFFERED_LAYOUTS = [
   "grid",
   "block",
   "block-vertical",
   "stack",
+  "select",
+  "track",
+  "current",
+  "character",
 ] as const;
+
+/** The layouts that make cards active; the others never show a card as active. */
+export const ACTIVE_LAYOUTS = ["select", "track", "current"] as const;
+/** Those of them that keep at most one active card. */
+export const SINGLE_ACTIVE_LAYOUTS = ["select", "track"] as const;
 
 /** Each offered layout as the hand form names it. */
 export const LAYOUT_LABELS: Record<(typeof OFFERED_LAYOUTS)[number], string> = {
@@ -34,6 +43,10 @@ export const LAYOUT_LABELS: Record<(typeof OFFERED_LAYOUTS)[number], string> = {
   block: "Row",
   "block-vertical": "Column",
   stack: "Stack",
+  select: "Select",
+  track: "Track",
+  current: "Current effects",
+  character: "Equipment",
 };
 
 /** Who a hand belongs to: an element, or an element in a scene. */
@@ -44,10 +57,25 @@ export const handOwnerSchema = z.union([
   z.object({ idSceneElement: idSchema }),
 ]);
 
+export const slotNameSchema = z
+  .string()
+  .trim()
+  .min(1, "Name the slot.")
+  .max(40, "A slot name is at most 40 characters.");
+
+/** An Equipment hand's slot names: at most 12, no two the same. */
+export const slotsSchema = z
+  .array(slotNameSchema)
+  .max(12, "A hand has at most 12 slots.")
+  .refine((names) => new Set(names).size === names.length, {
+    message: "Each slot needs its own name.",
+  });
+
 export const handFieldsSchema = z.object({
   name: z.string().trim().min(1, "Name the hand.").max(100),
   layout: z.enum(OFFERED_LAYOUTS),
   idDeck: idSchema.nullable(),
+  slots: slotsSchema,
 });
 export type HandFields = z.infer<typeof handFieldsSchema>;
 

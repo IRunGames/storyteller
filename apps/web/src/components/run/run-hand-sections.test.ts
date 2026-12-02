@@ -12,8 +12,18 @@ describe("handSectionsFor", () => {
         locked: false,
       }),
     ).toEqual([
-      { owner: { idSceneElement: 9 }, heading: "In this scene", canAdd: true },
-      { owner: { idElement: 4 }, heading: "Always", canAdd: true },
+      {
+        owner: { idSceneElement: 9 },
+        heading: "In this scene",
+        canAdd: true,
+        rollFrom: {},
+      },
+      {
+        owner: { idElement: 4 },
+        heading: "Always",
+        canAdd: true,
+        rollFrom: { idSceneElement: 9 },
+      },
     ]);
   });
 
@@ -35,7 +45,9 @@ describe("handSectionsFor", () => {
         idElement: 4,
         locked: false,
       }),
-    ).toEqual([{ owner: { idElement: 4 }, heading: "Hands", canAdd: true }]);
+    ).toEqual([
+      { owner: { idElement: 4 }, heading: "Hands", canAdd: true, rollFrom: {} },
+    ]);
   });
 
   it("from the library without a link: the element's alone", () => {
@@ -46,6 +58,8 @@ describe("handSectionsFor", () => {
         idElement: 4,
         locked: false,
       }),
-    ).toEqual([{ owner: { idElement: 4 }, heading: "Hands", canAdd: true }]);
+    ).toEqual([
+      { owner: { idElement: 4 }, heading: "Hands", canAdd: true, rollFrom: {} },
+    ]);
   });
 });

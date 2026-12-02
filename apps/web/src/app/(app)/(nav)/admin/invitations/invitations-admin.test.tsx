@@ -4,7 +4,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { clearToasts, settle } from "@/test/act";
+import { Toaster } from "@/components/ui/toaster";
 import type { AdminInvitation } from "./actions";
 
 const row = (over: Partial<AdminInvitation>): AdminInvitation => ({
@@ -71,7 +72,7 @@ describe("InvitationsAdmin", () => {
     ({ InvitationsAdmin } = await import("./invitations-admin"));
   });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     sa_deleteInvitation.mock.resetCalls();
     renderWithProviders(
       <>
@@ -79,9 +80,10 @@ describe("InvitationsAdmin", () => {
         <Toaster />
       </>,
     );
+    await settle();
   });
 
-  afterEach(() => toaster.remove());
+  afterEach(clearToasts);
 
   it("lists every invitation, newest first", () => {
     expect(bodyEmails()).toEqual(["three@example.test", "two@example.test", "one@example.test"]);

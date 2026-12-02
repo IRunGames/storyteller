@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
-import { Box, Flex, Heading, Stack } from "@chakra-ui/react";
-import type { HandCard } from "@/db/hands";
-import type { HandDeck } from "@/lib/hands";
+import { Box, Flex, Heading, Stack, Text } from "@chakra-ui/react";
+import type { HandCard } from "../actions";
+import { otherGroups, type HandDeck } from "@/lib/hands";
 
 export type LayoutProps = {
   /** The hand's cards by deck, the home deck's group first. */
   groups: { deck: HandDeck; cards: HandCard[] }[];
-  renderCard: (card: HandCard, deck: HandDeck) => ReactNode;
+  /** `extra` is drawn inside the card's group, under its own buttons. */
+  renderCard: (card: HandCard, deck: HandDeck, extra?: ReactNode) => ReactNode;
   /** The hand's home deck; a group from any other deck is headed by its name. */
   homeDeck?: number | null;
 };
@@ -48,4 +49,39 @@ export function GroupedCards({
       ))}
     </Stack>
   );
+}
+
+/**
+ * "No selectable cards in this hand." where nothing can be active, then the
+ * hand's cards that cannot be (a Select's and a Track's "Other cards"), which
+ * keep their usual buttons.
+ */
+export function OtherCards({
+  hasSelectable,
+  ...layout
+}: LayoutProps & { hasSelectable: boolean }) {
+  const others = otherGroups(layout.groups);
+  return (
+    <>
+      {!hasSelectable && (
+        <Text color="fg.muted">No selectable cards in this hand.</Text>
+      )}
+      {others.length > 0 && (
+        <Stack gap="2">
+          <Heading as="h4" size="sm">
+            Other cards
+          </Heading>
+          <GroupedCards {...layout} groups={others} flow="wrap" />
+        </Stack>
+      )}
+    </>
+  );
+}
+
+/** The deck of the group a card is in. */
+export function deckOf(
+  groups: LayoutProps["groups"],
+  card: HandCard,
+): HandDeck | undefined {
+  return groups.find((group) => group.cards.includes(card))?.deck;
 }

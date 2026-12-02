@@ -4,6 +4,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
+import { settle } from "@/test/act";
 import { Toaster, toaster } from "@/components/ui/toaster";
 import type { StatusOption } from "@/lib/status";
 
@@ -75,27 +76,31 @@ describe("StatusPill", () => {
       </>,
     );
 
-  it("shows the status under the workflow's own label", () => {
+  it("shows the status under the workflow's own label", async () => {
     pill(middle.key, false);
+    await settle();
 
     expect(screen.getByText(middle.label)).toBeInTheDocument();
   });
 
-  it("gives every status the same pill, whatever its place in the workflow", () => {
+  it("gives every status the same pill, whatever its place in the workflow", async () => {
     // No ramp: a pill says which status a row holds with the word, not with a
     // shade, so the first and the last are drawn alike.
     const { unmount } = pill(first.key, false);
+    await settle();
     const firstPill = screen.getByText(first.label);
     expect(firstPill).toHaveAttribute("data-status", first.key);
     const firstClass = firstPill.className;
     unmount();
 
     pill(last.key, false);
+    await settle();
     expect(screen.getByText(last.label)).toHaveAttribute("class", firstClass);
   });
 
-  it("is not a menu for someone who does not own the thing", () => {
+  it("is not a menu for someone who does not own the thing", async () => {
     pill(first.key, false);
+    await settle();
 
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
@@ -113,8 +118,9 @@ describe("StatusPill", () => {
     expect(sa_setRowStatus.mock.callCount()).toBe(0);
   });
 
-  it("is plain text, with no note, for anyone else", () => {
+  it("is plain text, with no note, for anyone else", async () => {
     pill(last.key, false);
+    await settle();
 
     expect(screen.getByText(last.label)).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();

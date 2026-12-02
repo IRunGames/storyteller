@@ -21,6 +21,7 @@ const validCard = {
   counterMax: null,
   faceImageUrl: null,
   properties: {},
+  rolls: [],
 };
 
 const validDeck = {
@@ -32,6 +33,7 @@ const validDeck = {
   sortTags: [],
   sortColumn: "title",
   sortDescending: false,
+  statBlockNeeds: [],
 };
 
 describe("deck schemas", () => {
@@ -51,6 +53,19 @@ describe("deck schemas", () => {
         faceImageUrl: "https://x.example/a.png",
       }).success,
     ).toBe(true);
+  });
+
+  it("a card's rolls are tidied and checked as a roll is", () => {
+    const rolls = [{ label: " Damage ", dice: "2D6", stat: "stats.str" }];
+    expect(cardFieldsSchema.parse({ ...validCard, rolls }).rolls).toEqual([
+      { label: "Damage", dice: "2d6", stat: "stats.str" },
+    ]);
+    expect(
+      cardFieldsSchema.safeParse({
+        ...validCard,
+        rolls: [{ label: "Nothing", dice: "", stat: "" }],
+      }).error?.issues[0].path,
+    ).toEqual(["rolls", 0, "dice"]);
   });
 
   it("a card's tags are kept once each, in first-seen order, case-sensitively", () => {
@@ -77,6 +92,31 @@ describe("deck schemas", () => {
       deckFieldsSchema.safeParse({ ...validDeck, sortColumn: "id_deck" })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("a deck's stat block needs", () => {
+  it("are checked with the deck", () => {
+    const needs = [
+      { idSystem: 3, group: "stats" },
+      { idSystem: 4, group: "attack" },
+    ];
+    expect(
+      deckFieldsSchema.parse({ ...validDeck, statBlockNeeds: needs })
+        .statBlockNeeds,
+    ).toEqual(needs);
+    expect(
+      deckFieldsSchema.safeParse({ ...validDeck, statBlockNeeds: undefined })
+        .success,
+    ).toBe(false);
+    const twice = deckFieldsSchema.safeParse({
+      ...validDeck,
+      statBlockNeeds: [needs[0], { idSystem: 4, group: "stats" }],
+    });
+    expect(twice.error?.issues[0]).toMatchObject({
+      path: ["statBlockNeeds", 1, "group"],
+      message: "This deck already needs a stat block named stats.",
+    });
   });
 });
 
@@ -117,6 +157,7 @@ describe("cardFormSchema", () => {
     counterMax: "  ",
     faceImageUrl: "",
     properties: " ",
+    rolls: [],
   };
 
   it("turns blanks into null and the tag text into tags", () => {
@@ -127,6 +168,21 @@ describe("cardFormSchema", () => {
       faceImageUrl: null,
       properties: {},
       tags: ["combat", "melee"],
+    });
+  });
+
+  it("takes the rolls as they are, and reports a bad one on its field", () => {
+    const rolls = [{ label: " Damage ", dice: "2D6", stat: "stats.str" }];
+    expect(cardFormSchema.parse({ ...form, rolls }).rolls).toEqual([
+      { label: "Damage", dice: "2d6", stat: "stats.str" },
+    ]);
+    const bad = cardFormSchema.safeParse({
+      ...form,
+      rolls: [{ label: "", dice: "1d6", stat: "" }],
+    });
+    expect(bad.error?.issues[0]).toMatchObject({
+      path: ["rolls", 0, "label"],
+      message: "Name the roll.",
     });
   });
 

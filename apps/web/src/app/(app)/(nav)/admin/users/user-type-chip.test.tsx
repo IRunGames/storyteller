@@ -4,6 +4,7 @@ import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
+import { settle } from "@/test/act";
 import { Toaster, toaster } from "@/components/ui/toaster";
 import type { SetUserTypeResult, UserTypeOption } from "./actions";
 
@@ -74,8 +75,9 @@ describe("UserTypeChip", () => {
       </>,
     );
 
-  it("only shows the type on a row that is read-only", () => {
+  it("only shows the type on a row that is read-only", async () => {
     chip(-100, true);
+    await settle();
 
     expect(screen.getByText("Administrator")).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();

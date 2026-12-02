@@ -1,6 +1,7 @@
 "use server";
 
-import { and, asc, eq, inArray, isNull, max } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, max, ne } from "drizzle-orm";
+import { z } from "zod";
 import { db, schema } from "@/db";
 import { readDeckCards, type DeckCardData, type Tx } from "@/db/decks";
 import {
@@ -16,10 +17,18 @@ import { handOwnerAccess, ownedCard, ownedHand } from "@/db/story-access";
 import { requireAccount, type DbUser } from "@/lib/authorize";
 import { pgErrorCode } from "@/lib/db-errors";
 import { formErrors, type FormErrors } from "@/lib/forms";
-import { chooseDraw, type HandDeck } from "@/lib/hands";
+import {
+  chooseDraw,
+  groupHandCards,
+  trackOrder,
+  trackStep,
+  type HandDeck,
+} from "@/lib/hands";
 import { sortCards } from "@/lib/decks";
 import {
+  ACTIVE_LAYOUTS,
   HAND_LAYOUTS,
+  SINGLE_ACTIVE_LAYOUTS,
   drawSchema,
   pickSchema,
   type DrawInput,
@@ -28,11 +37,12 @@ import {
   handOwnerSchema,
   type HandFields,
   type HandOwner,
+  slotNameSchema,
 } from "@/lib/hand-schemas";
-import { SCENE_COMPLETE } from "@/lib/messages";
+import { CARD_NOT_IN_A_HAND, SCENE_COMPLETE } from "@/lib/messages";
 import { idSchema } from "@/lib/schemas";
 
-const { hands, cards, deckCards, decks, stories } = schema;
+const { hands, cards, deckCards, decks, stories, sHandTypes } = schema;
 
 // A hand is a place on an element, or on an element's copy in a scene, that
 // holds dealt cards. Who may touch one is decided in db/story-access.ts
@@ -42,7 +52,14 @@ const { hands, cards, deckCards, decks, stories } = schema;
 // one of their deck cards; the database's triggers are the last word on both.
 
 const NOT_YOURS_HAND = "That hand is not yours to change.";
+const NOT_YOURS_CARD = "That card is not yours to change.";
 const NOT_A_STACK = "Only a Stack opens and closes.";
+const NO_ACTIVE = "This hand has no active cards.";
+const NOT_A_TRACK = "Only a Track steps.";
+const BAD_STEP = "A track steps one card at a time.";
+const NO_SLOTS = "This hand has no slots.";
+/** A slot that is not the hand's, refused by tr_cards_in_play in these words too. */
+const NOT_A_SLOT = "That slot is not one of the hand's slots.";
 /** A deck of another story, refused by tr_hands_same_story and tr_cards_in_play in these words too. */
 const NOT_IN_PLAY = "That deck is not in play in this story.";
 
@@ -72,7 +89,8 @@ const HAND_CHANGED = "That hand changed while you were saving; try again.";
 // SHARE in id order (its home deck now, the one it is saved to, and the decks
 // of its cards), then the hand row FOR UPDATE, and only then the write. The
 // hand row is never touched first, so none of those can wait on it while it
-// waits on them.
+// waits on them. It answers the hand row with the decks it locked, which
+// lockHandCards holds the hand's cards to.
 async function lockHandForWrite(
   tx: Tx,
   idStory: number,
@@ -113,15 +131,58 @@ async function lockHandForWrite(
       idDeck: hands.idDeck,
       handState: hands.handState,
       idHandType: hands.idHandType,
+      slots: hands.slots,
     })
     .from(hands)
     .where(eq(hands.idHand, idHand))
     .for("update");
+  if (!row) return undefined;
   // Its home deck was changed by someone else between the look and the lock.
-  if (row && row.idDeck !== null && !wanted.includes(row.idDeck))
+  if (row.idDeck !== null && !wanted.includes(row.idDeck))
     throw new DealRefused(HAND_CHANGED);
-  return row;
+  return { ...row, decks: wanted };
 }
+
+/**
+ * The locks of a write to several cards of one hand, or to the hand and its
+ * cards: lockHandForWrite's (the story, the hand's decks, the hand row), then
+ * the hand's cards FOR UPDATE in id order. Once the hand row is held FOR
+ * UPDATE no card can join the hand (inserting a card into it, or moving one
+ * there, waits on the row's key-share lock), so the cards locked are the whole
+ * hand. A card whose deck was not locked was dealt into the hand between the
+ * look and the lock, and the write is refused for the caller to try again.
+ * Undefined when the hand is gone. A card's isSelected is its own flag, as
+ * stored.
+ */
+async function lockHandCards(
+  tx: Tx,
+  idStory: number,
+  idHand: number,
+  alsoDecks: (number | null)[] = [],
+) {
+  const locked = await lockHandForWrite(tx, idStory, idHand, alsoDecks);
+  if (!locked) return undefined;
+  const { decks: lockedDecks, ...hand } = locked;
+  const held = await tx
+    .select({
+      idCard: cards.idCard,
+      idDeck: deckCards.idDeck,
+      isSelected: cards.isSelected,
+      slot: cards.slot,
+      isSelectable: deckCards.isSelectable,
+    })
+    .from(cards)
+    .innerJoin(deckCards, eq(deckCards.idDeckCard, cards.idDeckCard))
+    .where(eq(cards.idHand, idHand))
+    .orderBy(asc(cards.idCard))
+    .for("update", { of: cards });
+  if (held.some((card) => !lockedDecks.includes(card.idDeck)))
+    throw new DealRefused(HAND_CHANGED);
+  return { hand, cards: held };
+}
+
+/** A hand held by lockHandCards: its row and its cards. */
+type LockedHand = NonNullable<Awaited<ReturnType<typeof lockHandCards>>>;
 
 /** The message of a trigger's refusal (SQLSTATE P0001), read from the Drizzle-wrapped error's cause. */
 function triggerMessage(error: unknown): string | null {
@@ -140,6 +201,18 @@ export async function sa_listHands(owner: HandOwner): Promise<Hand[] | null> {
   if (!parsed.success) return null;
   const access = await handOwnerAccess(user.id, parsed.data);
   return access ? readHands(parsed.data, access.canEdit) : null;
+}
+
+/** The slots an Equipment hand starts with: its hand type's own, none when the row says otherwise. */
+async function defaultSlots(tx: Tx): Promise<string[]> {
+  const [type] = await tx
+    .select({ props: sHandTypes.customProperties })
+    .from(sHandTypes)
+    .where(eq(sHandTypes.idHandType, HAND_LAYOUTS.character));
+  const parsed = z
+    .object({ slots: z.array(z.string()) })
+    .safeParse(type?.props);
+  return parsed.success ? parsed.data.slots : [];
 }
 
 /** Makes a hand last among its owner's, or changes one in place; a Stack starts closed. */
@@ -168,11 +241,35 @@ export async function sa_saveHand(
   const { name, layout, idDeck } = fields.data;
   try {
     const id = await db.transaction(async (tx) => {
+      // An Equipment hand with no slots starts with its type's.
+      const slots =
+        layout === "character" && fields.data.slots.length === 0
+          ? await defaultSlots(tx)
+          : fields.data.slots;
       if (idHand?.success) {
-        const before = await lockHandForWrite(tx, access.idStory, idHand.data, [
+        const locked = await lockHandCards(tx, access.idStory, idHand.data, [
           idDeck,
         ]);
-        if (!before) return null;
+        if (!locked) return null;
+        const before = locked.hand;
+        // A new layout starts with no card active; a card whose slot the hand
+        // no longer has, or any card once it is not Equipment, is Not equipped.
+        const layoutChanged = before.idHandType !== HAND_LAYOUTS[layout];
+        for (const card of locked.cards) {
+          const loseSlot =
+            card.slot !== null &&
+            (layout !== "character" || !slots.includes(card.slot));
+          const loseSelection = layoutChanged && card.isSelected;
+          if (!loseSlot && !loseSelection) continue;
+          await tx
+            .update(cards)
+            .set({
+              ...(loseSlot ? { slot: null } : {}),
+              ...(loseSelection ? { isSelected: false } : {}),
+              idUpdatedByUser: user.id,
+            })
+            .where(eq(cards.idCard, card.idCard));
+        }
         const wasStack = before.idHandType === HAND_LAYOUTS.stack;
         const handState =
           layout !== "stack"
@@ -187,6 +284,7 @@ export async function sa_saveHand(
             idHandType: HAND_LAYOUTS[layout],
             handState,
             idDeck,
+            slots,
             idUpdatedByUser: user.id,
           })
           .where(and(eq(hands.idHand, idHand.data), ownerWhere(owner.data)))
@@ -216,6 +314,7 @@ export async function sa_saveHand(
           name,
           idHandType: HAND_LAYOUTS[layout],
           handState: layout === "stack" ? "closed" : null,
+          slots,
           sortOrder:
             last?.last === null || last === undefined ? 0 : last.last + 1,
           idDeck,
@@ -257,6 +356,31 @@ async function changeableHand(
   if (!owned) return { ok: false, error: NOT_YOURS_HAND };
   if (!owned.canEdit) return { ok: false, error: SCENE_COMPLETE };
   return { ok: true, idHand: id.data, idStory: owned.idStory };
+}
+
+/**
+ * The caller's card in a hand they may change, or why not: not theirs, in a
+ * complete scene, or in no hand (the discard pile).
+ */
+async function changeableCard(
+  userId: string,
+  idCard: number,
+): Promise<
+  | { ok: true; idCard: number; idHand: number; idStory: number }
+  | ({ ok: false } & HandRefusal)
+> {
+  const id = idSchema.safeParse(idCard);
+  if (!id.success) return { ok: false, error: NOT_YOURS_CARD };
+  const owned = await ownedCard(userId, id.data);
+  if (!owned) return { ok: false, error: NOT_YOURS_CARD };
+  if (!owned.canEdit) return { ok: false, error: SCENE_COMPLETE };
+  if (owned.idHand === null) return { ok: false, error: CARD_NOT_IN_A_HAND };
+  return {
+    ok: true,
+    idCard: id.data,
+    idHand: owned.idHand,
+    idStory: owned.idStory,
+  };
 }
 
 /** Deletes a hand; its cards go back to their decks. */
@@ -537,10 +661,10 @@ export async function sa_pickCards(
 // SHARE), then its deck (FOR SHARE), then the card (FOR UPDATE), and only then
 // reads the card's facts; an edit of the deck locks the story and then the
 // deck FOR UPDATE before it reaches the cards (deleting a deck card takes its
-// dealt cards with it), so touching the card first could deadlock.
-
-const NOT_YOURS_CARD = "That card is not yours to change.";
-const NOT_IN_A_HAND = "That card is not in a hand.";
+// dealt cards with it), so touching the card first could deadlock. One that
+// changes other cards of the hand too (making a card active turns the others
+// off; a card put in a slot moves out the one there) locks the whole hand
+// instead, through lockHandCards, as Untap all does.
 
 type CardResult = { ok: true; hand: Hand } | { ok: false; error: string };
 
@@ -561,19 +685,15 @@ async function cardAction(
   idCard: number,
   work: (tx: Tx, card: CardFacts, userId: string) => Promise<void>,
 ): Promise<CardResult> {
-  const id = idSchema.safeParse(idCard);
-  if (!id.success) return { ok: false, error: NOT_YOURS_CARD };
-  const owned = await ownedCard(user.id, id.data);
-  if (!owned) return { ok: false, error: NOT_YOURS_CARD };
-  if (!owned.canEdit) return { ok: false, error: SCENE_COMPLETE };
-  if (owned.idHand === null) return { ok: false, error: NOT_IN_A_HAND };
-  const idHand = owned.idHand;
+  const found = await changeableCard(user.id, idCard);
+  if (!found.ok) return found;
+  const { idHand, idStory } = found;
 
   const [home] = await db
     .select({ idDeck: deckCards.idDeck })
     .from(cards)
     .innerJoin(deckCards, eq(deckCards.idDeckCard, cards.idDeckCard))
-    .where(eq(cards.idCard, id.data))
+    .where(eq(cards.idCard, found.idCard))
     .limit(1);
   if (!home) return { ok: false, error: NOT_YOURS_CARD };
 
@@ -582,7 +702,7 @@ async function cardAction(
       await tx
         .select({ id: stories.idStory })
         .from(stories)
-        .where(eq(stories.idStory, owned.idStory))
+        .where(eq(stories.idStory, idStory))
         .for("share");
       await tx
         .select({ id: decks.idDeck })
@@ -596,7 +716,7 @@ async function cardAction(
           counter: cards.counter,
         })
         .from(cards)
-        .where(eq(cards.idCard, id.data))
+        .where(eq(cards.idCard, found.idCard))
         .for("update");
       if (!locked || locked.idHand !== idHand)
         throw new DealRefused(NOT_YOURS_CARD);
@@ -614,16 +734,16 @@ async function cardAction(
         .innerJoin(decks, eq(decks.idDeck, deckCards.idDeck))
         .where(
           and(
-            eq(cards.idCard, id.data),
+            eq(cards.idCard, found.idCard),
             eq(decks.idDeck, home.idDeck),
-            eq(decks.idStory, owned.idStory),
+            eq(decks.idStory, idStory),
           ),
         );
       if (!facts) throw new DealRefused(NOT_YOURS_CARD);
       await work(
         tx,
         {
-          idCard: id.data,
+          idCard: found.idCard,
           idHand,
           isTapped: locked.isTapped,
           counter: locked.counter,
@@ -631,6 +751,41 @@ async function cardAction(
         },
         user.id,
       );
+      return true as const;
+    }),
+  );
+  if (result !== true) return result;
+  const hand = await readHand(idHand, true);
+  return hand ? { ok: true, hand } : { ok: false, error: NOT_YOURS_HAND };
+}
+
+/**
+ * As cardAction, for a write that touches other cards of the card's hand:
+ * runs `work` with the whole hand locked (lockHandCards) and the card among
+ * its cards; answers the hand as it now is.
+ */
+async function handCardAction(
+  user: DbUser,
+  idCard: number,
+  work: (
+    tx: Tx,
+    locked: LockedHand & { card: LockedHand["cards"][number] },
+    userId: string,
+  ) => Promise<void>,
+): Promise<CardResult> {
+  const found = await changeableCard(user.id, idCard);
+  if (!found.ok) return found;
+  const { idHand, idStory } = found;
+
+  const result = await deal(() =>
+    db.transaction(async (tx) => {
+      const locked = await lockHandCards(tx, idStory, idHand);
+      const card = locked?.cards.find(
+        (inHand) => inHand.idCard === found.idCard,
+      );
+      // The card left the hand, or the hand went, between the look and the lock.
+      if (!locked || !card) throw new DealRefused(NOT_YOURS_CARD);
+      await work(tx, { ...locked, card }, user.id);
       return true as const;
     }),
   );
@@ -731,35 +886,7 @@ export async function sa_untapHand(idHand: number): Promise<CardResult> {
   if (!owned) return { ok: false, error: NOT_YOURS_HAND };
   const result = await deal(() =>
     db.transaction(async (tx) => {
-      await tx
-        .select({ id: stories.idStory })
-        .from(stories)
-        .where(eq(stories.idStory, owned.idStory))
-        .for("share");
-      const decksOf = await tx
-        .selectDistinct({ idDeck: deckCards.idDeck })
-        .from(cards)
-        .innerJoin(deckCards, eq(deckCards.idDeckCard, cards.idDeckCard))
-        .where(eq(cards.idHand, found.idHand))
-        .orderBy(asc(deckCards.idDeck));
-      if (decksOf.length)
-        await tx
-          .select({ id: decks.idDeck })
-          .from(decks)
-          .where(
-            inArray(
-              decks.idDeck,
-              decksOf.map((d) => d.idDeck),
-            ),
-          )
-          .orderBy(asc(decks.idDeck))
-          .for("share");
-      await tx
-        .select({ id: cards.idCard })
-        .from(cards)
-        .where(eq(cards.idHand, found.idHand))
-        .orderBy(asc(cards.idCard))
-        .for("update");
+      await lockHandCards(tx, owned.idStory, found.idHand);
       await tx
         .update(cards)
         .set({ isTapped: false, idUpdatedByUser: user.id })
@@ -770,4 +897,148 @@ export async function sa_untapHand(idHand: number): Promise<CardResult> {
   if (result !== true) return result;
   const hand = await readHand(found.idHand, true);
   return hand ? { ok: true, hand } : { ok: false, error: NOT_YOURS_HAND };
+}
+
+// Active cards and slots. A Select, a Track or a Current effects hand makes
+// cards active (cards.is_selected); an Equipment hand puts cards in its slots
+// (cards.slot). tr_cards_in_play has the last word on both: only a card whose
+// deck card is selectable can be turned on, and only a slot of the hand's can
+// be taken.
+
+/** The hand types whose cards can be active, and those of them that keep one at most. */
+const ACTIVE_TYPES: number[] = ACTIVE_LAYOUTS.map(
+  (layout) => HAND_LAYOUTS[layout],
+);
+const SINGLE_ACTIVE_TYPES: number[] = SINGLE_ACTIVE_LAYOUTS.map(
+  (layout) => HAND_LAYOUTS[layout],
+);
+
+/**
+ * Makes a card the hand's one active card. The others are turned off by their
+ * own flag, so a card whose deck card stopped being selectable after it was
+ * made active (it no longer reads as active) is cleared too.
+ */
+async function activateAlone(
+  tx: Tx,
+  idHand: number,
+  idCard: number,
+  userId: string,
+) {
+  await tx
+    .update(cards)
+    .set({ isSelected: false, idUpdatedByUser: userId })
+    .where(
+      and(
+        eq(cards.idHand, idHand),
+        ne(cards.idCard, idCard),
+        eq(cards.isSelected, true),
+      ),
+    );
+  await tx
+    .update(cards)
+    .set({ isSelected: true, idUpdatedByUser: userId })
+    .where(eq(cards.idCard, idCard));
+}
+
+/**
+ * Makes a card active, or not. A Select or a Track keeps one active card, so
+ * turning one on there turns the others off in the same write; Current
+ * effects turns each on and off on its own. A card that cannot be selected
+ * is refused by tr_cards_in_play, and the others are left as they were.
+ */
+export async function sa_setCardSelected(
+  idCard: number,
+  selected: boolean,
+): Promise<CardResult> {
+  const user = await requireAccount();
+  return handCardAction(user, idCard, async (tx, { hand, card }, userId) => {
+    if (!ACTIVE_TYPES.includes(hand.idHandType))
+      throw new DealRefused(NO_ACTIVE);
+    // The trigger refuses only a card going from off to on; one still flagged
+    // on is refused here, before it turns the others off.
+    if (selected === true && !card.isSelectable)
+      throw new DealRefused("This card cannot be selected.");
+    if (selected === true && SINGLE_ACTIVE_TYPES.includes(hand.idHandType))
+      await activateAlone(tx, hand.idHand, card.idCard, userId);
+    else
+      await tx
+        .update(cards)
+        .set({ isSelected: selected === true, idUpdatedByUser: userId })
+        .where(eq(cards.idCard, card.idCard));
+  });
+}
+
+/**
+ * Makes the next (1) or the previous (-1) selectable card of a Track active;
+ * with none active, the first or the last. At either end nothing changes.
+ */
+export async function sa_stepTrack(
+  idHand: number,
+  delta: -1 | 1,
+): Promise<CardResult> {
+  const user = await requireAccount();
+  const found = await changeableHand(user.id, idHand);
+  if (!found.ok) return found;
+  if (delta !== -1 && delta !== 1) return { ok: false, error: BAD_STEP };
+  const result = await deal(() =>
+    db.transaction(async (tx) => {
+      const locked = await lockHandCards(tx, found.idStory, found.idHand);
+      if (!locked) throw new DealRefused(NOT_YOURS_HAND);
+      if (locked.hand.idHandType !== HAND_LAYOUTS.track)
+        throw new DealRefused(NOT_A_TRACK);
+      // The step is worked out from the hand as the browser draws the track
+      // (its groups, their order, the cards that read as active), read under
+      // the locks, so Next lands where the reader sees it going.
+      const hand = await readHand(found.idHand, true, tx);
+      if (!hand) throw new DealRefused(NOT_YOURS_HAND);
+      const next = trackStep(
+        trackOrder(groupHandCards(hand.cards, hand.decks, hand.idDeck)),
+        delta,
+      );
+      if (next !== null) await activateAlone(tx, found.idHand, next, user.id);
+      return true as const;
+    }),
+  );
+  if (result !== true) return result;
+  const hand = await readHand(found.idHand, true);
+  return hand ? { ok: true, hand } : { ok: false, error: NOT_YOURS_HAND };
+}
+
+/**
+ * Puts a card of an Equipment hand in one of its slots, the card already
+ * there moving to Not equipped, or (null) takes it out of its slot. A card in
+ * another slot moves straight across.
+ */
+export async function sa_setCardSlot(
+  idCard: number,
+  slot: string | null,
+): Promise<CardResult> {
+  const user = await requireAccount();
+  const parsed = slotNameSchema.nullable().safeParse(slot);
+  if (!parsed.success) return { ok: false, error: NOT_A_SLOT };
+  const to = parsed.data;
+  // "cards" names the table in this module, so the hand's locked cards are "held".
+  return handCardAction(
+    user,
+    idCard,
+    async (tx, { hand, cards: held, card }, userId) => {
+      if (hand.idHandType !== HAND_LAYOUTS.character)
+        throw new DealRefused(NO_SLOTS);
+      if (card.slot === to) return;
+      // The one there leaves first, so the unique index on a hand's slots
+      // never sees two cards in one.
+      const holder =
+        to === null ? undefined : held.find((other) => other.slot === to);
+      if (holder)
+        await tx
+          .update(cards)
+          .set({ slot: null, idUpdatedByUser: userId })
+          .where(eq(cards.idCard, holder.idCard));
+      // tr_cards_in_play refuses a slot that is not one of the hand's.
+      await tx
+        .update(cards)
+        .set({ slot: to, idUpdatedByUser: userId })
+        .where(eq(cards.idCard, card.idCard));
+    },
+  );
 }

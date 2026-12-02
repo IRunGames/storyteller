@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Badge, Box, Button, HStack, Stack, Text } from "@chakra-ui/react";
 import { Minus, Plus } from "lucide-react";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
@@ -8,6 +8,8 @@ import { CardFace } from "@/components/decks/card-face";
 import { FormError } from "@/components/forms/form-error";
 import type { Hand, HandCard } from "./actions";
 import type { HandDeck } from "@/lib/hands";
+import type { RollFrom } from "@/lib/card-rolls";
+import { CardRollDice } from "./card-roll-dice";
 import {
   sa_discardCard,
   sa_returnCard,
@@ -23,6 +25,10 @@ type Props = {
   deck: HandDeck;
   canEdit: boolean;
   onChanged: (hand: Hand) => void;
+  /** A layout's own control or badge, drawn in the group under the buttons. */
+  extra?: ReactNode;
+  /** Where the table rolls the card's rolls from; without it they are listed as text. */
+  rollFrom?: RollFrom;
 };
 
 /**
@@ -32,7 +38,13 @@ type Props = {
  * square slot that leaves room for it, with a Tapped badge. A refusal shows
  * under the card; a success redraws from the hand the server sends back.
  */
-export function HandCardView({ card, canEdit, onChanged }: Props) {
+export function HandCardView({
+  card,
+  canEdit,
+  onChanged,
+  extra,
+  rollFrom,
+}: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -149,6 +161,12 @@ export function HandCardView({ card, canEdit, onChanged }: Props) {
           </Button>
         </HStack>
       )}
+      <CardRollDice
+        idCard={card.idCard}
+        rolls={card.rolls}
+        rollFrom={rollFrom}
+      />
+      {extra}
       <FormError message={error} size="sm" />
     </Stack>
   );

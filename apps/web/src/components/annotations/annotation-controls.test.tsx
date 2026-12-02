@@ -3,8 +3,9 @@ import { expect } from "expect";
 import userEvent from "@testing-library/user-event";
 
 import type { PictureState } from "@/lib/annotations";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { Toaster } from "@/components/ui/toaster";
 import { renderWithProviders, screen, waitFor, within } from "@/test/render";
+import { clearToasts, settle } from "@/test/act";
 import { AttachmentPreviewDialog } from "@/components/uploads/attachment-preview";
 
 type SetResult = { ok: true; annotation: null } | { ok: false; error: string };
@@ -54,7 +55,7 @@ describe("AnnotationControls", () => {
     sa_getPictureState.mock.resetCalls();
   });
 
-  afterEach(() => toaster.remove());
+  afterEach(clearToasts);
 
   function controls(isAnnotated: boolean) {
     renderWithProviders(
@@ -197,8 +198,9 @@ describe("AnnotationControls", () => {
 
   // A picture can be opened in the annotator before it has a drawing; a
   // change made there turns it on (sa_saveAnnotation).
-  it("offers the annotator before the picture has a drawing", () => {
+  it("offers the annotator before the picture has a drawing", async () => {
     controls(false);
+    await settle();
     expect(screen.getByRole("button", { name: "Open annotator" })).toBeInTheDocument();
   });
 

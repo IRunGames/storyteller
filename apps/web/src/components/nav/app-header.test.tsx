@@ -1,13 +1,14 @@
 import { afterEach, before, beforeEach, describe, it, mock } from "node:test";
 import { expect } from "expect";
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Component, type ReactNode } from "react";
 
 import { renderWithProviders } from "@/test/render";
+import { clearToasts, pause } from "@/test/act";
 import { UserProvider } from "@/components/auth/user-provider";
 import type { CurrentUser } from "@/lib/current-user";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { Toaster } from "@/components/ui/toaster";
 import { mockNavigation, mockRouter } from "@/test/mocks";
 
 const router = mockRouter();
@@ -120,12 +121,7 @@ describe("AppHeader", () => {
     sa_setUserPreference.mock.mockImplementation(async () => ({ ok: true }));
   });
 
-  // The toaster is a module-level store, so a toast raised in one test would
-  // still be there the next time a Toaster mounts. This runs before Testing
-  // Library's cleanup, while a Toaster may still be mounted, hence act().
-  afterEach(() => {
-    act(() => toaster.remove());
-  });
+  afterEach(clearToasts);
 
   it("links to the sections and marks the current one", () => {
     renderHeader();
@@ -516,7 +512,7 @@ describe("AppHeader", () => {
       window.history.replaceState(null, "", "/stories?error=access_denied");
       renderHeader();
 
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await pause(50);
       expect(screen.queryByRole("dialog", { name: "Profile" })).toBeNull();
       expect(window.location.search).toBe("?error=access_denied");
     });

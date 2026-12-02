@@ -6,9 +6,11 @@ design, and what Update compares. One function per kind, overloaded for a
 design's row and a story deck's, so the copy function, the update actions and
 the tests all build a snapshot the same way.
 
-- deck_settings_snapshot(deck_stocks | decks): name, description, kind,
-  spent_returns_directly, sort_by_tags, sort_tags, sort_column,
-  sort_descending.
+- deck_settings_snapshot(deck_stocks | decks): name, description,
+  source_text, source_link, kind, spent_returns_directly, sort_by_tags,
+  sort_tags, sort_column, sort_descending, stat_block_needs. A copy made
+  before source_text and source_link were added has neither key, which
+  Update reads as null, what the design held then.
 - card_snapshot(card_stocks | deck_cards): title, description, kind, tags,
   id_card_type, copies, counter_max, is_selectable, face_image_url,
   sort_order, rolls, properties. id_card_type is the row's own: a design
@@ -33,12 +35,15 @@ $$
 SELECT jsonb_build_object(
                'name', deck.name,
                'description', deck.description,
+               'source_text', deck.source_text,
+               'source_link', deck.source_link,
                'kind', deck.kind,
                'spent_returns_directly', deck.spent_returns_directly,
                'sort_by_tags', deck.sort_by_tags,
                'sort_tags', deck.sort_tags,
                'sort_column', deck.sort_column,
-               'sort_descending', deck.sort_descending)
+               'sort_descending', deck.sort_descending,
+               'stat_block_needs', deck.stat_block_needs)
 $$;
 
 CREATE OR REPLACE FUNCTION deck_settings_snapshot(deck decks) RETURNS jsonb
@@ -49,12 +54,15 @@ $$
 SELECT jsonb_build_object(
                'name', deck.name,
                'description', deck.description,
+               'source_text', deck.source_text,
+               'source_link', deck.source_link,
                'kind', deck.kind,
                'spent_returns_directly', deck.spent_returns_directly,
                'sort_by_tags', deck.sort_by_tags,
                'sort_tags', deck.sort_tags,
                'sort_column', deck.sort_column,
-               'sort_descending', deck.sort_descending)
+               'sort_descending', deck.sort_descending,
+               'stat_block_needs', deck.stat_block_needs)
 $$;
 
 CREATE OR REPLACE FUNCTION card_snapshot(card card_stocks) RETURNS jsonb

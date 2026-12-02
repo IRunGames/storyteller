@@ -48,6 +48,7 @@ const fields = (name: string, extra: Record<string, unknown> = {}) => ({
   name,
   layout: "grid" as const,
   idDeck: null,
+  slots: [],
   ...extra,
 });
 
@@ -513,12 +514,17 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
   async function twoCopies(titles: string[]) {
     const [design] = await db
       .insert(tables.deckStocks)
-      .values({ name: `Fixture deal design ${designs.length}`, kind: "STANDARD" })
+      .values({
+        name: `Fixture deal design ${designs.length}`,
+        kind: "STANDARD",
+      })
       .returning({ idDeckStock: tables.deckStocks.idDeckStock });
     designs.push(design.idDeckStock);
-    await db.insert(tables.cardStocks).values(
-      titles.map((title) => ({ idDeckStock: design.idDeckStock, title })),
-    );
+    await db
+      .insert(tables.cardStocks)
+      .values(
+        titles.map((title) => ({ idDeckStock: design.idDeckStock, title })),
+      );
     const copy = async () => {
       const added = await decksActions.sa_addDeck(myStory, design.idDeckStock);
       if (!added.ok) throw new Error(added.error);
@@ -572,9 +578,9 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
       ofB,
     );
     expect(ofB.some((id) => ofA.includes(id))).toBe(false);
-    expect(again.ok && again.hand.cards.every((c) => c.idDeck === b.idDeck)).toBe(
-      true,
-    );
+    expect(
+      again.ok && again.hand.cards.every((c) => c.idDeck === b.idDeck),
+    ).toBe(true);
 
     // Each has its own piles: a card of B discarded is in B's pile alone.
     expect(await piles.deckPiles(myStory, a.idDeck)).toEqual({
@@ -657,9 +663,9 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
         isTapped: false,
       }),
     ]);
-    expect(picked.ok && byNumber(picked.hand.decks.map((d) => d.idDeck))).toEqual(
-      byNumber([a.idDeck, b.idDeck]),
-    );
+    expect(
+      picked.ok && byNumber(picked.hand.decks.map((d) => d.idDeck)),
+    ).toEqual(byNumber([a.idDeck, b.idDeck]));
     expect(await piles.deckPiles(myStory, b.idDeck)).toEqual({
       inDeck: 1,
       inHands: 1,
@@ -832,13 +838,17 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
     });
     const first = await actions.sa_pickCards(hand.idHand, {
       idDeck: standard.idDeck,
-      deckCards: [{ idDeckCard: standard.deckCards[0].idDeckCard, quantity: 1 }],
+      deckCards: [
+        { idDeckCard: standard.deckCards[0].idDeckCard, quantity: 1 },
+      ],
       fromDiscard: [],
     });
     expect(first.ok).toBe(true);
     const second = await actions.sa_pickCards(hand.idHand, {
       idDeck: standard.idDeck,
-      deckCards: [{ idDeckCard: standard.deckCards[0].idDeckCard, quantity: 1 }],
+      deckCards: [
+        { idDeckCard: standard.deckCards[0].idDeckCard, quantity: 1 },
+      ],
       fromDiscard: [],
     });
     expect(!second.ok && second.error).toContain("No copies of");
@@ -1094,5 +1104,337 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
     expect(await actions.sa_setCardCounter(id, 1)).toEqual(gone);
     expect(await actions.sa_untapHand(lockedHand)).toEqual(gone);
     expect(await row(id)).toBeDefined();
+  });
+
+  // ---- active cards and slots ----
+
+  const TITLES = ["A", "B", "C", "X"] as const;
+  type Title = (typeof TITLES)[number];
+
+  /**
+   * A hand of my element in `layout`, holding a copy of each card of a deck of
+   * its own: A, B and C selectable, X not, which the deck's order (by title)
+   * shows in that order. `on` and `slots` read the dealt cards' own columns.
+   */
+  async function activeKit(layout: string) {
+    const [d] = await db
+      .insert(tables.decks)
+      .values({
+        idStory: myStory,
+        name: `Fixture active ${extraDecks++}`,
+        kind: "SUPPLY",
+      })
+      .returning({ idDeck: tables.decks.idDeck });
+    const rows = await db
+      .insert(tables.deckCards)
+      .values(
+        TITLES.map((title) => ({
+          idDeck: d.idDeck,
+          title,
+          isSelectable: title !== "X",
+        })),
+      )
+      .returning({
+        idDeckCard: tables.deckCards.idDeckCard,
+        title: tables.deckCards.title,
+      });
+    const deckCard = (title: Title) =>
+      rows.find((r) => r.title === title)!.idDeckCard;
+    const hand = await make({ idElement: myElement }, `Fixture ${layout}`, {
+      layout,
+      idDeck: d.idDeck,
+    });
+    const dealt = await db
+      .insert(tables.cards)
+      .values(
+        TITLES.map((title) => ({
+          idDeckCard: deckCard(title),
+          idStory: myStory,
+          idHand: hand.idHand,
+        })),
+      )
+      .returning({
+        idCard: tables.cards.idCard,
+        idDeckCard: tables.cards.idDeckCard,
+      });
+    const card = Object.fromEntries(
+      TITLES.map((title) => [
+        title,
+        dealt.find((c) => c.idDeckCard === deckCard(title))!.idCard,
+      ]),
+    ) as Record<Title, number>;
+    const titleOf = (idCard: number) =>
+      TITLES.find((title) => card[title] === idCard)!;
+    const on = async () =>
+      (await cardsOf(hand.idHand))
+        .filter((c) => c.isSelected)
+        .map((c) => titleOf(c.idCard))
+        .sort();
+    const slots = async () =>
+      Object.fromEntries(
+        (await cardsOf(hand.idHand)).map((c) => [titleOf(c.idCard), c.slot]),
+      );
+    return { hand, card, deckCard, on, slots };
+  }
+
+  const activeIn = (
+    result: Awaited<ReturnType<typeof actions.sa_stepTrack>>,
+  ) =>
+    result.ok
+      ? result.hand.cards.filter((c) => c.isSelected).map((c) => c.title)
+      : result;
+
+  it("keeps one card active in a Select hand, and turns it off", async () => {
+    const kit = await activeKit("select");
+    expect(
+      activeIn(await actions.sa_setCardSelected(kit.card.A, true)),
+    ).toEqual(["A"]);
+    expect(
+      activeIn(await actions.sa_setCardSelected(kit.card.B, true)),
+    ).toEqual(["B"]);
+    expect(await kit.on()).toEqual(["B"]);
+    expect(
+      activeIn(await actions.sa_setCardSelected(kit.card.B, false)),
+    ).toEqual([]);
+    expect(await kit.on()).toEqual([]);
+  });
+
+  it("turns each card on and off on its own in a Current effects hand", async () => {
+    const kit = await activeKit("current");
+    expect((await actions.sa_setCardSelected(kit.card.A, true)).ok).toBe(true);
+    expect(
+      activeIn(await actions.sa_setCardSelected(kit.card.B, true)),
+    ).toEqual(["A", "B"]);
+    expect(
+      activeIn(await actions.sa_setCardSelected(kit.card.A, false)),
+    ).toEqual(["B"]);
+    expect(await kit.on()).toEqual(["B"]);
+  });
+
+  it("refuses a card that cannot be selected and changes no other card", async () => {
+    const kit = await activeKit("select");
+    expect((await actions.sa_setCardSelected(kit.card.A, true)).ok).toBe(true);
+    expect(await actions.sa_setCardSelected(kit.card.X, true)).toEqual({
+      ok: false,
+      error: "This card cannot be selected.",
+    });
+    expect(await kit.on()).toEqual(["A"]);
+  });
+
+  it("clears the flag of an active card whose deck card stopped being selectable when another is selected", async () => {
+    const kit = await activeKit("select");
+    expect((await actions.sa_setCardSelected(kit.card.A, true)).ok).toBe(true);
+    await db
+      .update(tables.deckCards)
+      .set({ isSelectable: false })
+      .where(eq(tables.deckCards.idDeckCard, kit.deckCard("A")));
+    expect(
+      activeIn(await actions.sa_setCardSelected(kit.card.B, true)),
+    ).toEqual(["B"]);
+    expect(await kit.on()).toEqual(["B"]);
+  });
+
+  it("refuses to select again a card whose deck card stopped being selectable, and changes no other card", async () => {
+    const kit = await activeKit("select");
+    expect((await actions.sa_setCardSelected(kit.card.A, true)).ok).toBe(true);
+    await db
+      .update(tables.deckCards)
+      .set({ isSelectable: false })
+      .where(eq(tables.deckCards.idDeckCard, kit.deckCard("A")));
+    expect(await actions.sa_setCardSelected(kit.card.A, true)).toEqual({
+      ok: false,
+      error: "This card cannot be selected.",
+    });
+    expect(await kit.on()).toEqual(["A"]);
+  });
+
+  it("refuses an action the hand's layout does not have, and a step of two", async () => {
+    const grid = await activeKit("grid");
+    expect(await actions.sa_setCardSelected(grid.card.A, true)).toEqual({
+      ok: false,
+      error: "This hand has no active cards.",
+    });
+    const select = await activeKit("select");
+    expect(await actions.sa_setCardSlot(select.card.A, "Head")).toEqual({
+      ok: false,
+      error: "This hand has no slots.",
+    });
+    expect(await actions.sa_stepTrack(select.hand.idHand, 1)).toEqual({
+      ok: false,
+      error: "Only a Track steps.",
+    });
+    const track = await activeKit("track");
+    expect(await actions.sa_stepTrack(track.hand.idHand, 2 as -1)).toEqual({
+      ok: false,
+      error: "A track steps one card at a time.",
+    });
+    expect(await grid.on()).toEqual([]);
+    expect(await track.on()).toEqual([]);
+  });
+
+  it("steps a Track through its selectable cards in order, stopping at either end", async () => {
+    const kit = await activeKit("track");
+    const step = async (delta: -1 | 1) =>
+      activeIn(await actions.sa_stepTrack(kit.hand.idHand, delta));
+    expect(await step(1)).toEqual(["A"]);
+    expect(await step(1)).toEqual(["B"]);
+    expect(await step(1)).toEqual(["C"]);
+    expect(await kit.on()).toEqual(["C"]);
+    // X is not selectable, so C is the last card: Next stays on it.
+    expect(await step(1)).toEqual(["C"]);
+    expect(await step(-1)).toEqual(["B"]);
+    expect(await kit.on()).toEqual(["B"]);
+    expect((await actions.sa_setCardSelected(kit.card.B, false)).ok).toBe(true);
+    expect(await step(-1)).toEqual(["C"]);
+    expect(await kit.on()).toEqual(["C"]);
+  });
+
+  it("puts a card in a slot, moving the one there to Not equipped", async () => {
+    const kit = await activeKit("character");
+    await db
+      .update(tables.hands)
+      .set({ slots: ["Head", "Body"] })
+      .where(eq(tables.hands.idHand, kit.hand.idHand));
+    const equipped = await actions.sa_setCardSlot(kit.card.A, "Head");
+    expect(
+      equipped.ok && equipped.hand.cards.find((c) => c.title === "A")?.slot,
+    ).toBe("Head");
+    expect((await actions.sa_setCardSlot(kit.card.B, "Head")).ok).toBe(true);
+    expect(await kit.slots()).toEqual({ A: null, B: "Head", C: null, X: null });
+    expect((await actions.sa_setCardSlot(kit.card.B, "Body")).ok).toBe(true);
+    expect((await actions.sa_setCardSlot(kit.card.B, "Body")).ok).toBe(true);
+    expect(await kit.slots()).toEqual({ A: null, B: "Body", C: null, X: null });
+    expect((await actions.sa_setCardSlot(kit.card.B, null)).ok).toBe(true);
+    expect(await kit.slots()).toEqual({ A: null, B: null, C: null, X: null });
+    const notASlot = {
+      ok: false,
+      error: "That slot is not one of the hand's slots.",
+    };
+    expect(await actions.sa_setCardSlot(kit.card.A, "Belt")).toEqual(notASlot);
+    expect(await actions.sa_setCardSlot(kit.card.A, "  ")).toEqual(notASlot);
+    expect(await kit.slots()).toEqual({ A: null, B: null, C: null, X: null });
+  });
+
+  const saveKit = (
+    kit: Awaited<ReturnType<typeof activeKit>>,
+    layout: string,
+    slots: string[],
+  ) =>
+    actions.sa_saveHand({
+      owner: { idElement: myElement },
+      idHand: kit.hand.idHand,
+      ...fields(kit.hand.name, { layout, idDeck: kit.hand.idDeck, slots }),
+    });
+  const setCard = (idCard: number, set: Record<string, unknown>) =>
+    db.update(tables.cards).set(set).where(eq(tables.cards.idCard, idCard));
+
+  it("gives an Equipment hand saved with no slots the hand type's default slots", async () => {
+    const [type] = await db
+      .select({ props: tables.sHandTypes.customProperties })
+      .from(tables.sHandTypes)
+      .where(eq(tables.sHandTypes.idHandType, -4));
+    const defaults = (type.props as { slots: string[] }).slots;
+    expect(defaults.length).toBeGreaterThan(0);
+    const created = await make({ idElement: myElement }, "Fixture new gear", {
+      layout: "character",
+    });
+    expect(created.slots).toEqual(defaults);
+    const other = await make({ idElement: myElement }, "Fixture new grid");
+    expect(other.slots).toEqual([]);
+    const emptied = await actions.sa_saveHand({
+      owner: { idElement: myElement },
+      idHand: created.idHand,
+      ...fields("Fixture new gear", { layout: "character" }),
+    });
+    expect(emptied.ok && emptied.hand.slots).toEqual(defaults);
+  });
+
+  it("takes a card out of a slot the saved list no longer has", async () => {
+    const kit = await activeKit("character");
+    await db
+      .update(tables.hands)
+      .set({ slots: ["Head", "Body"] })
+      .where(eq(tables.hands.idHand, kit.hand.idHand));
+    await setCard(kit.card.A, { slot: "Body" });
+    await setCard(kit.card.B, { slot: "Head" });
+    const saved = await saveKit(kit, "character", ["Head", "Belt"]);
+    expect(saved.ok && saved.hand.slots).toEqual(["Head", "Belt"]);
+    expect(await kit.slots()).toEqual({ A: null, B: "Head", C: null, X: null });
+  });
+
+  it("turns every card off when the layout changes, and keeps them when it does not", async () => {
+    const kit = await activeKit("current");
+    await setCard(kit.card.A, { isSelected: true });
+    await setCard(kit.card.B, { isSelected: true });
+    expect((await saveKit(kit, "current", ["New"])).ok).toBe(true);
+    expect(await kit.on()).toEqual(["A", "B"]);
+    expect((await saveKit(kit, "select", [])).ok).toBe(true);
+    expect(await kit.on()).toEqual([]);
+  });
+
+  it("takes cards out of their slots when a hand leaves Equipment, and keeps the slot names", async () => {
+    const kit = await activeKit("character");
+    await db
+      .update(tables.hands)
+      .set({ slots: ["Head", "Body"] })
+      .where(eq(tables.hands.idHand, kit.hand.idHand));
+    await setCard(kit.card.A, { slot: "Head" });
+    const grid = await saveKit(kit, "grid", ["Head", "Body"]);
+    expect(grid.ok && grid.hand.slots).toEqual(["Head", "Body"]);
+    expect(await kit.slots()).toEqual({ A: null, B: null, C: null, X: null });
+    const back = await saveKit(kit, "character", ["Head", "Body"]);
+    expect(back.ok && back.hand.slots).toEqual(["Head", "Body"]);
+    expect(await kit.slots()).toEqual({ A: null, B: null, C: null, X: null });
+  });
+
+  it("refuses slot names that repeat or are blank, and saves nothing", async () => {
+    const kit = await activeKit("character");
+    expect(await saveKit(kit, "character", ["Head", "Head"])).toEqual({
+      ok: false,
+      errors: { slots: "Each slot needs its own name." },
+    });
+    const blank = await saveKit(kit, "character", [" "]);
+    expect(!blank.ok && Object.keys(blank.errors)).toEqual(["slots.0"]);
+  });
+
+  it("refuses the active and slot actions on a complete scene's copy, to another storyteller, and on a card in the discard pile", async () => {
+    const kit = await activeKit("character");
+    const [locked] = await db
+      .insert(tables.cards)
+      .values({
+        idDeckCard: kit.deckCard("A"),
+        idStory: myStory,
+        idHand: lockedHand,
+      })
+      .returning({ idCard: tables.cards.idCard });
+    const gone = { ok: false, error: SCENE_COMPLETE };
+    expect(await actions.sa_setCardSelected(locked.idCard, true)).toEqual(gone);
+    expect(await actions.sa_setCardSlot(locked.idCard, "Head")).toEqual(gone);
+    expect(await actions.sa_stepTrack(lockedHand, 1)).toEqual(gone);
+
+    const notYours = { ok: false, error: "That card is not yours to change." };
+    await asOther(async () => {
+      expect(await actions.sa_setCardSelected(kit.card.A, true)).toEqual(
+        notYours,
+      );
+      expect(await actions.sa_setCardSlot(kit.card.A, "Head")).toEqual(
+        notYours,
+      );
+      expect(await actions.sa_stepTrack(kit.hand.idHand, 1)).toEqual({
+        ok: false,
+        error: NOT_YOURS,
+      });
+    });
+
+    const [pile] = await db
+      .insert(tables.cards)
+      .values({ idDeckCard: kit.deckCard("A"), idStory: myStory, idHand: null })
+      .returning({ idCard: tables.cards.idCard });
+    const notHand = { ok: false, error: "That card is not in a hand." };
+    expect(await actions.sa_setCardSelected(pile.idCard, true)).toEqual(
+      notHand,
+    );
+    expect(await actions.sa_setCardSlot(pile.idCard, "Head")).toEqual(notHand);
+    expect(await kit.on()).toEqual([]);
   });
 });

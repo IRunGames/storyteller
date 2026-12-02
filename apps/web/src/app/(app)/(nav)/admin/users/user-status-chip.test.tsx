@@ -4,6 +4,7 @@ import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
+import { settle } from "@/test/act";
 import { Toaster, toaster } from "@/components/ui/toaster";
 import type { StatusOption } from "@/lib/status";
 import type { UserStatus } from "@/lib/user-types";
@@ -78,16 +79,18 @@ describe("UserStatusChip", () => {
       </>,
     );
 
-  it("shows the status under the workflow's label, lower-case word and all", () => {
+  it("shows the status under the workflow's label, lower-case word and all", async () => {
     chip("suspended", true);
+    await settle();
 
     const pill = screen.getByText("Suspended");
     expect(pill).toHaveAttribute("data-status", "suspended");
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("never opens for a guest, who is deleted rather than switched off", () => {
+  it("never opens for a guest, who is deleted rather than switched off", async () => {
     chip("guest");
+    await settle();
 
     expect(screen.getByText("Guest")).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();

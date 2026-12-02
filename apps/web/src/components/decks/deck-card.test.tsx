@@ -13,6 +13,7 @@ const deck = (over: Partial<Deck> = {}): Deck => ({
   description: "Every spell a cleric, magic-user or druid casts.",
   kind: "SUPPLY",
   spentReturnsDirectly: false,
+  statBlockNeeds: [],
   order: {
     sortByTags: true,
     sortTags: [],

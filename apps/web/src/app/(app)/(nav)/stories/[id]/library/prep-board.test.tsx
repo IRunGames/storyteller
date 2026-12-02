@@ -5,6 +5,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
+import { pause } from "@/test/act";
 import type { ElementKind, StoryElement } from "@/lib/elements";
 import { scenePreviewPath, type StoryScene } from "@/lib/scenes";
 import type { StatusOption } from "@/lib/status";
@@ -1024,7 +1025,7 @@ describe("PrepBoard", () => {
     // The page loaded each column's first page already narrowed to the
     // stored filter, so no column asks the database again on opening, and
     // opening the board is not a change, so nothing is saved either.
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    await pause(700);
     expect(listScenes.mock.callCount()).toBe(0);
     expect(listElements.mock.callCount()).toBe(0);
     expect(sa_setUserPreference.mock.callCount()).toBe(0);

@@ -4,6 +4,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
+import { settle } from "@/test/act";
 import { Toaster, toaster } from "@/components/ui/toaster";
 import { DeleteButton, type DeleteOutcome } from "./delete-button";
 
@@ -104,6 +105,7 @@ describe("DeleteButton", () => {
 
   it("can be a full button rather than an icon", async () => {
     render({ trigger: "button", label: "Delete element" });
+    await settle();
     expect(screen.getByRole("button", { name: "Delete element" })).toHaveTextContent(
       "Delete element",
     );

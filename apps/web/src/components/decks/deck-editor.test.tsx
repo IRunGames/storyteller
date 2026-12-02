@@ -5,8 +5,15 @@ import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
 import { toaster } from "@/components/ui/toaster";
+import type { NeedStats } from "@/lib/card-rolls";
 import type { DeckOrder, DeckOwner } from "@/lib/deck-schemas";
-import type { CardType, Deck, DeckCardData, DesignChoice } from "./actions";
+import type {
+  CardType,
+  Deck,
+  DeckCardData,
+  DesignChoice,
+  StatBlockChoice,
+} from "./actions";
 import type { DeckUpdate } from "./update-actions";
 
 const DESIGNS: DeckOwner = { design: true };
@@ -27,6 +34,7 @@ const deck = (over: Partial<Deck> = {}): Deck => ({
   description: "",
   kind: "STANDARD",
   spentReturnsDirectly: false,
+  statBlockNeeds: [],
   order: order(),
   version: 1,
   editedAt: new Date("2026-11-30T12:00:00Z"),
@@ -53,6 +61,7 @@ const card = (over: Partial<DeckCardData> = {}): DeckCardData => ({
   faceImageUrl: null,
   coverUrl: null,
   properties: {},
+  rolls: [],
   createdAt: new Date(0),
   ...over,
 });
@@ -179,6 +188,31 @@ const sa_replaceDeckFromDesign = mock.fn(
   ): Promise<unknown> => ({ ok: false, error: "Not set up." }),
 );
 
+// The Stat blocks needed picker's choices, which a test replaces.
+const DND: StatBlockChoice = {
+  idSystem: -122,
+  systemLabel: "Dungeons & Dragons (Basic)",
+  groups: [
+    { name: "stats", label: "Stats" },
+    { name: "attack", label: "Attack" },
+  ],
+};
+const PALLADIUM: StatBlockChoice = {
+  idSystem: -5,
+  systemLabel: "Palladium",
+  groups: [{ name: "attributes", label: "Attributes" }],
+};
+let statBlockChoices: StatBlockChoice[] | null = [DND, PALLADIUM];
+const sa_listStatBlockChoices = mock.fn(
+  async (_owner: DeckOwner): Promise<StatBlockChoice[] | null> =>
+    statBlockChoices,
+);
+
+// The card dialog's rolls editor asks which stats the deck's needs offer.
+const sa_listRollStats = mock.fn(
+  async (_owner: DeckOwner, _idDeck: number): Promise<NeedStats[] | null> => [],
+);
+
 let DeckEditor: typeof import("./deck-editor").DeckEditor;
 
 describe("DeckEditor", () => {
@@ -198,6 +232,8 @@ describe("DeckEditor", () => {
         sa_getDeckPiles,
         sa_shuffleDiscardIn,
         sa_resetDeck,
+        sa_listStatBlockChoices,
+        sa_listRollStats,
       },
     });
     mock.module("./card-type-actions", {
@@ -236,10 +272,13 @@ describe("DeckEditor", () => {
       sa_saveCardType,
       sa_getDeckUpdate,
       sa_updateDeckFromDesign,
+      sa_listStatBlockChoices,
+      sa_listRollStats,
     ]) {
       fn.mock.resetCalls();
     }
     deckUpdate = null;
+    statBlockChoices = [DND, PALLADIUM];
     sa_saveCard.mock.mockImplementation(async () => ({
       ok: true,
       card: card(),
@@ -591,6 +630,11 @@ describe("DeckEditor", () => {
     expect(screen.getByRole("combobox", { name: "Deck" })).toHaveDisplayValue(
       "First",
     );
+    // Let its load land inside the test.
+    await waitFor(() =>
+      expect(sa_getDeck.mock.calls.at(-1)?.arguments).toEqual([DESIGNS, 1]),
+    );
+    expect(await screen.findByText("This deck has no cards yet.")).toBeVisible();
   });
 
   it("deleting a design says its copies stay, and deletes it under its owner", async () => {
@@ -1332,11 +1376,14 @@ describe("DeckEditor", () => {
       expect(screen.queryByRole("button", { name: "New deck" })).toBeNull();
       unmount();
 
+      show([deck()], []);
       renderEditor([deck()]);
       expect(
         screen.getByRole("button", { name: "New deck" }),
       ).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Add a deck" })).toBeNull();
+      // Let its load land inside the test.
+      expect(await screen.findByText("This deck has no cards yet.")).toBeVisible();
     });
 
     it("Add a deck copies a design of the system's set, then opens the copy", async () => {
@@ -1420,6 +1467,238 @@ describe("DeckEditor", () => {
           screen.getByRole("combobox", { name: "Deck" }),
         ).toHaveDisplayValue("New deck"),
       );
+    });
+  });
+
+  describe("stat blocks needed", () => {
+    const NEEDS_NOTE = "No system has a stat block template yet.";
+
+    async function openNew() {
+      renderEditor([]);
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: "New deck" }));
+      const dialog = await screen.findByRole("dialog", { name: "New deck" });
+      return { user, dialog };
+    }
+
+    async function openEdit(d: Deck, props: Parameters<typeof renderEditor>[1] = {}) {
+      show([d], []);
+      renderEditor([d], props);
+      const user = userEvent.setup();
+      await user.click(
+        await screen.findByRole("button", { name: `Edit ${d.name}` }),
+      );
+      const dialog = await screen.findByRole("dialog", { name: "Edit deck" });
+      return { user, dialog };
+    }
+
+    it("a design picks the stat blocks it needs, a system and then one of its stat blocks", async () => {
+      const { user, dialog } = await openNew();
+
+      expect(
+        await within(dialog).findByText("Stat blocks needed"),
+      ).toBeVisible();
+      await user.selectOptions(
+        await within(dialog).findByRole("combobox", { name: "System" }),
+        // By value: user-event matches an option's text as HTML, where & is &amp;.
+        String(DND.idSystem),
+      );
+      await user.selectOptions(
+        within(dialog).getByRole("combobox", { name: "Stat block" }),
+        "stats",
+      );
+      await user.click(
+        within(dialog).getByRole("button", { name: "Add stat block" }),
+      );
+
+      expect(
+        within(dialog).getByText("Dungeons & Dragons (Basic) · stats"),
+      ).toBeVisible();
+      expect(
+        within(dialog).getByRole("button", {
+          name: "Remove Dungeons & Dragons (Basic) · stats",
+        }),
+      ).toBeVisible();
+      expect(
+        within(dialog).queryByRole("option", { name: "Stats (stats)" }),
+      ).toBeNull();
+      expect(
+        within(dialog).getByRole("option", { name: "Attack (attack)" }),
+      ).toBeInTheDocument();
+
+      await user.type(within(dialog).getByLabelText("Name"), "Fresh");
+      await user.click(within(dialog).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(sa_saveDeck.mock.callCount()).toBe(1));
+      expect(sa_saveDeck.mock.calls[0].arguments[0]).toMatchObject({
+        statBlockNeeds: [{ idSystem: -122, group: "stats" }],
+      });
+      const sent = sa_saveDeck.mock.calls[0].arguments[0] as {
+        statBlockNeeds: object[];
+      };
+      expect(sent.statBlockNeeds[0]).not.toHaveProperty("label");
+    });
+
+    it("a system with nothing left to offer is let go, and does not come back when a need is removed", async () => {
+      const { user, dialog } = await openNew();
+      await user.selectOptions(
+        await within(dialog).findByRole("combobox", { name: "System" }),
+        String(DND.idSystem),
+      );
+      for (const group of ["stats", "attack"]) {
+        await user.selectOptions(
+          within(dialog).getByRole("combobox", { name: "Stat block" }),
+          group,
+        );
+        await user.click(
+          within(dialog).getByRole("button", { name: "Add stat block" }),
+        );
+      }
+      const select = within(dialog).getByRole("combobox", { name: "System" });
+      expect(select).toHaveValue("");
+
+      await user.click(
+        within(dialog).getByRole("button", {
+          name: "Remove Dungeons & Dragons (Basic) · stats",
+        }),
+      );
+      expect(within(dialog).getByRole("combobox", { name: "System" })).toHaveValue("");
+    });
+
+    it("a story's deck offers its story's template alone, each stat block by its label and name", async () => {
+      // A stat block whose template gives it no label of its own reads as
+      // its name (sa_listStatBlockChoices fills the label with it).
+      statBlockChoices = [
+        { ...DND, groups: [{ name: "stats", label: "Stats" }, { name: "attack", label: "attack" }] },
+      ];
+      const { dialog } = await openEdit(deck({ owner: STORY }), {
+        owner: STORY,
+      });
+
+      const select = await within(dialog).findByRole("combobox", {
+        name: "Stat block",
+      });
+      expect(
+        within(dialog).queryByRole("combobox", { name: "System" }),
+      ).toBeNull();
+      expect(
+        within(select)
+          .getAllByRole("option")
+          .map((option) => option.textContent),
+      ).toEqual(["", "Stats (stats)", "attack"]);
+      expect(sa_listStatBlockChoices.mock.calls[0].arguments).toEqual([STORY]);
+    });
+
+    it("removing a need saves the deck without it", async () => {
+      const d = deck({
+        statBlockNeeds: [
+          {
+            idSystem: -122,
+            group: "stats",
+            label: "Dungeons & Dragons (Basic) · stats",
+          },
+          {
+            idSystem: -122,
+            group: "attack",
+            label: "Dungeons & Dragons (Basic) · attack",
+          },
+        ],
+      });
+      const { user, dialog } = await openEdit(d);
+
+      await user.click(
+        within(dialog).getByRole("button", {
+          name: "Remove Dungeons & Dragons (Basic) · attack",
+        }),
+      );
+      expect(
+        within(dialog).queryByText("Dungeons & Dragons (Basic) · attack"),
+      ).toBeNull();
+      await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+      await waitFor(() => expect(sa_saveDeck.mock.callCount()).toBe(1));
+      const sent = sa_saveDeck.mock.calls[0].arguments[0] as {
+        statBlockNeeds: unknown[];
+      };
+      expect(sent.statBlockNeeds).toEqual([{ idSystem: -122, group: "stats" }]);
+    });
+
+    it("a need whose system is gone keeps its label", async () => {
+      const d = deck({
+        statBlockNeeds: [
+          { idSystem: -999, group: "stats", label: "A deleted system · stats" },
+        ],
+      });
+      const { dialog } = await openEdit(d);
+      expect(
+        within(dialog).getByText("A deleted system · stats"),
+      ).toBeVisible();
+    });
+
+    it("with nothing to pick, the form says so", async () => {
+      statBlockChoices = [];
+      const first = await openNew();
+      expect(await within(first.dialog).findByText(NEEDS_NOTE)).toBeVisible();
+      expect(
+        within(first.dialog).queryByRole("button", { name: "Add stat block" }),
+      ).toBeNull();
+    });
+
+    it("a story's deck with no template says so", async () => {
+      statBlockChoices = [];
+      const { dialog } = await openEdit(deck({ owner: STORY }), {
+        owner: STORY,
+      });
+      expect(
+        await within(dialog).findByText("This story has no stat block template."),
+      ).toBeVisible();
+    });
+
+    it("shows a refusal of one need, which names a path under it", async () => {
+      sa_saveDeck.mock.mockImplementationOnce(async () => ({
+        ok: false,
+        errors: {
+          "statBlockNeeds.1.group":
+            "This deck already needs a stat block named stats.",
+        },
+      }));
+      const d = deck({
+        statBlockNeeds: [
+          { idSystem: -122, group: "stats", label: "Dungeons & Dragons (Basic) · stats" },
+        ],
+      });
+      const { user, dialog } = await openEdit(d);
+      await user.click(within(dialog).getByRole("button", { name: "Save" }));
+      expect(
+        await within(dialog).findByText(
+          "This deck already needs a stat block named stats.",
+        ),
+      ).toBeVisible();
+    });
+
+    it("a failed load offers no adding but keeps the needs removable", async () => {
+      sa_listStatBlockChoices.mock.mockImplementationOnce(async () => {
+        throw new Error("down");
+      });
+      const d = deck({
+        statBlockNeeds: [
+          { idSystem: -5, group: "attributes", label: "Palladium · attributes" },
+        ],
+      });
+      const { dialog } = await openEdit(d);
+      expect(
+        await within(dialog).findByText(
+          "The stat blocks to pick from could not be loaded.",
+        ),
+      ).toBeVisible();
+      expect(within(dialog).queryByText(NEEDS_NOTE)).toBeNull();
+      expect(
+        within(dialog).queryByRole("button", { name: "Add stat block" }),
+      ).toBeNull();
+      expect(
+        within(dialog).getByRole("button", {
+          name: "Remove Palladium · attributes",
+        }),
+      ).toBeVisible();
     });
   });
 });

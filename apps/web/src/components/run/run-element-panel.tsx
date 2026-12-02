@@ -402,6 +402,7 @@ export function RunElementPanel({
               heading={section.heading}
               headingLevel={3}
               canAdd={section.canAdd}
+              rollFrom={section.rollFrom}
             />
           ))}
           <Separator />

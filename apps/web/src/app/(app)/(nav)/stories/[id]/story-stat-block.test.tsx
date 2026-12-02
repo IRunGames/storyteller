@@ -4,7 +4,8 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { clearToasts, settle } from "@/test/act";
+import { Toaster } from "@/components/ui/toaster";
 import type { StoryStatBlockDefinition } from "./actions";
 import type { StatBlockDefinition, StatDefinition } from "@/lib/stat-blocks";
 
@@ -76,7 +77,7 @@ describe("StoryStatBlock", () => {
   });
 
   beforeEach(() => sa_copySystemStatBlockDefinition.mock.resetCalls());
-  afterEach(() => toaster.remove());
+  afterEach(clearToasts);
 
   it("shows anyone but the storyteller the game's stat block to read, and when it last changed", async () => {
     const user = userEvent.setup();
@@ -120,8 +121,9 @@ describe("StoryStatBlock", () => {
     expect(screen.queryByText("Newer")).toBeNull();
   });
 
-  it("shows the story's copy in place of the game's, and marks the game's when it has changed since", () => {
+  it("shows the story's copy in place of the game's, and marks the game's when it has changed since", async () => {
     render({ isStoryteller: false, system, copy: olderCopy });
+    await settle();
 
     expect(screen.getByText("Attributes")).toBeInTheDocument();
     expect(screen.queryByText("Stats")).toBeNull();
@@ -164,12 +166,13 @@ describe("StoryStatBlock", () => {
     expect(screen.getByRole("button", { name: "Make Local Copy to Edit" })).toBeInTheDocument();
   });
 
-  it("says when the game has no stat block, and draws nothing for a story with no game", () => {
+  it("says when the game has no stat block, and draws nothing for a story with no game", async () => {
     const { unmount } = render({
       isStoryteller: false,
       system: { ...system, definition: { groups: [] } },
       copy: null,
     });
+    await settle();
     expect(screen.getByTestId("stat-block-game")).toHaveTextContent(
       "Cypher System · Numenera (Revised) has no stat blocks.",
     );
@@ -179,15 +182,17 @@ describe("StoryStatBlock", () => {
     unmount();
 
     render({ isStoryteller: true, system: null, copy: null });
+    await settle();
     expect(screen.queryByRole("region", { name: "Stat Block Definitions" })).toBeNull();
   });
 
-  it("offers the storyteller a new stat block in place of copying a game's that has no stats", () => {
+  it("offers the storyteller a new stat block in place of copying a game's that has no stats", async () => {
     render({
       isStoryteller: true,
       system: { ...system, definition: { groups: [{ ...gameDefinition.groups[0], stats: [] }] } },
       copy: null,
     });
+    await settle();
 
     expect(screen.queryByRole("button", { name: "Make Local Copy to Edit" })).toBeNull();
     expect(screen.queryByText("No stats yet.")).toBeNull();
@@ -197,13 +202,15 @@ describe("StoryStatBlock", () => {
     );
   });
 
-  it("offers no new stat block to anyone but the storyteller, nor once the story has a copy", () => {
+  it("offers no new stat block to anyone but the storyteller, nor once the story has a copy", async () => {
     const empty = { ...system, definition: { groups: [] } };
     const { unmount } = render({ isStoryteller: false, system: empty, copy: null });
+    await settle();
     expect(screen.queryByRole("link", { name: "Make New Stat Blocks" })).toBeNull();
     unmount();
 
     render({ isStoryteller: true, system: empty, copy: olderCopy });
+    await settle();
     expect(screen.queryByRole("link", { name: "Make New Stat Blocks" })).toBeNull();
     expect(screen.getByRole("link", { name: "Edit stat block" })).toBeInTheDocument();
     expect(screen.getByText("LOCAL")).toBeInTheDocument();

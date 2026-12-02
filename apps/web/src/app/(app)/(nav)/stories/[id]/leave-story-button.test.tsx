@@ -4,7 +4,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { clearToasts, settle } from "@/test/act";
+import { Toaster } from "@/components/ui/toaster";
 import { mockNavigation, mockRouter } from "@/test/mocks";
 
 const sa_leaveStory = mock.fn<
@@ -27,7 +28,7 @@ describe("LeaveStoryButton", () => {
     router.refresh.mock.resetCalls();
   });
 
-  afterEach(() => toaster.remove());
+  afterEach(clearToasts);
 
   function render(onLeft = () => {}) {
     return renderWithProviders(
@@ -48,8 +49,9 @@ describe("LeaveStoryButton", () => {
     };
   };
 
-  it("is a round button with the exit icon", () => {
+  it("is a round button with the exit icon", async () => {
     render();
+    await settle();
     const button = screen.getByRole("button", { name: "Leave game" });
     expect(button.querySelector(".lucide-log-out")).toBeInTheDocument();
   });

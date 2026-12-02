@@ -4,7 +4,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { clearToasts } from "@/test/act";
+import { Toaster } from "@/components/ui/toaster";
 import {
   carriedGroups,
   defaultFormat,
@@ -239,9 +240,7 @@ describe("RunStatsPane", () => {
     sa_rollStat.mock.resetCalls();
   });
 
-  afterEach(() => {
-    toaster.dismiss();
-  });
+  afterEach(clearToasts);
 
   it("lists every element in the scene with a block under its pill's words, marking the invisible", async () => {
     renderPane();

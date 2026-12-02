@@ -4,7 +4,8 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { clearToasts } from "@/test/act";
+import { Toaster } from "@/components/ui/toaster";
 import type { SetSessionTitleResult } from "@/components/sessions/actions";
 
 const sa_setSessionTitle = mock.fn(
@@ -26,9 +27,7 @@ describe("RunSessionTitle", () => {
     sa_setSessionTitle.mock.resetCalls();
   });
 
-  afterEach(() => {
-    toaster.remove();
-  });
+  afterEach(clearToasts);
 
   const render = (title: string | null = "Kildealg") =>
     renderWithProviders(

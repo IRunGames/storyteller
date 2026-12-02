@@ -5,10 +5,12 @@ import { Heading, HStack, Stack, Text } from "@chakra-ui/react";
 import { Plus } from "lucide-react";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
 import type { Hand } from "./actions";
+import type { RollFrom } from "@/lib/card-rolls";
 import type { HandOwner } from "@/lib/hand-schemas";
 import { sa_listHands } from "./actions";
 import { HandSettingsDialog } from "./hand-settings-dialog";
 import { HandView } from "./hand-view";
+import { sa_heldStatBlocks } from "./roll-actions";
 
 type Props = {
   idStory: number;
@@ -20,6 +22,8 @@ type Props = {
    * element in a complete scene. An owner with hands is judged by them.
    */
   canAdd?: boolean;
+  /** Where the table rolls the cards' rolls from; without it they are listed as text. */
+  rollFrom?: RollFrom;
 };
 
 /**
@@ -33,11 +37,16 @@ export function HandsSection({
   heading,
   headingLevel,
   canAdd = true,
+  rollFrom,
 }: Props) {
   const ownerKey = JSON.stringify(owner);
   const [loaded, setLoaded] = useState<{
     key: string;
     hands: Hand[] | null;
+  } | null>(null);
+  const [held, setHeld] = useState<{
+    key: string;
+    carried: string[] | null;
   } | null>(null);
   const [isAdding, setIsAdding] = useState(false);
 
@@ -55,6 +64,25 @@ export function HandsSection({
     };
   }, [ownerKey]);
 
+  // What the holder carries, read once beside the hands; a failure or a null
+  // says nothing, so no note is drawn.
+  const heldKey = JSON.stringify([owner, rollFrom ?? {}]);
+  useEffect(() => {
+    let current = true;
+    const [heldOwner, heldFrom] = JSON.parse(heldKey) as [HandOwner, RollFrom];
+    sa_heldStatBlocks(heldOwner, heldFrom)
+      .then((carried) => {
+        if (current) setHeld({ key: heldKey, carried });
+      })
+      .catch(() => {
+        if (current) setHeld({ key: heldKey, carried: null });
+      });
+    return () => {
+      current = false;
+    };
+  }, [heldKey]);
+
+  const carried = held?.key === heldKey ? held.carried : null;
   const hands = loaded?.key === ownerKey ? loaded.hands : null;
   if (!hands) return null;
 
@@ -98,6 +126,8 @@ export function HandsSection({
           key={hand.idHand}
           hand={hand}
           idStory={idStory}
+          rollFrom={rollFrom}
+          carried={carried ?? undefined}
           onChanged={(next) =>
             update((list) =>
               list.map((one) => (one.idHand === next.idHand ? next : one)),

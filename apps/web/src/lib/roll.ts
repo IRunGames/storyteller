@@ -15,21 +15,51 @@ export const MAX_ROLL_NOTATION = 100;
  */
 export const ROLL_GROUP = /(\d*)d(\d+|%|F)/gi;
 
+/** The most dice one roll may throw, all its groups together; the roller refuses more. */
+export const MAX_DICE = 100;
+
+/** The most sides a die may have; the roller refuses more. */
+export const MAX_SIDES = 1000;
+
+/** What a roll beyond MAX_DICE or MAX_SIDES is told, at the table and in an editor alike. */
+export const DICE_LIMITS = `Keep a roll to ${MAX_DICE} dice of up to ${MAX_SIDES} sides each.`;
+
+/** One dice group as written, with its modifier: "2d6", "d8", "2d6 + 2". */
+function readDiceGroup(text: string) {
+  const match = /^(\d*)d(\d+)(?:\s*([+-])\s*(\d+))?$/i.exec(text.trim());
+  if (!match) return null;
+  return {
+    count: match[1] === "" ? 1 : Number(match[1]),
+    sides: Number(match[2]),
+    sign: match[3],
+    modifier: match[4] === undefined ? 0 : Number(match[4]),
+  };
+}
+
 /**
  * The dice a dice stat holds, as "xdy" for x dice of y sides, with "+z" or
  * "-z" added on when there is one: "2d6", "1d8", "2d6+2". The count may be
  * left off ("d8") and reads as 1; a modifier of 0 is dropped. Written back
  * tidily, lower-case and without spaces, so the table can roll it as it
- * stands; null for anything else.
+ * stands; null for anything else, and for more dice or sides than the roller
+ * rolls (MAX_DICE, MAX_SIDES), so nothing is kept that the table would refuse.
  */
 export function normalizeDice(text: string): string | null {
-  const match = /^(\d*)d(\d+)(?:\s*([+-])\s*(\d+))?$/i.exec(text.trim());
-  if (!match) return null;
-  const count = match[1] === "" ? 1 : Number(match[1]);
-  const sides = Number(match[2]);
-  if (count < 1 || sides < 1) return null;
-  const modifier = match[4] === undefined ? 0 : Number(match[4]);
-  return `${count}d${sides}${modifier === 0 ? "" : `${match[3]}${modifier}`}`;
+  const group = readDiceGroup(text);
+  if (!group) return null;
+  const { count, sides, sign, modifier } = group;
+  if (count < 1 || sides < 1 || count > MAX_DICE || sides > MAX_SIDES) return null;
+  return `${count}d${sides}${modifier === 0 ? "" : `${sign}${modifier}`}`;
+}
+
+/**
+ * Whether dice written the way normalizeDice reads them are more than the
+ * roller rolls: what lets an editor answer with DICE_LIMITS rather than with
+ * how to write dice.
+ */
+export function exceedsDiceLimits(text: string): boolean {
+  const group = readDiceGroup(text);
+  return group !== null && (group.count > MAX_DICE || group.sides > MAX_SIDES);
 }
 
 /**

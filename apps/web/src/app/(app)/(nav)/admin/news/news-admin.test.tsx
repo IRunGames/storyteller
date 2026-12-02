@@ -4,7 +4,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { clearToasts, settle } from "@/test/act";
+import { Toaster } from "@/components/ui/toaster";
 import type { AdminNews } from "./actions";
 
 const row = (over: Partial<AdminNews>): AdminNews => ({
@@ -88,7 +89,7 @@ describe("NewsAdmin", () => {
     ({ NewsAdmin } = await import("./news-admin"));
   });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     for (const fn of [sa_createNews, sa_updateNews, sa_setNewsArchived, sa_deleteNews]) {
       fn.mock.resetCalls();
     }
@@ -98,9 +99,10 @@ describe("NewsAdmin", () => {
         <Toaster />
       </>,
     );
+    await settle();
   });
 
-  afterEach(() => toaster.remove());
+  afterEach(clearToasts);
 
   it("lists every item, newest posted first", () => {
     expect(titles()).toEqual([

@@ -22,6 +22,7 @@ const card = (over: Partial<DeckCardData> = {}): DeckCardData => ({
   faceImageUrl: null,
   coverUrl: null,
   properties: {},
+  rolls: [],
   createdAt: new Date(0),
   ...over,
 });

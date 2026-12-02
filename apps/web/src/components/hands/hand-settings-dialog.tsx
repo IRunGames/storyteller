@@ -1,17 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   Button,
   Dialog,
   Field,
+  HStack,
   Input,
   NativeSelect,
   Portal,
   Stack,
+  Text,
 } from "@chakra-ui/react";
+import { ChevronDown, ChevronUp, Plus, X } from "lucide-react";
+import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
 import { FormError } from "@/components/forms/form-error";
 import { sa_listDecks } from "@/components/decks/actions";
 import { toaster } from "@/components/ui/toaster";
@@ -21,12 +25,13 @@ import {
   handFieldsSchema,
   LAYOUT_LABELS,
   OFFERED_LAYOUTS,
+  slotsSchema,
   type HandFields,
   type HandOwner,
 } from "@/lib/hand-schemas";
 import { sa_saveHand } from "./actions";
 
-const FIELDS = ["name", "layout", "idDeck"] as const;
+const FIELDS = ["name", "layout", "idDeck", "slots"] as const;
 
 type Props = {
   idStory: number;
@@ -88,8 +93,11 @@ export function HandSettingsDialog({
           ? "grid"
           : hand.layout,
       idDeck: hand?.idDeck ?? null,
+      slots: hand?.slots ?? [],
     },
   });
+
+  const layout = useWatch({ control, name: "layout" });
 
   async function save(values: HandFields) {
     try {
@@ -183,6 +191,19 @@ export function HandSettingsDialog({
                     </NativeSelect.Root>
                     <Field.ErrorText>{errors.layout?.message}</Field.ErrorText>
                   </Field.Root>
+                  {layout === "character" && (
+                    <Controller
+                      control={control}
+                      name="slots"
+                      render={({ field }) => (
+                        <SlotsField
+                          value={field.value}
+                          onChange={field.onChange}
+                          error={errors.slots?.message}
+                        />
+                      )}
+                    />
+                  )}
                 </Stack>
               </Dialog.Body>
               <Dialog.Footer>
@@ -209,4 +230,95 @@ export function HandSettingsDialog({
 
 function isOffered(layout: string): layout is (typeof OFFERED_LAYOUTS)[number] {
   return (OFFERED_LAYOUTS as readonly string[]).includes(layout);
+}
+
+/** An Equipment hand's slots: an ordered list with move, remove and add. */
+function SlotsField({
+  value,
+  onChange,
+  error,
+}: {
+  value: string[];
+  onChange: (slots: string[]) => void;
+  error?: string;
+}) {
+  const [draft, setDraft] = useState("");
+  const [draftError, setDraftError] = useState<string | null>(null);
+
+  function add() {
+    if (draft.trim() === "") return;
+    const checked = slotsSchema.safeParse([...value, draft]);
+    if (!checked.success) {
+      setDraftError(checked.error.issues[0].message);
+      return;
+    }
+    setDraftError(null);
+    setDraft("");
+    onChange(checked.data);
+  }
+
+  function move(at: number, by: -1 | 1) {
+    const next = [...value];
+    [next[at], next[at + by]] = [next[at + by], next[at]];
+    onChange(next);
+  }
+
+  return (
+    <Field.Root invalid={!!error || !!draftError}>
+      <Field.Label>Slots</Field.Label>
+      <Stack gap="1" w="full">
+        {value.map((slot, at) => (
+          <HStack key={slot} gap="1">
+            <Text flex="1">{slot}</Text>
+            <IconButtonWithTooltip
+              label={`Move ${slot} up`}
+              size="2xs"
+              portalled={false}
+              disabled={at === 0}
+              onClick={() => move(at, -1)}
+            >
+              <ChevronUp />
+            </IconButtonWithTooltip>
+            <IconButtonWithTooltip
+              label={`Move ${slot} down`}
+              size="2xs"
+              portalled={false}
+              disabled={at === value.length - 1}
+              onClick={() => move(at, 1)}
+            >
+              <ChevronDown />
+            </IconButtonWithTooltip>
+            <IconButtonWithTooltip
+              label={`Remove ${slot}`}
+              size="2xs"
+              portalled={false}
+              onClick={() => onChange(value.filter((other) => other !== slot))}
+            >
+              <X />
+            </IconButtonWithTooltip>
+          </HStack>
+        ))}
+      </Stack>
+      <HStack gap="1" w="full">
+        <Input
+          aria-label="Add a slot"
+          autoComplete="off"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            add();
+          }}
+        />
+        <IconButtonWithTooltip label="Add slot" portalled={false} onClick={add}>
+          <Plus />
+        </IconButtonWithTooltip>
+      </HStack>
+      <Field.HelperText>
+        Leave empty to start with the default slots.
+      </Field.HelperText>
+      <Field.ErrorText>{error ?? draftError}</Field.ErrorText>
+    </Field.Root>
+  );
 }

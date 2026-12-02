@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -28,9 +28,16 @@ import {
   type DeckFields,
   type DeckOwner,
 } from "@/lib/deck-schemas";
+import type { ShownNeed } from "@/lib/card-rolls";
 import { applyActionErrors } from "@/lib/forms";
-import { sa_saveDeck, type Deck } from "./actions";
+import {
+  sa_listStatBlockChoices,
+  sa_saveDeck,
+  type Deck,
+  type StatBlockChoice,
+} from "./actions";
 import { CardTypesSection } from "./card-types-section";
+import { StatBlockNeedsField } from "./stat-block-needs-field";
 
 const FIELDS = [
   "name",
@@ -42,6 +49,21 @@ const FIELDS = [
   "sortColumn",
   "sortDescending",
 ] as const;
+
+/** A refusal's key that names a field of the form, a need's own key (statBlockNeeds.1.group) included. */
+const isFormField = (key: string) =>
+  (FIELDS as readonly string[]).includes(key) || key.startsWith("statBlockNeeds");
+
+/** The first message a refusal of one need left, under a path like statBlockNeeds.1.group. */
+function firstNeedMessage(errors: unknown): string | undefined {
+  if (!errors || typeof errors !== "object") return undefined;
+  for (const [key, value] of Object.entries(errors)) {
+    if (key === "message" && typeof value === "string") return value;
+    const found = firstNeedMessage(value);
+    if (found) return found;
+  }
+  return undefined;
+}
 
 type Props = {
   /** Whose deck a new one is: the designs, or a story's. */
@@ -95,6 +117,7 @@ export function DeckForm({
       description: deck?.description ?? "",
       kind: deck?.kind ?? "STANDARD",
       spentReturnsDirectly: deck?.spentReturnsDirectly ?? false,
+      statBlockNeeds: deck?.statBlockNeeds ?? [],
       ...(deck?.order ?? {
         sortByTags: true,
         sortTags: [],
@@ -103,6 +126,22 @@ export function DeckForm({
       }),
     },
   });
+  // What a need may be picked from: null while loading, [] when it cannot be
+  // read (not allowed); a load that failed is its own state.
+  const [choices, setChoices] = useState<StatBlockChoice[] | null>(null);
+  const [choicesFailed, setChoicesFailed] = useState(false);
+  useEffect(() => {
+    let current = true;
+    sa_listStatBlockChoices(owner).then(
+      (found) => current && setChoices(found ?? []),
+      () => current && setChoicesFailed(true),
+    );
+    return () => {
+      current = false;
+    };
+    // Once on mount: the owner of an opened form does not change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const kind = useWatch({ control, name: "kind" });
   const sortByTags = useWatch({ control, name: "sortByTags" });
 
@@ -116,7 +155,7 @@ export function DeckForm({
           values.kind === "SUPPLY" && values.spentReturnsDirectly,
       });
       if (!result.ok) {
-        applyActionErrors({ setError }, result.errors, FIELDS);
+        applyActionErrors({ setError }, result.errors, isFormField);
         return;
       }
       onSaved(result.deck);
@@ -302,6 +341,24 @@ export function DeckForm({
                         )}
                       />
                     </Stack>
+                    <Controller
+                      control={control}
+                      name="statBlockNeeds"
+                      render={({ field }) => (
+                        <StatBlockNeedsField
+                          value={field.value as ShownNeed[]}
+                          onChange={field.onChange}
+                          owner={saved?.owner ?? owner}
+                          choices={choices}
+                          loadFailed={choicesFailed}
+                          error={
+                            errors.statBlockNeeds?.message ??
+                            errors.statBlockNeeds?.root?.message ??
+                            firstNeedMessage(errors.statBlockNeeds)
+                          }
+                        />
+                      )}
+                    />
                   </Stack>
                 </form>
                 {saved ? (

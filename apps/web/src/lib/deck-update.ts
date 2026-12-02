@@ -139,12 +139,15 @@ export type DeckChanges = {
 const SETTINGS_FIELDS = [
   "name",
   "description",
+  "source_text",
+  "source_link",
   "kind",
   "spent_returns_directly",
   "sort_by_tags",
   "sort_tags",
   "sort_column",
   "sort_descending",
+  "stat_block_needs",
 ];
 const CARD_TYPE_FIELDS = ["type_title", "details", "tags"];
 const CARD_FIELDS = [

@@ -852,6 +852,16 @@ export const deckStocks = pgTable("deck_stocks", {
     .default(sql`'{}'`),
   sortColumn: varchar("sort_column").notNull().default("title"),
   sortDescending: boolean("sort_descending").notNull().default(false),
+  // The stat blocks the deck reads its cards' rolls from, as
+  // [{ idSystem, group }]; always an array (..._stat_block_needs_array).
+  // Untyped, like rolls: reads go through readStatBlockNeeds.
+  statBlockNeeds: jsonb("stat_block_needs")
+    .notNull()
+    .default(sql`'[]'::jsonb`),
+  // Where the design comes from: a name (a book, a site) and the address to
+  // read it at. A story's copy takes both, as it takes the other settings.
+  sourceText: text("source_text"),
+  sourceLink: text("source_link"),
   version: integer("version").notNull().default(1),
   editedAt: timestamp("edited_at", { withTimezone: true })
     .notNull()
@@ -947,6 +957,15 @@ export const decks = pgTable("decks", {
     .default(sql`'{}'`),
   sortColumn: varchar("sort_column").notNull().default("title"),
   sortDescending: boolean("sort_descending").notNull().default(false),
+  // The stat blocks the deck reads its cards' rolls from, as
+  // [{ idSystem, group }]; always an array (..._stat_block_needs_array).
+  // Untyped, like rolls: reads go through readStatBlockNeeds.
+  statBlockNeeds: jsonb("stat_block_needs")
+    .notNull()
+    .default(sql`'[]'::jsonb`),
+  // As deckStocks.sourceText and sourceLink: copied from the design.
+  sourceText: text("source_text"),
+  sourceLink: text("source_link"),
   version: integer("version").notNull().default(1),
   editedAt: timestamp("edited_at", { withTimezone: true })
     .notNull()

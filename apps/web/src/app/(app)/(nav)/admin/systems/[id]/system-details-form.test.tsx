@@ -4,7 +4,8 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { clearToasts } from "@/test/act";
+import { Toaster } from "@/components/ui/toaster";
 import type {
   AdminSystemDetail,
   UpdateSystemResult,
@@ -38,7 +39,7 @@ describe("SystemDetailsForm", () => {
     sa_updateSystem.mock.resetCalls();
     refresh.mock.resetCalls();
   });
-  afterEach(() => toaster.remove());
+  afterEach(clearToasts);
 
   it("starts from the system's fields, saves them, and has the page redrawn", async () => {
     const user = userEvent.setup();

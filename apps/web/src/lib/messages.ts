@@ -34,6 +34,7 @@ export const NOT_AT_THIS_TABLE = "You are not at this story's table.";
 export const NOT_TAPPED = "That element is not tapped.";
 export const INFO_NOT_SHOWING = "That element's info is not showing.";
 export const LINK_GONE = "This link does not lead to a table any more.";
+export const CARD_NOT_IN_A_HAND = "That card is not in a hand.";
 
 // The request itself does not make sense.
 export const NO_SUCH_STACK = "That stack is no longer one of the scene's tags.";

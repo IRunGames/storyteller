@@ -2,7 +2,19 @@ import { and, asc, count, eq, getTableName, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { attachmentUrl } from "@/db/attachment-url";
 import type { CardKind, DeckKind, DeckOrder, DeckOwner } from "@/lib/deck-schemas";
+import {
+  groupRollStats,
+  needLabel,
+  readCardRolls,
+  readStatBlockNeeds,
+  type CardRoll,
+  type NeedStats,
+  type ShownNeed,
+  type StatBlockNeed,
+} from "@/lib/card-rolls";
 import type { SortableCard } from "@/lib/decks";
+import { systemLabel } from "@/lib/stories";
+import { statBlockSystems, storyTemplate } from "@/db/stat-block-systems";
 import {
   cardStocks,
   deckCards,
@@ -10,6 +22,7 @@ import {
   decks,
   sCardTypes,
   stories,
+  systems,
 } from "@/db/schema";
 
 // The decks of both owners, read and locked the one way. A deck design
@@ -79,6 +92,8 @@ export type Deck = {
   kind: DeckKind;
   spentReturnsDirectly: boolean;
   order: DeckOrder;
+  /** The stat blocks its cards' rolls may read, each labelled with its system. */
+  statBlockNeeds: ShownNeed[];
   /** Counts its saves from 1; editedAt is when the last was made. */
   version: number;
   editedAt: Date;
@@ -100,6 +115,8 @@ export type DeckCardData = SortableCard & {
   coverUrl: string | null;
   /** Whatever else the card carries, as one JSON object; {} when nothing. */
   properties: Record<string, unknown>;
+  /** What the card rolls, as far as its stored rolls read. */
+  rolls: CardRoll[];
 };
 
 /** A deck's card type, with how many of the deck's cards carry it, for the list to say what deleting it touches. */
@@ -112,9 +129,13 @@ export type CardType = {
 };
 
 /** A card row as readDeckCards selects it, before it is DeckCardData. */
-export type DeckCardRow = Omit<DeckCardData, "description" | "createdAt"> & {
+export type DeckCardRow = Omit<
+  DeckCardData,
+  "description" | "createdAt" | "rolls"
+> & {
   description: string | null;
   createdAt: Date | null;
+  rolls: unknown;
 };
 
 export function toDeckCardData(row: DeckCardRow): DeckCardData {
@@ -122,6 +143,7 @@ export function toDeckCardData(row: DeckCardRow): DeckCardData {
     ...row,
     description: row.description ?? "",
     kind: row.kind as CardKind,
+    rolls: readCardRolls(row.rolls),
     createdAt: row.createdAt ?? new Date(0),
   };
 }
@@ -183,6 +205,37 @@ async function copySources(idDecks: number[]): Promise<Map<number, DeckSource>> 
   return sources;
 }
 
+/** The labels of the systems the needs name, by system id, in one query; a deleted system has none. */
+async function needSystemLabels(
+  needs: { idSystem: number }[],
+): Promise<Map<number, string>> {
+  const ids = [...new Set(needs.map((need) => need.idSystem))];
+  if (!ids.length) return new Map();
+  const rows = await db
+    .select({
+      idSystem: systems.idSystem,
+      systemName: systems.systemName,
+      systemVersion: systems.systemVersion,
+      variant: systems.variant,
+    })
+    .from(systems)
+    .where(inArray(systems.idSystem, ids));
+  return new Map(
+    rows.map((row) => [row.idSystem, systemLabel(row) ?? String(row.idSystem)]),
+  );
+}
+
+/** A need with its label, from the labels of its systems (needSystemLabels). */
+function shownNeed(
+  need: StatBlockNeed,
+  systemLabels: Map<number, string>,
+): ShownNeed {
+  return {
+    ...need,
+    label: needLabel(systemLabels.get(need.idSystem) ?? null, need.group),
+  };
+}
+
 /**
  * The owner's decks, by name, each with its card counts and, for a story's
  * copy, where it came from; `ids` narrows them to those decks. Read only by
@@ -205,6 +258,7 @@ export async function readDecks(owner: DeckOwner, ids?: number[]): Promise<Deck[
       sortTags: t.deck.sortTags,
       sortColumn: t.deck.sortColumn,
       sortDescending: t.deck.sortDescending,
+      statBlockNeeds: t.deck.statBlockNeeds,
       version: t.deck.version,
       editedAt: t.deck.editedAt,
     })
@@ -212,9 +266,13 @@ export async function readDecks(owner: DeckOwner, ids?: number[]): Promise<Deck[
     .where(and(t.ofOwner, ids ? inArray(t.deckId, ids) : undefined))
     .orderBy(asc(t.deck.name), asc(t.deckId));
   const idDecks = rows.map((row) => row.idDeck);
-  const [counts, sources] = await Promise.all([
+  const needsOf = new Map(
+    rows.map((row) => [row.idDeck, readStatBlockNeeds(row.statBlockNeeds)]),
+  );
+  const [counts, sources, systemLabels] = await Promise.all([
     cardCounts(owner, idDecks),
     "design" in owner ? new Map<number, DeckSource>() : copySources(idDecks),
+    needSystemLabels([...needsOf.values()].flat()),
   ]);
   return rows.map((row) => ({
     idDeck: row.idDeck,
@@ -229,6 +287,9 @@ export async function readDecks(owner: DeckOwner, ids?: number[]): Promise<Deck[
       sortColumn: row.sortColumn as DeckOrder["sortColumn"],
       sortDescending: row.sortDescending,
     },
+    statBlockNeeds: needsOf
+      .get(row.idDeck)!
+      .map((need) => shownNeed(need, systemLabels)),
     version: row.version,
     editedAt: row.editedAt,
     source: sources.get(row.idDeck) ?? null,
@@ -236,6 +297,50 @@ export async function readDecks(owner: DeckOwner, ids?: number[]): Promise<Deck[
     cardTypeCounts: counts.get(row.idDeck)?.cardTypeCounts ?? [],
     canEdit: true,
   }));
+}
+
+/**
+ * The stat blocks a deck needs, labelled, each with the stats a roll may pick
+ * from it: a design reads the need's system's own template, a story's deck
+ * the story's template by the need's name. `stats` is null where that
+ * template lacks the stat block, or there is none. For a caller that has
+ * found the deck is one it may read; [] for a deck that does not exist.
+ */
+export async function readNeedStats(
+  owner: DeckOwner,
+  idDeck: number,
+): Promise<NeedStats[]> {
+  const t = deckTables(owner);
+  const [row] = await db
+    .select({ statBlockNeeds: t.deck.statBlockNeeds })
+    .from(t.deck)
+    .where(and(t.ofOwner, eq(t.deckId, idDeck)));
+  if (!row) return [];
+  const needs = readStatBlockNeeds(row.statBlockNeeds);
+  const systemLabels = await needSystemLabels(needs);
+  const definitionOf = await needDefinitions(owner);
+  return needs.map((need) => {
+    const definition = definitionOf(need);
+    return {
+      ...shownNeed(need, systemLabels),
+      stats: definition ? groupRollStats(definition, need.group) : null,
+    };
+  });
+}
+
+/**
+ * Where a deck's needs find their template definition: a design's, in the
+ * need's system's own template; a story's deck's, in the story's template.
+ * Undefined where there is none.
+ */
+async function needDefinitions(owner: DeckOwner) {
+  if ("design" in owner) {
+    const withStats = await statBlockSystems(null);
+    return (need: { idSystem: number }) =>
+      withStats.find((system) => system.idSystem === need.idSystem)?.definition;
+  }
+  const template = await storyTemplate(owner.idStory);
+  return () => template?.definition;
 }
 
 /**
@@ -264,6 +369,7 @@ export function deckCardColumns(owner: DeckOwner) {
     faceImageUrl: t.card.faceImageUrl,
     coverUrl: attachmentUrl(t.attachmentKind, getTableName(t.card), t.cardId.name),
     properties: t.card.properties,
+    rolls: t.card.rolls,
     createdAt: t.card.createdAt,
   };
 }

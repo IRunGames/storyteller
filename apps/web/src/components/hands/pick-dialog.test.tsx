@@ -20,6 +20,7 @@ const home: HandDeck = {
   name: "Abilities",
   kind: "SUPPLY",
   spentReturnsDirectly: false,
+  statBlockNeeds: [],
   order,
 };
 
@@ -39,6 +40,7 @@ const deckCard = (over: Partial<DeckCardData> = {}): DeckCardData => ({
   faceImageUrl: null,
   coverUrl: null,
   properties: {},
+  rolls: [],
   createdAt: new Date(0),
   ...over,
 });
@@ -51,6 +53,7 @@ const hand: Hand = {
   layout: "grid",
   state: null,
   idDeck: 1,
+  slots: [],
   cards: [],
   decks: [home],
   canEdit: true,
@@ -61,6 +64,8 @@ const discarded: HandCard = {
   idCard: 77,
   isTapped: false,
   counter: null,
+  isSelected: false,
+  slot: null,
 };
 
 const sa_getPickList = mock.fn(

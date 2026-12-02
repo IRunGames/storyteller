@@ -5,7 +5,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { clearToasts, pause } from "@/test/act";
+import { Toaster } from "@/components/ui/toaster";
 import type { PlayerMatch, StoryPlayer } from "@/lib/stories";
 
 const hermione: PlayerMatch = {
@@ -64,9 +65,7 @@ describe("InvitePlayersPopover", () => {
     sa_addStoryPlayers.mock.mockImplementation(async () => ({ ok: true, players: [] }));
   });
 
-  afterEach(() => {
-    toaster.remove();
-  });
+  afterEach(clearToasts);
 
   it("opens with a search box, a disabled Save and a Cancel", async () => {
     const { dialog } = await openPopover();
@@ -98,7 +97,7 @@ describe("InvitePlayersPopover", () => {
 
     await u.type(box, "   ");
     // Long enough for the debounce to have fired had it been going to.
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await pause(400);
     expect(sa_searchPlayers.mock.callCount()).toBe(0);
 
     await u.clear(box);

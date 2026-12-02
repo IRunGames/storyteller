@@ -165,7 +165,12 @@ describeWithDb("hand access and reads", { email: OWNER_EMAIL }, (suite) => {
           kind: "STANDARD",
         },
         { idStory: myStory, name: "Fixture Hands Supply", kind: "SUPPLY" },
-        { idStory: myStory, name: "Fixture Hands Unlimited", kind: "SUPPLY" },
+        {
+          idStory: myStory,
+          name: "Fixture Hands Unlimited",
+          kind: "SUPPLY",
+          statBlockNeeds: [{ idSystem, group: "stats" }],
+        },
       ])
       .returning({ idDeck: tables.decks.idDeck, name: tables.decks.name });
     const deckOf = (name: string) =>
@@ -523,6 +528,23 @@ describeWithDb("hand access and reads", { email: OWNER_EMAIL }, (suite) => {
     expect(pile[0]).not.toHaveProperty("idHand");
   });
 
+  it("a dealt card carries its deck card's rolls", async () => {
+    const rolls = [{ label: "Shoot", dice: "1d6", stat: "stats.str" }];
+    await db
+      .update(tables.deckCards)
+      .set({ rolls })
+      .where(eq(tables.deckCards.idDeckCard, supplyCard));
+    try {
+      const pile = await hands.deckDiscard(myStory, supplyDeck);
+      expect(pile[0].rolls).toEqual(rolls);
+    } finally {
+      await db
+        .update(tables.deckCards)
+        .set({ rolls: [] })
+        .where(eq(tables.deckCards.idDeckCard, supplyCard));
+    }
+  });
+
   it("reads a hand with its layout, cards and every deck they come from", async () => {
     await db
       .update(tables.hands)
@@ -570,6 +592,14 @@ describeWithDb("hand access and reads", { email: OWNER_EMAIL }, (suite) => {
       spentReturnsDirectly: false,
     });
     expect(hand!.decks[0].order).toMatchObject({ sortColumn: "title" });
+    expect(
+      hand!.decks.map((d) => [d.idDeck, d.statBlockNeeds]).sort(),
+    ).toEqual(
+      [
+        [supplyDeck, []],
+        [unlimitedDeck, [{ idSystem, group: "stats" }]],
+      ].sort(),
+    );
   });
 
   it("reads a home deck even when no card of it is in the hand", async () => {
@@ -581,6 +611,115 @@ describeWithDb("hand access and reads", { email: OWNER_EMAIL }, (suite) => {
     expect(hand).toMatchObject({ layout: "grid", cards: [], canEdit: false });
     expect(hand!.decks.map((d) => d.idDeck)).toEqual([standardDeck]);
     expect(await hands.readHand(-1, true)).toBeNull();
+  });
+
+  it("reads a hand's slots, and a card's selection and slot", async () => {
+    // Only a selectable deck card may be dealt selected.
+    await db
+      .update(tables.deckCards)
+      .set({ isSelectable: true })
+      .where(eq(tables.deckCards.idDeckCard, unlimitedCard));
+    await db
+      .update(tables.hands)
+      .set({ slots: ["Head", "Body"] })
+      .where(eq(tables.hands.idHand, handOnCopy));
+    const dealt = await db
+      .insert(tables.cards)
+      .values([
+        {
+          idDeckCard: unlimitedCard,
+          idStory: myStory,
+          idHand: handOnCopy,
+          isSelected: true,
+        },
+        {
+          idDeckCard: unlimitedCard,
+          idStory: myStory,
+          idHand: handOnCopy,
+          slot: "Head",
+        },
+      ])
+      .returning({ idCard: tables.cards.idCard });
+    const [selected, slotted] = dealt.map((c) => c.idCard);
+    const cardOf = (hand: Awaited<ReturnType<typeof hands.readHand>>, id: number) =>
+      hand!.cards.find((c) => c.idCard === id);
+    try {
+      const hand = await hands.readHand(handOnCopy, true);
+      expect(hand!.slots).toEqual(["Head", "Body"]);
+      expect(cardOf(hand, selected)).toMatchObject({
+        isSelected: true,
+        slot: null,
+      });
+      expect(cardOf(hand, slotted)).toMatchObject({
+        isSelected: false,
+        slot: "Head",
+      });
+
+      // Made not selectable, the deck card keeps the copy's flag, but it no
+      // longer reads as active.
+      await db
+        .update(tables.deckCards)
+        .set({ isSelectable: false })
+        .where(eq(tables.deckCards.idDeckCard, unlimitedCard));
+      const after = await hands.readHand(handOnCopy, true);
+      expect(cardOf(after, selected)).toMatchObject({ isSelected: false });
+      const [row] = await db
+        .select({ isSelected: tables.cards.isSelected })
+        .from(tables.cards)
+        .where(eq(tables.cards.idCard, selected));
+      expect(row.isSelected).toBe(true);
+    } finally {
+      await db
+        .delete(tables.cards)
+        .where(inArray(tables.cards.idCard, [selected, slotted]));
+      await db
+        .update(tables.hands)
+        .set({ slots: [] })
+        .where(eq(tables.hands.idHand, handOnCopy));
+    }
+  });
+
+  it("reads a hand inside the caller's transaction", async () => {
+    await db
+      .update(tables.hands)
+      .set({ slots: ["Head"] })
+      .where(eq(tables.hands.idHand, handOnCopy));
+    const [dealt] = await db
+      .insert(tables.cards)
+      .values({
+        idDeckCard: unlimitedCard,
+        idStory: myStory,
+        idHand: handOnCopy,
+      })
+      .returning({ idCard: tables.cards.idCard });
+    const ROLLBACK = new Error("rollback");
+    let inside: string | null | undefined;
+    try {
+      await db.transaction(async (tx) => {
+        await tx
+          .update(tables.cards)
+          .set({ slot: "Head" })
+          .where(eq(tables.cards.idCard, dealt.idCard));
+        const hand = await hands.readHand(handOnCopy, true, tx);
+        inside = hand!.cards.find((c) => c.idCard === dealt.idCard)?.slot;
+        throw ROLLBACK;
+      });
+    } catch (error) {
+      if (error !== ROLLBACK) throw error;
+    } finally {
+      const outside = await hands.readHand(handOnCopy, true);
+      expect(outside!.cards.find((c) => c.idCard === dealt.idCard)?.slot).toBe(
+        null,
+      );
+      await db
+        .delete(tables.cards)
+        .where(eq(tables.cards.idCard, dealt.idCard));
+      await db
+        .update(tables.hands)
+        .set({ slots: [] })
+        .where(eq(tables.hands.idHand, handOnCopy));
+    }
+    expect(inside).toBe("Head");
   });
 
   it("reads an owner's hands, oldest first", async () => {

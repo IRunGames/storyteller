@@ -6,7 +6,8 @@ import userEvent from "@testing-library/user-event";
 
 import type { PublicChat } from "@/lib/realtime/chat-events";
 import { renderWithProviders } from "@/test/render";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { clearToasts, settle } from "@/test/act";
+import { Toaster } from "@/components/ui/toaster";
 import { UserProvider } from "@/components/auth/user-provider";
 import type { CurrentUser } from "@/lib/current-user";
 import { EMPTY_PLAY_SCENE, type PlayScene } from "@/lib/play-scene";
@@ -282,9 +283,7 @@ describe("PlayTable", () => {
     sa_listChats.mock.resetCalls();
   });
 
-  afterEach(() => {
-    toaster.remove();
-  });
+  afterEach(clearToasts);
 
   it("offers the session's notes beside its heading, for the players to write up", async () => {
     const u = userEvent.setup();
@@ -309,17 +308,20 @@ describe("PlayTable", () => {
     expect(await screen.findByText("Session saved")).toBeInTheDocument();
   });
 
-  it("offers no notes panel to a guest, nor with no session being played", () => {
+  it("offers no notes panel to a guest, nor with no session being played", async () => {
     const { unmount } = renderTable({}, "3. Kildealg", { ...user, isAnonymous: true });
+    await settle();
     expect(screen.queryByRole("button", { name: "Session notes" })).not.toBeInTheDocument();
     unmount();
 
     renderTable({}, null);
+    await settle();
     expect(screen.queryByRole("button", { name: "Session notes" })).not.toBeInTheDocument();
   });
 
-  it("goes to the display table from the middle of the header", () => {
+  it("goes to the display table from the middle of the header", async () => {
     renderTable();
+    await settle();
 
     const banner = screen.getByRole("banner");
     expect(within(banner).getByRole("link", { name: "Display mode" })).toHaveAttribute(
@@ -328,8 +330,9 @@ describe("PlayTable", () => {
     );
   });
 
-  it("shows the story's cover behind the play space while the scene has none of its own", () => {
+  it("shows the story's cover behind the play space while the scene has none of its own", async () => {
     const { unmount } = renderTable({}, "3. Kildealg", user, scene, "https://x.test/story.png");
+    await settle();
     expect(screen.getByTestId("play-space-cover")).toHaveStyle({
       backgroundImage: 'url("https://x.test/story.png")',
     });
@@ -342,13 +345,15 @@ describe("PlayTable", () => {
       { ...scene, coverUrl: "https://x.test/docks.png" },
       "https://x.test/story.png",
     );
+    await settle();
     expect(screen.getByTestId("play-space-cover")).toHaveStyle({
       backgroundImage: 'url("https://x.test/docks.png")',
     });
   });
 
-  it("shows the story's cover when the session is on no scene", () => {
+  it("shows the story's cover when the session is on no scene", async () => {
     renderTable({}, "3. Kildealg", user, EMPTY_PLAY_SCENE, "https://x.test/story.png");
+    await settle();
     expect(screen.getByTestId("play-space-cover")).toHaveStyle({
       backgroundImage: 'url("https://x.test/story.png")',
     });
@@ -372,27 +377,31 @@ describe("PlayTable", () => {
     expect(within(sessions).queryByRole("button", { name: /^Edit / })).not.toBeInTheDocument();
   });
 
-  it("shows no story box while the table is on a scene", () => {
+  it("shows no story box while the table is on a scene", async () => {
     renderTable();
+    await settle();
     expect(screen.queryByTestId("story-playing-box")).not.toBeInTheDocument();
   });
 
-  it("links the Storyteller name in its header to the home page", () => {
+  it("links the Storyteller name in its header to the home page", async () => {
     renderTable();
+    await settle();
 
     expect(screen.getByRole("link", { name: "Storyteller" })).toHaveAttribute("href", "/home");
   });
 
-  it("carries the menu bar's right-hand menu rather than its own", () => {
+  it("carries the menu bar's right-hand menu rather than its own", async () => {
     renderTable();
+    await settle();
 
     expect(screen.getByRole("button", { name: "Account menu" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Choose theme" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
   });
 
-  it("lays out the play space, the character space and the chat, with no bar across the bottom", () => {
+  it("lays out the play space, the character space and the chat, with no bar across the bottom", async () => {
     renderTable(OPEN);
+    await settle();
 
     expect(screen.getByRole("region", { name: "Play space" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Character" })).toBeInTheDocument();
@@ -402,8 +411,9 @@ describe("PlayTable", () => {
     expect(screen.getAllByRole("textbox", { name: "Message" })).toHaveLength(1);
   });
 
-  it("shows the scene's elements in their stacks, as the page loaded them", () => {
+  it("shows the scene's elements in their stacks, as the page loaded them", async () => {
     renderTable();
+    await settle();
     const space = screen.getByRole("region", { name: "Play space" });
 
     expect(within(space).getByRole("heading", { name: "The docks" })).toBeInTheDocument();
@@ -544,7 +554,7 @@ describe("PlayTable", () => {
     });
   });
 
-  it("says when nothing is being played", () => {
+  it("says when nothing is being played", async () => {
     renderTable({}, null, user, {
       idStorySession: null,
       scene: null,
@@ -552,6 +562,7 @@ describe("PlayTable", () => {
       coverUrl: null,
       items: [],
     });
+    await settle();
     expect(screen.getByText("No session is being played.")).toBeInTheDocument();
   });
 
@@ -893,8 +904,9 @@ describe("PlayTable", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("opens the scene's text from an info button beside its title, not a chevron", () => {
+  it("opens the scene's text from an info button beside its title, not a chevron", async () => {
     renderTable();
+    await settle();
     const button = screen.getByRole("button", { name: "Describe The docks" });
     expect(button.querySelector("svg.lucide-info")).not.toBeNull();
     expect(button.querySelector("svg.lucide-chevron-down")).toBeNull();
@@ -1121,11 +1133,12 @@ describe("PlayTable", () => {
     expect(within(space).getByTestId("scene-pending-overlay")).toBeInTheDocument();
   });
 
-  it("asks the players to stand by over a pending scene", () => {
+  it("asks the players to stand by over a pending scene", async () => {
     renderTable({}, "3. Kildealg", user, {
       ...scene,
       scene: { ...scene.scene!, status: "PENDING" },
     });
+    await settle();
     const space = screen.getByRole("region", { name: "Play space" });
 
     const overlay = within(space).getByTestId("scene-pending-overlay");
@@ -1314,8 +1327,9 @@ describe("PlayTable", () => {
     expect(within(panel).getByText("0 messages")).toBeInTheDocument();
   });
 
-  it("offers no Diagnostics to a player", () => {
+  it("offers no Diagnostics to a player", async () => {
     renderTable({ "play.showDiagnostics": true }, "3. Kildealg", { ...user, idUserType: -10 });
+    await settle();
     const header = screen.getByRole("banner");
     expect(within(header).queryByRole("button", { name: "Diagnostics" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Diagnostics" })).not.toBeInTheDocument();
@@ -1328,8 +1342,9 @@ describe("PlayTable", () => {
     expect(client.end.mock.calls).toHaveLength(1);
   });
 
-  it("shows a labelled sample character beside the background and notes placeholders", () => {
+  it("shows a labelled sample character beside the background and notes placeholders", async () => {
     renderTable(OPEN);
+    await settle();
     const character = screen.getByRole("region", { name: "Character" });
 
     const sample = within(character).getByRole("article", { name: "Sample character" });
@@ -1360,35 +1375,40 @@ describe("PlayTable", () => {
     expect(within(chat).getAllByRole("article")).toHaveLength(1);
   });
 
-  it("offers Send in place of Roll", () => {
+  it("offers Send in place of Roll", async () => {
     renderTable(OPEN);
+    await settle();
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Roll" })).not.toBeInTheDocument();
   });
 
-  it("names the story in the header, after the app's name", () => {
+  it("names the story in the header, after the app's name", async () => {
     renderTable();
+    await settle();
     const header = screen.getByRole("banner");
     expect(within(header).getByText("Psychoneira")).toBeInTheDocument();
     expect(within(header).getByRole("link", { name: "Storyteller" })).toBeInTheDocument();
   });
 
-  it("names the session being played after the title", () => {
+  it("names the session being played after the title", async () => {
     renderTable();
+    await settle();
     const header = screen.getByRole("banner");
     expect(within(header).getByText("3. Kildealg")).toBeInTheDocument();
     expect(within(header).queryByText("None")).not.toBeInTheDocument();
   });
 
-  it("says None when no session is being played", () => {
+  it("says None when no session is being played", async () => {
     renderTable({}, null);
+    await settle();
     const header = screen.getByRole("banner");
 
     expect(within(header).getByText("None")).toHaveAttribute("title", "No active session");
   });
 
-  it("starts with both panels closed, leaving the play space", () => {
+  it("starts with both panels closed, leaving the play space", async () => {
     renderTable();
+    await settle();
     const header = screen.getByRole("banner");
 
     expect(screen.getByRole("region", { name: "Play space" })).toBeInTheDocument();

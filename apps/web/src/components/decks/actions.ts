@@ -20,6 +20,7 @@ import {
   readCardTypes,
   readDeckCards,
   readDecks,
+  readNeedStats,
   type CardType,
   type Deck,
   type DeckCardData,
@@ -27,6 +28,7 @@ import {
 } from "@/db/decks";
 import { deckPiles, type DeckPiles } from "@/db/hands";
 import { canEditDecksOf, editableDeck, ownedStory } from "@/db/story-access";
+import { statBlockSystems, storyTemplate } from "@/db/stat-block-systems";
 import { requireAccount, type DbUser } from "@/lib/authorize";
 import { pgErrorCode } from "@/lib/db-errors";
 import { likeContains } from "@/lib/filter-text";
@@ -39,6 +41,8 @@ import {
   type DeckOwner,
 } from "@/lib/deck-schemas";
 import { sortCards } from "@/lib/decks";
+import { rollProblems, type NeedStats } from "@/lib/card-rolls";
+import type { StatBlockSystem } from "@/lib/stat-blocks";
 import { STORY_NOT_YOURS } from "@/lib/messages";
 import { SCENE_LOCKED_STATUS } from "@/lib/status";
 import { formErrors, type FormErrors } from "@/lib/forms";
@@ -81,6 +85,13 @@ export type DesignChoice = {
   version: number;
   cardCount: number;
   systemIds: number[];
+};
+
+/** A system whose stat blocks a deck may need, with those stat blocks' names. */
+export type StatBlockChoice = {
+  idSystem: number;
+  systemLabel: string;
+  groups: { name: string; label: string }[];
 };
 
 const NOT_YOURS_DECK = "That deck is not yours to change.";
@@ -148,6 +159,52 @@ export async function sa_listDecks(owner: DeckOwner): Promise<Deck[]> {
   const parsed = deckOwnerSchema.safeParse(owner);
   if (!parsed.success || !(await canEditDecksOf(user, parsed.data))) return [];
   return readDecks(parsed.data);
+}
+
+/**
+ * The stat blocks a deck of the owner may need: for the designs (their
+ * administrators), every system with stats; for a story (its storyteller),
+ * the story's template alone, as an entry for its system, none when it has
+ * no template. Null for anyone else.
+ */
+export async function sa_listStatBlockChoices(
+  owner: DeckOwner,
+): Promise<StatBlockChoice[] | null> {
+  const user = await requireAccount();
+  const parsed = deckOwnerSchema.safeParse(owner);
+  if (!parsed.success || !(await canEditDecksOf(user, parsed.data))) return null;
+  const toChoice = (system: StatBlockSystem): StatBlockChoice => ({
+    idSystem: system.idSystem,
+    systemLabel: system.label,
+    groups: system.definition.groups.map((group) => ({
+      name: group.name,
+      label: group.label || group.name,
+    })),
+  });
+  if ("design" in parsed.data) {
+    return (await statBlockSystems(null)).map(toChoice);
+  }
+  const template = await storyTemplate(parsed.data.idStory);
+  if (!template) return [];
+  const system = (await statBlockSystems(parsed.data.idStory)).find(
+    (candidate) => candidate.idSystem === template.idSystem,
+  );
+  return system ? [toChoice(system)] : [];
+}
+
+/**
+ * The stat blocks a deck needs, each with the stats a card's roll may pick
+ * from it (null where its template lacks the stat block), for the card
+ * dialog; null for anyone who may not edit the deck.
+ */
+export async function sa_listRollStats(
+  owner: DeckOwner,
+  idDeck: number,
+): Promise<NeedStats[] | null> {
+  const user = await requireAccount();
+  const deckOf = parseOwned(owner, idDeck);
+  if (!deckOf || !(await editableDeck(user, deckOf.owner, deckOf.id))) return null;
+  return readNeedStats(deckOf.owner, deckOf.id);
 }
 
 /**
@@ -355,6 +412,10 @@ export async function sa_saveCard(
   if (!fields.success) return { ok: false, errors: formErrors(fields.error) };
   if (!(await editableDeck(user, deckOf.owner, deckOf.id)))
     return { ok: false, errors: { root: NOT_YOURS_DECK } };
+  const problems = fields.data.rolls.length
+    ? rollProblems(fields.data.rolls, await readNeedStats(deckOf.owner, deckOf.id))
+    : {};
+  if (Object.keys(problems).length) return { ok: false, errors: problems };
   const t = deckTables(deckOf.owner);
 
   try {

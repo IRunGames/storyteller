@@ -1,12 +1,17 @@
 import { DiceRoll, NumberGenerator } from "@dice-roller/rpg-dice-roller";
-import { MAX_ROLL_NOTATION, ROLL_GROUP, type Roll } from "./roll";
+import {
+  DICE_LIMITS,
+  MAX_DICE,
+  MAX_ROLL_NOTATION,
+  MAX_SIDES,
+  ROLL_GROUP,
+  type Roll,
+} from "./roll";
 
 // The table chat's /roll, made on the server so a result cannot be faked:
 // sa_postChat is the only caller. The browser never loads this, nor the
 // dice library and the mathjs it brings; it reads rolls through lib/roll.ts.
 
-const MAX_DICE = 100;
-const MAX_SIDES = 1000;
 const UNREADABLE = "That is not a roll I can read. Try /roll 2d6+1.";
 
 /** What the library draws its numbers from: anything with a next() giving a 32-bit integer. */
@@ -49,12 +54,7 @@ export function rollDice(
   if (groups.length === 0) return { ok: false, error: UNREADABLE };
   const count = groups.reduce((sum, [, n]) => sum + (n === "" ? 1 : Number(n)), 0);
   const sides = Math.max(...groups.map(([, , s]) => (/^\d+$/.test(s) ? Number(s) : 100)));
-  if (count > MAX_DICE || sides > MAX_SIDES) {
-    return {
-      ok: false,
-      error: `Keep a roll to ${MAX_DICE} dice of up to ${MAX_SIDES} sides each.`,
-    };
-  }
+  if (count > MAX_DICE || sides > MAX_SIDES) return { ok: false, error: DICE_LIMITS };
 
   // The generator is the library's one shared instance; set on every roll
   // so a test's engine never outlives the roll it was passed for.

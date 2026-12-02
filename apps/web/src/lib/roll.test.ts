@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import { expect } from "expect";
 
-import { isRollNotation, normalizeDice, rollText } from "./roll";
+import { exceedsDiceLimits, isRollNotation, normalizeDice, rollText } from "./roll";
 
 describe("isRollNotation", () => {
   it("wants a dice group and a short text", () => {
@@ -28,6 +28,24 @@ describe("normalizeDice", () => {
     expect(normalizeDice("2d6+1d4")).toBeNull();
     expect(normalizeDice("six")).toBeNull();
     expect(normalizeDice("")).toBeNull();
+  });
+
+  it("reads only what the roller rolls: up to 100 dice of up to 1000 sides", () => {
+    expect(normalizeDice("100d1000")).toBe("100d1000");
+    expect(normalizeDice("100d6+5")).toBe("100d6+5");
+    expect(normalizeDice("101d6")).toBeNull();
+    expect(normalizeDice("d1001")).toBeNull();
+  });
+});
+
+describe("exceedsDiceLimits", () => {
+  it("says when dice are written right but are more than the roller rolls", () => {
+    expect(exceedsDiceLimits("101d6")).toBe(true);
+    expect(exceedsDiceLimits(" d1001 + 2 ")).toBe(true);
+    expect(exceedsDiceLimits("100d1000")).toBe(false);
+    expect(exceedsDiceLimits("2d6")).toBe(false);
+    expect(exceedsDiceLimits("six")).toBe(false);
+    expect(exceedsDiceLimits("200d6+1d4")).toBe(false);
   });
 });
 

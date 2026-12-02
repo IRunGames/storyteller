@@ -14,14 +14,31 @@ import {
   describeWithDb,
   makeStoryPair,
   removeStoryPair,
+  type Db,
   type StoryPair,
 } from "@/test/db-suite";
 
+/** What a query is built on: the database, or the transaction a refusal is tried in. */
+type Executor = Pick<Db, "insert">;
+
 // Drizzle wraps a refused query in "Failed query: <sql>", which names every
-// column; the database's own message is the error's cause.
-function refused(query: PromiseLike<unknown>): Promise<unknown> {
-  return Promise.resolve(query).catch((error: Error) => {
-    throw error.cause ?? error;
+// column; the database's own message is the error's cause. The query is run
+// in a transaction that never commits, so a row the database wrongly accepts
+// is rolled back, not left in the developer's database; the test then fails
+// on the missing refusal.
+function refused(
+  suite: { db: Db },
+  build: (executor: Executor) => PromiseLike<unknown>,
+): Promise<unknown> {
+  return suite.db.transaction(async (tx) => {
+    await Promise.resolve(build(tx)).then(
+      () => {
+        throw new Error("The database accepted a row it should have refused.");
+      },
+      (error: Error) => {
+        throw error.cause ?? error;
+      },
+    );
   });
 }
 
@@ -79,8 +96,9 @@ describeWithDb(
     function addCardType(
       owner: { idDeckStock: number } | { idDeck: number },
       typeTitle: string,
+      executor: Executor = suite.db,
     ) {
-      return suite.db
+      return executor
         .insert(suite.tables.sCardTypes)
         .values({ ...owner, typeTitle })
         .returning({ id: suite.tables.sCardTypes.idCardType });
@@ -140,6 +158,7 @@ describeWithDb(
         sortTags: [],
         sortColumn: "title",
         sortDescending: false,
+        statBlockNeeds: [],
         version: 1,
       });
       expect(design.editedAt).toBeInstanceOf(Date);
@@ -234,6 +253,7 @@ describeWithDb(
         sortTags: [],
         sortColumn: "title",
         sortDescending: false,
+        statBlockNeeds: [],
         version: 1,
         sourceSnapshot: null,
         activityLog: [],
@@ -309,12 +329,27 @@ describeWithDb(
       });
     });
 
-    it("a hand has exactly one owner", async () => {
-      const { db, tables } = suite;
+    it("stat block needs must be a JSON array, on a design and on a story deck", async () => {
+      const { tables } = suite;
       const mine = pair!.mine;
       await expect(
-        refused(
-          db.insert(tables.hands).values({
+        refused(suite, (x) =>
+          x.insert(tables.deckStocks).values({ name: "Not an array", statBlockNeeds: {} }),
+        ),
+      ).rejects.toThrow(/deck_stocks_stat_block_needs_array/);
+      await expect(
+        refused(suite, (x) =>
+          x.insert(tables.decks).values({ idStory: mine, name: "Not an array", statBlockNeeds: {} }),
+        ),
+      ).rejects.toThrow(/decks_stat_block_needs_array/);
+    });
+
+    it("a hand has exactly one owner", async () => {
+      const { tables } = suite;
+      const mine = pair!.mine;
+      await expect(
+        refused(suite, (x) =>
+          x.insert(tables.hands).values({
             idStory: mine,
             name: "Two owners",
             idElement,
@@ -323,7 +358,7 @@ describeWithDb(
         ),
       ).rejects.toThrow(/hands_one_owner/);
       await expect(
-        refused(db.insert(tables.hands).values({ idStory: mine, name: "No owner" })),
+        refused(suite, (x) => x.insert(tables.hands).values({ idStory: mine, name: "No owner" })),
       ).rejects.toThrow(/hands_one_owner/);
     });
 
@@ -342,27 +377,27 @@ describeWithDb(
         .insert(tables.hands)
         .values({ idStory: mine, name: "Slotted", idElement, slots: ["left"] })
         .returning({ id: tables.hands.idHand });
-      const dealToLeft = () =>
-        db
+      const dealToLeft = (executor: Executor = db) =>
+        executor
           .insert(tables.cards)
           .values({ idDeckCard, idStory: mine, idHand, slot: "left" });
       await dealToLeft();
-      await expect(refused(dealToLeft())).rejects.toThrow(/cards_slot_per_hand/);
+      await expect(refused(suite, dealToLeft)).rejects.toThrow(/cards_slot_per_hand/);
     });
 
     it("a card type belongs to exactly one design or story deck", async () => {
-      const { db, tables } = suite;
+      const { tables } = suite;
       const idDeckStock = await makeDesign();
       const idDeck = await makeStoryDeck(pair!.mine);
       await expect(
-        refused(
-          db
+        refused(suite, (x) =>
+          x
             .insert(tables.sCardTypes)
             .values({ idDeckStock, idDeck, typeTitle: "Both" }),
         ),
       ).rejects.toThrow(/s_card_types_one_owner/);
       await expect(
-        refused(db.insert(tables.sCardTypes).values({ typeTitle: "Neither" })),
+        refused(suite, (x) => x.insert(tables.sCardTypes).values({ typeTitle: "Neither" })),
       ).rejects.toThrow(/s_card_types_one_owner/);
     });
 
@@ -371,7 +406,7 @@ describeWithDb(
       const designB = await makeDesign();
       await addCardType({ idDeckStock: designA }, "Cleric");
       await expect(
-        refused(addCardType({ idDeckStock: designA }, "Cleric")),
+        refused(suite, (x) => addCardType({ idDeckStock: designA }, "Cleric", x)),
       ).rejects.toThrow(/s_card_types_id_deck_stock_type_title_key/);
       await addCardType({ idDeckStock: designB }, "Cleric");
 
@@ -379,7 +414,7 @@ describeWithDb(
       const deckB = await makeStoryDeck(pair!.mine);
       await addCardType({ idDeck: deckA }, "Cleric");
       await expect(
-        refused(addCardType({ idDeck: deckA }, "Cleric")),
+        refused(suite, (x) => addCardType({ idDeck: deckA }, "Cleric", x)),
       ).rejects.toThrow(/s_card_types_id_deck_type_title_key/);
       await addCardType({ idDeck: deckB }, "Cleric");
     });

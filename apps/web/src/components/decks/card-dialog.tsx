@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import {
   Button,
@@ -23,8 +23,15 @@ import {
   type CardFormInput,
   type CardFormValues,
 } from "@/lib/deck-schemas";
+import { rollProblems, type NeedStats } from "@/lib/card-rolls";
 import { applyActionErrors } from "@/lib/forms";
-import { sa_saveCard, type Deck, type DeckCardData } from "./actions";
+import {
+  sa_listRollStats,
+  sa_saveCard,
+  type Deck,
+  type DeckCardData,
+} from "./actions";
+import { CardRollsField } from "./card-rolls-field";
 
 // Keyed as the action answers: the card type's field is idCardType.
 const FIELDS = [
@@ -39,6 +46,11 @@ const FIELDS = [
   "faceImageUrl",
   "properties",
 ] as const;
+
+// A roll's own fields come back keyed "rolls.<row>.<field>".
+const isCardField = (key: string) =>
+  (FIELDS as readonly string[]).includes(key) ||
+  /^rolls\.\d+\.(label|dice|stat)$/.test(key);
 
 type Props = {
   /** The deck the card is in; its owner says whose tables the card is saved to. */
@@ -64,6 +76,22 @@ type Props = {
 export function CardDialog({ deck, cardTypes, card, onSaved, onClose }: Props) {
   const idStory = "idStory" in deck.owner ? deck.owner.idStory : null;
   const [saved, setSaved] = useState<DeckCardData | null>(card ?? null);
+  // The stats the deck's needs offer a roll; null until they are known, and
+  // none where they are not the caller's to read. Save waits for them, unless
+  // the load failed: then the rows keep what they hold, the client's roll
+  // check is skipped, and the server checks on save.
+  const [needs, setNeeds] = useState<NeedStats[] | null>(null);
+  const [needsFailed, setNeedsFailed] = useState(false);
+  useEffect(() => {
+    let current = true;
+    sa_listRollStats(deck.owner, deck.idDeck).then(
+      (answer) => current && setNeeds(answer ?? []),
+      () => current && setNeedsFailed(true),
+    );
+    return () => {
+      current = false;
+    };
+  }, [deck.owner, deck.idDeck]);
   const {
     register,
     control,
@@ -71,7 +99,42 @@ export function CardDialog({ deck, cardTypes, card, onSaved, onClose }: Props) {
     setError,
     formState: { errors, isSubmitting },
   } = useForm<CardFormInput, unknown, CardFormValues>({
-    resolver: zodResolver(cardFormSchema),
+    // The schema's refusals, with the rolls' against the deck's needs beside
+    // them, so one Save shows every row's problem.
+    resolver: async (values, context, options) => {
+      const result = await zodResolver(cardFormSchema)(
+        values,
+        context,
+        options,
+      );
+      const problems = needsFailed
+        ? {}
+        : rollProblems(
+            values.rolls.map((roll) => ({ ...roll, dice: roll.dice.trim() })),
+            needs ?? [],
+          );
+      if (Object.keys(problems).length === 0) return result;
+      const errors = { ...result.errors } as Record<string, unknown>;
+      // zod may put a message on the list itself: keep it beside the rows'.
+      const listError = Array.isArray(errors.rolls) ? undefined : errors.rolls;
+      const rolls: object[] = Array.isArray(errors.rolls) ? [...errors.rolls] : [];
+      for (const [key, message] of Object.entries(problems)) {
+        const [, index, field] = key.split(".");
+        const row = { ...(rolls[Number(index)] as object | undefined) } as Record<
+          string,
+          unknown
+        >;
+        row[field] ??= { type: "validate", message };
+        rolls[Number(index)] = row;
+      }
+      return {
+        values: {},
+        errors: {
+          ...errors,
+          rolls: Object.assign(rolls, listError ?? {}),
+        },
+      } as typeof result;
+    },
     defaultValues: {
       title: card?.title ?? "",
       description: card?.description ?? "",
@@ -88,9 +151,11 @@ export function CardDialog({ deck, cardTypes, card, onSaved, onClose }: Props) {
         card && Object.keys(card.properties).length > 0
           ? JSON.stringify(card.properties, null, 2)
           : "",
+      rolls: card?.rolls ?? [],
     },
   });
   const isSupply = deck.kind === "SUPPLY";
+  const formId = useId();
 
   async function save(values: CardFormValues) {
     try {
@@ -101,7 +166,7 @@ export function CardDialog({ deck, cardTypes, card, onSaved, onClose }: Props) {
         copies: isSupply ? values.copies : null,
       });
       if (!result.ok) {
-        applyActionErrors({ setError }, result.errors, FIELDS);
+        applyActionErrors({ setError }, result.errors, isCardField);
         return;
       }
       onSaved(result.card);
@@ -123,11 +188,11 @@ export function CardDialog({ deck, cardTypes, card, onSaved, onClose }: Props) {
         <Dialog.Backdrop />
         <Dialog.Positioner>
           <Dialog.Content>
-            <form onSubmit={handleSubmit(save)} noValidate>
-              <Dialog.Header>
-                <Dialog.Title>{card ? "Edit card" : "New card"}</Dialog.Title>
-              </Dialog.Header>
-              <Dialog.Body>
+            <Dialog.Header>
+              <Dialog.Title>{card ? "Edit card" : "New card"}</Dialog.Title>
+            </Dialog.Header>
+            <Dialog.Body>
+              <form id={formId} onSubmit={handleSubmit(save)} noValidate>
                 <Stack gap="4">
                   <FormError message={errors.root?.message} size="sm" />
                   <Field.Root invalid={!!errors.title}>
@@ -241,6 +306,13 @@ export function CardDialog({ deck, cardTypes, card, onSaved, onClose }: Props) {
                       {errors.counterMax?.message}
                     </Field.ErrorText>
                   </Field.Root>
+                  <CardRollsField
+                    control={control}
+                    register={register}
+                    errors={errors.rolls}
+                    needs={needs}
+                    loadFailed={needsFailed}
+                  />
                   <Field.Root invalid={!!errors.faceImageUrl}>
                     <Field.Label>Face image address</Field.Label>
                     <Input
@@ -291,22 +363,23 @@ export function CardDialog({ deck, cardTypes, card, onSaved, onClose }: Props) {
                       </Text>
                     ))}
                 </Stack>
-              </Dialog.Body>
-              <Dialog.Footer>
-                <Dialog.ActionTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={isSubmitting}
-                  >
-                    {saved && idStory !== null ? "Close" : "Cancel"}
-                  </Button>
-                </Dialog.ActionTrigger>
-                <Button type="submit" loading={isSubmitting}>
-                  Save
+              </form>
+            </Dialog.Body>
+            <Dialog.Footer>
+              <Dialog.ActionTrigger asChild>
+                <Button type="button" variant="outline" disabled={isSubmitting}>
+                  {saved && idStory !== null ? "Close" : "Cancel"}
                 </Button>
-              </Dialog.Footer>
-            </form>
+              </Dialog.ActionTrigger>
+              <Button
+                type="submit"
+                form={formId}
+                loading={isSubmitting}
+                disabled={needs === null && !needsFailed}
+              >
+                Save
+              </Button>
+            </Dialog.Footer>
           </Dialog.Content>
         </Dialog.Positioner>
       </Portal>

@@ -1,13 +1,13 @@
 import { describe, it, mock } from "node:test";
 import { expect } from "expect";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { pause } from "@/test/act";
 import { useDebouncedSearch } from "./use-debounced-search";
 
 // Real timers, kept short: fake timers would also have to drive React's
 // scheduler, and ten milliseconds is long enough to tell "waited" from "at
 // once" without slowing the suite.
 const DELAY = 30;
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A promise the test settles by hand, so a slow answer can arrive after a newer search. */
 function deferred<T>() {
@@ -40,7 +40,7 @@ describe("useDebouncedSearch", () => {
     // Two more keystrokes inside the pause: only the last asks.
     rerender({ key: "ab" });
     rerender({ key: "abc" });
-    await sleep(DELAY / 2);
+    await pause(DELAY / 2);
     expect(search.mock.callCount()).toBe(0);
 
     await waitFor(() => expect(results).toEqual(["found abc"]));
@@ -61,12 +61,12 @@ describe("useDebouncedSearch", () => {
       { initialProps: { key: "a" } },
     );
     // Let the first search be asked, then move on before it answers.
-    await sleep(DELAY * 2);
+    await pause(DELAY * 2);
     rerender({ key: "b" });
     await waitFor(() => expect(results).toEqual(["found b"]));
 
     await act(async () => first.resolve("found a"));
-    await sleep(DELAY);
+    await pause(DELAY);
     expect(results).toEqual(["found b"]);
   });
 
@@ -105,7 +105,7 @@ describe("useDebouncedSearch", () => {
       { initialProps: { key: "", enabled: false } },
     );
     expect(result.current.isSearching).toBe(false);
-    await sleep(DELAY * 2);
+    await pause(DELAY * 2);
     expect(search.mock.callCount()).toBe(0);
 
     rerender({ key: "a", enabled: true });
@@ -113,7 +113,7 @@ describe("useDebouncedSearch", () => {
     rerender({ key: "", enabled: false });
     expect(result.current.isSearching).toBe(false);
     await act(async () => pending.resolve("found a"));
-    await sleep(DELAY);
+    await pause(DELAY);
     expect(results).toEqual([]);
   });
 
@@ -128,12 +128,12 @@ describe("useDebouncedSearch", () => {
 
     // A change of tab with the same text asks without the pause.
     rerender({ key: "tab2|", typed: "" });
-    await sleep(DELAY / 3);
+    await pause(DELAY / 3);
     expect(search.mock.callCount()).toBe(2);
 
     // A keystroke waits.
     rerender({ key: "tab2|x", typed: "x" });
-    await sleep(DELAY / 3);
+    await pause(DELAY / 3);
     expect(search.mock.callCount()).toBe(2);
     await waitFor(() => expect(search.mock.callCount()).toBe(3));
   });

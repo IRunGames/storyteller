@@ -4,7 +4,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { clearToasts } from "@/test/act";
+import { Toaster } from "@/components/ui/toaster";
 import type { StatBlockDefinition, StatDefinition } from "@/lib/stat-blocks";
 import {
   StatBlockDefinitionEditor,
@@ -241,7 +242,7 @@ describe("StatBlockDefinitionEditor", () => {
     save.mock.mockImplementation(async () => ({ ok: true }));
   });
 
-  afterEach(() => toaster.remove());
+  afterEach(clearToasts);
 
   it("starts with every group closed to its name, label and whether it repeats", async () => {
     const user = userEvent.setup();

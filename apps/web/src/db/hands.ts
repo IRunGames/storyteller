@@ -29,6 +29,7 @@ import {
   type HandLayout,
   type HandOwner,
 } from "@/lib/hand-schemas";
+import { readStatBlockNeeds } from "@/lib/card-rolls";
 import type { DrawableCard, HandDeck } from "@/lib/hands";
 
 // A hand as the table reads it, and what is left in a story's deck. A story
@@ -46,6 +47,10 @@ export type HandCard = DeckCardData & {
   idCard: number;
   isTapped: boolean;
   counter: number | null;
+  /** Active: the dealt copy is selected and its deck card still allows it (Call 9). */
+  isSelected: boolean;
+  /** The slot of the hand the card sits in, as stored; null when it is in none. */
+  slot: string | null;
 };
 
 export type Hand = {
@@ -56,6 +61,7 @@ export type Hand = {
   layout: HandLayout;
   state: "open" | "closed" | null;
   idDeck: number | null;
+  slots: string[];
   cards: HandCard[];
   /** The home deck and every deck a card of the hand comes from: all of them the hand's story's. */
   decks: HandDeck[];
@@ -78,6 +84,7 @@ function toHandDeck(row: typeof decks.$inferSelect): HandDeck {
       sortColumn: row.sortColumn as DeckOrder["sortColumn"],
       sortDescending: row.sortDescending,
     },
+    statBlockNeeds: readStatBlockNeeds(row.statBlockNeeds),
   };
 }
 
@@ -106,6 +113,8 @@ function dealtCardColumns(idStory: number) {
     idCard: cards.idCard,
     isTapped: cards.isTapped,
     counter: cards.counter,
+    isSelected: cards.isSelected,
+    slot: cards.slot,
   };
 }
 
@@ -113,23 +122,40 @@ type DealtCardRow = DeckCardRow & {
   idCard: number;
   isTapped: boolean;
   counter: number | null;
+  isSelected: boolean;
+  slot: string | null;
 };
 
 function toHandCard({
   idCard,
   isTapped,
   counter,
+  isSelected,
+  slot,
   ...deckCard
 }: DealtCardRow): HandCard {
-  return { ...toDeckCardData(deckCard), idCard, isTapped, counter };
+  const data = toDeckCardData(deckCard);
+  return {
+    ...data,
+    idCard,
+    isTapped,
+    counter,
+    // A deck card made not selectable leaves its copies' flag as it was.
+    isSelected: isSelected && data.isSelectable,
+    slot,
+  };
 }
 
 /** The hands of the given rows, with their cards and decks, in the rows' order. */
-async function assemble(rows: HandRow[], canEdit: boolean): Promise<Hand[]> {
+async function assemble(
+  rows: HandRow[],
+  canEdit: boolean,
+  executor: Tx | typeof db,
+): Promise<Hand[]> {
   if (!rows.length) return [];
   // The rows are one owner's hands (readHands) or a single hand (readHand),
   // so one story's, and every card in them is of that story's decks.
-  const cardRows = await db
+  const cardRows = await executor
     .select({ ...dealtCardColumns(rows[0].idStory), idHand: cards.idHand })
     .from(cards)
     .innerJoin(deckCards, eq(deckCards.idDeckCard, cards.idDeckCard))
@@ -145,7 +171,7 @@ async function assemble(rows: HandRow[], canEdit: boolean): Promise<Hand[]> {
   const deckIds = new Set<number>(cardRows.map((row) => row.idDeck));
   for (const row of rows) if (row.idDeck !== null) deckIds.add(row.idDeck);
   const deckRows = deckIds.size
-    ? await db
+    ? await executor
         .select()
         .from(decks)
         .where(inArray(decks.idDeck, [...deckIds]))
@@ -174,6 +200,7 @@ async function assemble(rows: HandRow[], canEdit: boolean): Promise<Hand[]> {
           ? row.handState
           : null,
       idDeck: row.idDeck,
+      slots: row.slots,
       cards: own.map(({ idHand: _idHand, ...card }) => toHandCard(card)),
       decks: [...ids].flatMap((id) => handDecks.get(id) ?? []),
       canEdit,
@@ -181,8 +208,8 @@ async function assemble(rows: HandRow[], canEdit: boolean): Promise<Hand[]> {
   });
 }
 
-const handRows = () =>
-  db
+const handRows = (executor: Tx | typeof db) =>
+  executor
     .select({ ...getTableColumns(hands), layoutTitle: sHandTypes.typeTitle })
     .from(hands)
     .innerJoin(sHandTypes, eq(sHandTypes.idHandType, hands.idHandType));
@@ -192,23 +219,26 @@ export async function readHands(
   owner: HandOwner,
   canEdit: boolean,
 ): Promise<Hand[]> {
-  const rows = await handRows()
+  const rows = await handRows(db)
     .where(
       "idElement" in owner
         ? eq(hands.idElement, owner.idElement)
         : eq(hands.idSceneElement, owner.idSceneElement),
     )
     .orderBy(asc(hands.sortOrder), asc(hands.idHand));
-  return assemble(rows, canEdit);
+  return assemble(rows, canEdit, db);
 }
 
-/** One hand, or null when there is none of that id. */
+/** One hand, or null when there is none of that id. An action passes its transaction to read under its locks. */
 export async function readHand(
   idHand: number,
   canEdit: boolean,
+  executor: Tx | typeof db = db,
 ): Promise<Hand | null> {
-  const rows = await handRows().where(eq(hands.idHand, idHand)).limit(1);
-  return (await assemble(rows, canEdit))[0] ?? null;
+  const rows = await handRows(executor)
+    .where(eq(hands.idHand, idHand))
+    .limit(1);
+  return (await assemble(rows, canEdit, executor))[0] ?? null;
 }
 
 /**

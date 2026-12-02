@@ -16,7 +16,8 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
-import { Toaster, toaster } from "@/components/ui/toaster";
+import { clearToasts, pause, settle } from "@/test/act";
+import { Toaster } from "@/components/ui/toaster";
 import { mockNavigation, mockRouter } from "@/test/mocks";
 
 const requireHere = createRequire(__filename);
@@ -172,9 +173,7 @@ describe("AttachmentListField", () => {
     sa_setAttachmentTags.mock.mockImplementation(async () => {});
   });
 
-  afterEach(() => {
-    toaster.remove();
-  });
+  afterEach(clearToasts);
 
   /** Presses the one card's trashcan button and confirms in the popover it opens. */
   async function confirmRemove(user: ReturnType<typeof userEvent.setup>) {
@@ -533,10 +532,11 @@ describe("AttachmentListField", () => {
     box.remove();
   });
 
-  it("draws nothing while the page's box is not there yet", () => {
+  it("draws nothing while the page's box is not there yet", async () => {
     const { container } = renderWithProviders(
       <AttachmentListField kind="STORY_SCENE" idExternal={SCENE_ID} addTarget={null} />,
     );
+    await settle();
 
     expect(screen.queryByRole("textbox", { name: /link/i })).not.toBeInTheDocument();
     expect(container.querySelector('input[type="file"]')).toBeNull();
@@ -929,7 +929,7 @@ describe("AttachmentListField", () => {
     );
 
     // Give any stray effect a turn to run before asserting its absence.
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await pause(0);
     expect(sa_listAttachments.mock.callCount()).toBe(0);
   });
 
