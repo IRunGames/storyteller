@@ -5,9 +5,11 @@ import { StoryDetails } from "./story-details";
 import { sa_listStatusOptions } from "@/components/status/actions";
 import {
   sa_getStory,
+  sa_getStorySystemDecks,
   sa_listStoryPlayers,
   sa_listStorySessions,
 } from "@/components/stories/actions";
+import { sa_listDecks } from "@/components/decks/actions";
 import { sa_getStoryStatBlockDefinition } from "./actions";
 
 // An annotated picture's players' copy is rendered after the annotator's
@@ -26,15 +28,20 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
   const idStory = parseRouteId(id);
   if (idStory === null) notFound();
 
-  const [story, players, sessions, sessionStatusOptions, statBlock] = await Promise.all([
-    sa_getStory(idStory),
-    sa_listStoryPlayers(idStory),
-    sa_listStorySessions(idStory, 0),
-    // The story_sessions workflow, so the rows here read the same as the
-    // Prep Work timeline: a status pill rather than a word.
-    sa_listStatusOptions("story_sessions"),
-    sa_getStoryStatBlockDefinition(idStory),
-  ]);
+  const [story, players, sessions, sessionStatusOptions, statBlock, decks, systemDecks] =
+    await Promise.all([
+      sa_getStory(idStory),
+      sa_listStoryPlayers(idStory),
+      sa_listStorySessions(idStory, 0),
+      // The story_sessions workflow, so the rows here read the same as the
+      // Prep Work timeline: a status pill rather than a word.
+      sa_listStatusOptions("story_sessions"),
+      sa_getStoryStatBlockDefinition(idStory),
+      // The storyteller's alone: both answer nothing for anyone else, and the
+      // Decks section is drawn only for the storyteller.
+      sa_listDecks({ idStory }),
+      sa_getStorySystemDecks(idStory),
+    ]);
   if (!story) notFound();
 
   return (
@@ -44,6 +51,8 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
       sessions={sessions}
       sessionStatusOptions={sessionStatusOptions}
       statBlock={statBlock}
+      decks={decks}
+      systemDecks={systemDecks}
     />
   );
 }

@@ -6,8 +6,8 @@ import { renderWithProviders } from "@/test/render";
 import type { Deck, DesignChoice } from "@/components/decks/actions";
 
 // The page is a server component: its gate and its reads are mocked, and the
-// deck editor under it is stood in for by one that shows what it was given,
-// since the editor has its own test.
+// table under it is stood in for by one that shows what it was given, since
+// the table has its own test.
 const spells = { idDeck: -1, name: "Basic D&D Spells" } as Deck;
 const loot = { idDeck: -2, name: "Loot" } as Deck;
 const designs: DesignChoice[] = [
@@ -37,6 +37,9 @@ describe("DeckDesignsPage", () => {
         notFound: () => {
           throw new Error("notFound");
         },
+        redirect: (href: string) => {
+          throw new Error(`redirect ${href}`);
+        },
       },
     });
     mock.module("@/lib/authorize", {
@@ -50,9 +53,9 @@ describe("DeckDesignsPage", () => {
     mock.module("@/components/stories/actions", {
       namedExports: { sa_listSystems: async () => systems },
     });
-    mock.module("@/components/decks/deck-editor", {
+    mock.module("./deck-designs-admin", {
       namedExports: {
-        DeckEditor: (props: object) => <pre>{JSON.stringify(props)}</pre>,
+        DeckDesignsAdmin: (props: object) => <pre>{JSON.stringify(props)}</pre>,
       },
     });
     ({ default: DeckDesignsPage } = await import("./page"));
@@ -63,30 +66,28 @@ describe("DeckDesignsPage", () => {
     sa_listDecks.mock.resetCalls();
   });
 
-  const editorProps = () =>
-    JSON.parse(screen.getByText(/"owner"/).textContent ?? "{}");
+  it("lists the deck designs, each with the systems whose sets hold it", async () => {
+    renderWithProviders(await DeckDesignsPage({ searchParams: Promise.resolve({}) }));
 
-  it("edits the deck designs, opening the one a link names, each with the systems whose sets hold it", async () => {
-    renderWithProviders(
-      await DeckDesignsPage({ searchParams: Promise.resolve({ deck: "-1" }) }),
-    );
-
-    expect(
-      screen.getByRole("heading", { name: "Deck designs" }),
-    ).toBeInTheDocument();
     expect(sa_listDecks.mock.calls[0].arguments).toEqual([{ design: true }]);
-    expect(editorProps()).toEqual({
-      owner: { design: true },
-      decks: [spells, loot],
-      initialDeckId: -1,
-      inSets: { "-1": ["Basic D&D", "Rules Cyclopedia"] },
+    expect(JSON.parse(screen.getByText(/"initial"/).textContent ?? "{}")).toEqual({
+      initial: [
+        { ...spells, sets: ["Basic D&D", "Rules Cyclopedia"] },
+        { ...loot, sets: [] },
+      ],
     });
+  });
+
+  it("sends an old ?deck= link to that design's own page", async () => {
+    await expect(
+      DeckDesignsPage({ searchParams: Promise.resolve({ deck: "-1" }) }),
+    ).rejects.toThrow("redirect /admin/decks/-1");
   });
 
   it("is for administrators only", async () => {
     userType = 3;
-    await expect(
-      DeckDesignsPage({ searchParams: Promise.resolve({}) }),
-    ).rejects.toThrow("notFound");
+    await expect(DeckDesignsPage({ searchParams: Promise.resolve({}) })).rejects.toThrow(
+      "notFound",
+    );
   });
 });

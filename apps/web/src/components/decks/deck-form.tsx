@@ -5,8 +5,11 @@ import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   Button,
+  Card,
   Dialog,
   Field,
+  Grid,
+  Heading,
   HStack,
   Input,
   NativeSelect,
@@ -30,13 +33,9 @@ import {
 } from "@/lib/deck-schemas";
 import type { ShownNeed } from "@/lib/card-rolls";
 import { applyActionErrors } from "@/lib/forms";
-import {
-  sa_listStatBlockChoices,
-  sa_saveDeck,
-  type Deck,
-  type StatBlockChoice,
-} from "./actions";
+import { sa_listStatBlockChoices, sa_saveDeck, type Deck, type StatBlockChoice } from "./actions";
 import { CardTypesSection } from "./card-types-section";
+import { HandTemplatesSection } from "./hand-templates-section";
 import { StatBlockNeedsField } from "./stat-block-needs-field";
 
 const FIELDS = [
@@ -65,6 +64,23 @@ function firstNeedMessage(errors: unknown): string | undefined {
   return undefined;
 }
 
+/** The form's fields for a deck, or a new deck's: Sort by tags, no list, Title ascending. */
+function formValues(deck?: Deck): DeckFields {
+  return {
+    name: deck?.name ?? "",
+    description: deck?.description ?? "",
+    kind: deck?.kind ?? "STANDARD",
+    spentReturnsDirectly: deck?.spentReturnsDirectly ?? false,
+    statBlockNeeds: deck?.statBlockNeeds ?? [],
+    ...(deck?.order ?? {
+      sortByTags: true,
+      sortTags: [],
+      sortColumn: "title",
+      sortDescending: false,
+    }),
+  };
+}
+
 type Props = {
   /** Whose deck a new one is: the designs, or a story's. */
   owner: DeckOwner;
@@ -73,15 +89,22 @@ type Props = {
   /** The tags the deck's cards carry, offered when adding a sort tag. */
   knownTags: string[];
   onSaved: (deck: Deck) => void;
-  /** A card type of the deck was added, changed or deleted, which its cards and version follow. */
+  /** A card type or hand template of the deck was added, changed or deleted, which its cards and version follow. */
   onCardTypesChanged?: () => void;
-  onClose: () => void;
+  /**
+   * A dialog opened over the page by default, as a story's Decks page opens
+   * it; a card in the page's flow, always open, as a design's page holds it.
+   */
+  variant?: "dialog" | "card";
+  /** The dialog was closed; a card is never closed. */
+  onClose?: () => void;
 };
 
 /**
  * The dialog for a deck's own settings: name, kind, text, and how its cards
  * are ordered (Sort cards), and under them the deck's card types
- * (CardTypesSection), which are saved as they change rather than with Save.
+ * (CardTypesSection) and its hand templates (HandTemplatesSection), which
+ * are saved as they change rather than with Save.
  * It is mounted when opened and unmounted when closed, so each opening
  * starts from the deck as it now is rather than from whatever an earlier
  * opening left in the form. A new deck stays open after its first save, now
@@ -91,6 +114,11 @@ type Props = {
  * when the form's kind is Supply, and saved as off otherwise. The settings
  * are a form of their own, which the footer's Save submits by its id, so the
  * card types' own forms beside it are not nested in it.
+ *
+ * As a card (a design's page) the settings and the card types sit side by
+ * side on a wide screen, and the card stays where it is after a save: the
+ * form is reset to what was saved, so it reads as unchanged again. A new
+ * deck's page goes to the deck's own page on its first save (onSaved).
  */
 export function DeckForm({
   owner,
@@ -98,6 +126,7 @@ export function DeckForm({
   knownTags,
   onSaved,
   onCardTypesChanged,
+  variant = "dialog",
   onClose,
 }: Props) {
   const formId = useId();
@@ -109,22 +138,11 @@ export function DeckForm({
     control,
     handleSubmit,
     setError,
+    reset,
     formState: { errors, isSubmitting },
   } = useForm<DeckFields>({
     resolver: zodResolver(deckFieldsSchema),
-    defaultValues: {
-      name: deck?.name ?? "",
-      description: deck?.description ?? "",
-      kind: deck?.kind ?? "STANDARD",
-      spentReturnsDirectly: deck?.spentReturnsDirectly ?? false,
-      statBlockNeeds: deck?.statBlockNeeds ?? [],
-      ...(deck?.order ?? {
-        sortByTags: true,
-        sortTags: [],
-        sortColumn: "title",
-        sortDescending: false,
-      }),
-    },
+    defaultValues: formValues(deck),
   });
   // What a need may be picked from: null while loading, [] when it cannot be
   // read (not allowed); a load that failed is its own state.
@@ -151,8 +169,7 @@ export function DeckForm({
         owner: saved?.owner ?? owner,
         idDeck: saved?.idDeck,
         ...values,
-        spentReturnsDirectly:
-          values.kind === "SUPPLY" && values.spentReturnsDirectly,
+        spentReturnsDirectly: values.kind === "SUPPLY" && values.spentReturnsDirectly,
       });
       if (!result.ok) {
         applyActionErrors({ setError }, result.errors, isFormField);
@@ -160,17 +177,224 @@ export function DeckForm({
       }
       onSaved(result.deck);
       toaster.create({ title: `${result.deck.name} saved.`, type: "success" });
-      if (saved) onClose();
+      if (variant === "card") {
+        reset(formValues(result.deck));
+        setSaved(result.deck);
+      } else if (saved) onClose?.();
       else setSaved(result.deck);
     } catch {
       setError("root", { message: "The deck could not be saved. Try again." });
     }
   }
 
+  const settings = (
+    <form id={formId} onSubmit={handleSubmit(save)} noValidate>
+      <Stack gap="4">
+        <FormError message={errors.root?.message} size="sm" />
+        <Field.Root invalid={!!errors.name}>
+          <Field.Label>Name</Field.Label>
+          <Input
+            autoComplete="off"
+            // A dialog opens on the name; a design's page opens on the deck
+            // itself, and only a new one has nothing to read before the name.
+            autoFocus={variant === "dialog" || !deck}
+            {...register("name")}
+          />
+          <Field.ErrorText>{errors.name?.message}</Field.ErrorText>
+        </Field.Root>
+        <Field.Root invalid={!!errors.kind}>
+          <Field.Label>Kind</Field.Label>
+          <NativeSelect.Root>
+            <NativeSelect.Field {...register("kind")}>
+              <option value="STANDARD">Standard</option>
+              <option value="SUPPLY">Supply</option>
+            </NativeSelect.Field>
+            <NativeSelect.Indicator />
+          </NativeSelect.Root>
+          <Field.ErrorText>{errors.kind?.message}</Field.ErrorText>
+        </Field.Root>
+        <Field.Root invalid={!!errors.description}>
+          <Field.Label>Description</Field.Label>
+          <Textarea rows={3} {...register("description")} />
+          <Field.HelperText>Optional.</Field.HelperText>
+          <Field.ErrorText>{errors.description?.message}</Field.ErrorText>
+        </Field.Root>
+        {kind === "SUPPLY" && (
+          <Controller
+            control={control}
+            name="spentReturnsDirectly"
+            render={({ field }) => (
+              <Field.Root invalid={!!errors.spentReturnsDirectly}>
+                <Switch.Root
+                  name={field.name}
+                  checked={field.value}
+                  onCheckedChange={(details) => field.onChange(details.checked)}
+                >
+                  {/* Chakra renders a checkbox input; role="switch" is the ARIA
+                  pattern for an on/off toggle and what tests query. */}
+                  <Switch.HiddenInput role="switch" onBlur={field.onBlur} ref={field.ref} />
+                  <Switch.Control>
+                    <Switch.Thumb />
+                  </Switch.Control>
+                  <Switch.Label>Spent cards return directly</Switch.Label>
+                </Switch.Root>
+                <Field.HelperText>
+                  A spent card goes straight back into the supply instead of to the discard pile.
+                </Field.HelperText>
+                <Field.ErrorText>{errors.spentReturnsDirectly?.message}</Field.ErrorText>
+              </Field.Root>
+            )}
+          />
+        )}
+
+        <Stack gap="3" role="group" aria-labelledby="deck-sort-heading">
+          <Text id="deck-sort-heading" fontWeight="semibold">
+            Sort cards
+          </Text>
+          <Controller
+            control={control}
+            name="sortByTags"
+            render={({ field }) => (
+              <Switch.Root
+                name={field.name}
+                checked={field.value}
+                onCheckedChange={(details) => field.onChange(details.checked)}
+              >
+                <Switch.HiddenInput role="switch" onBlur={field.onBlur} ref={field.ref} />
+                <Switch.Control>
+                  <Switch.Thumb />
+                </Switch.Control>
+                <Switch.Label>Sort by tags</Switch.Label>
+              </Switch.Root>
+            )}
+          />
+          {sortByTags && (
+            <Controller
+              control={control}
+              name="sortTags"
+              render={({ field }) => (
+                <SortTagsField
+                  value={field.value}
+                  onChange={field.onChange}
+                  suggestions={knownTags}
+                  error={errors.sortTags?.message}
+                />
+              )}
+            />
+          )}
+          <Field.Root invalid={!!errors.sortColumn}>
+            <Field.Label>Sort by</Field.Label>
+            <NativeSelect.Root>
+              <NativeSelect.Field {...register("sortColumn")}>
+                {SORT_COLUMNS.map((column) => (
+                  <option key={column} value={column}>
+                    {SORT_LABELS[column]}
+                  </option>
+                ))}
+              </NativeSelect.Field>
+              <NativeSelect.Indicator />
+            </NativeSelect.Root>
+            <Field.ErrorText>{errors.sortColumn?.message}</Field.ErrorText>
+          </Field.Root>
+          <Controller
+            control={control}
+            name="sortDescending"
+            render={({ field }) => (
+              <Field.Root invalid={!!errors.sortDescending}>
+                <Field.Label>Direction</Field.Label>
+                <NativeSelect.Root>
+                  <NativeSelect.Field
+                    name={field.name}
+                    value={field.value ? "desc" : "asc"}
+                    onBlur={field.onBlur}
+                    ref={field.ref}
+                    onChange={(event) => field.onChange(event.target.value === "desc")}
+                  >
+                    <option value="asc">Ascending</option>
+                    <option value="desc">Descending</option>
+                  </NativeSelect.Field>
+                  <NativeSelect.Indicator />
+                </NativeSelect.Root>
+                <Field.ErrorText>{errors.sortDescending?.message}</Field.ErrorText>
+              </Field.Root>
+            )}
+          />
+        </Stack>
+        <Controller
+          control={control}
+          name="statBlockNeeds"
+          render={({ field }) => (
+            <StatBlockNeedsField
+              value={field.value as ShownNeed[]}
+              onChange={field.onChange}
+              owner={saved?.owner ?? owner}
+              choices={choices}
+              loadFailed={choicesFailed}
+              error={
+                errors.statBlockNeeds?.message ??
+                errors.statBlockNeeds?.root?.message ??
+                firstNeedMessage(errors.statBlockNeeds)
+              }
+            />
+          )}
+        />
+      </Stack>
+    </form>
+  );
+  // A deck's card types and hand templates belong to a deck that exists.
+  const cardTypes = saved ? (
+    <Stack gap="6">
+      <CardTypesSection owner={saved.owner} idDeck={saved.idDeck} onChanged={onCardTypesChanged} />
+      <HandTemplatesSection
+        owner={saved.owner}
+        idDeck={saved.idDeck}
+        onChanged={onCardTypesChanged}
+      />
+    </Stack>
+  ) : (
+    <Stack gap="6">
+      <Stack gap="2">
+        <Text fontWeight="semibold">Card types</Text>
+        <Text textStyle="sm" color="fg.muted">
+          Card types can be added once the deck is saved.
+        </Text>
+      </Stack>
+      <Stack gap="2">
+        <Text fontWeight="semibold">Hand templates</Text>
+        <Text textStyle="sm" color="fg.muted">
+          Hand templates can be added once the deck is saved.
+        </Text>
+      </Stack>
+    </Stack>
+  );
+
+  if (variant === "card") {
+    return (
+      <Card.Root>
+        <Card.Header>
+          <Heading size="md">Details</Heading>
+        </Card.Header>
+        <Card.Body>
+          <Grid templateColumns={{ base: "1fr", lg: "minmax(0, 3fr) minmax(0, 2fr)" }} gap="8">
+            <Stack gap="4">
+              {settings}
+              <HStack justify="flex-end">
+                <Button type="submit" form={formId} size="sm" loading={isSubmitting}>
+                  Save details
+                </Button>
+              </HStack>
+            </Stack>
+            {cardTypes}
+          </Grid>
+        </Card.Body>
+      </Card.Root>
+    );
+  }
+
   return (
     <Dialog.Root
       open
-      onOpenChange={(details) => !details.open && onClose()}
+      onOpenChange={(details) => !details.open && onClose?.()}
       scrollBehavior="inside"
     >
       <Portal>
@@ -182,199 +406,8 @@ export function DeckForm({
             </Dialog.Header>
             <Dialog.Body>
               <Stack gap="6">
-                <form id={formId} onSubmit={handleSubmit(save)} noValidate>
-                  <Stack gap="4">
-                    <FormError message={errors.root?.message} size="sm" />
-                    <Field.Root invalid={!!errors.name}>
-                      <Field.Label>Name</Field.Label>
-                      <Input
-                        autoComplete="off"
-                        autoFocus
-                        {...register("name")}
-                      />
-                      <Field.ErrorText>{errors.name?.message}</Field.ErrorText>
-                    </Field.Root>
-                    <Field.Root invalid={!!errors.kind}>
-                      <Field.Label>Kind</Field.Label>
-                      <NativeSelect.Root>
-                        <NativeSelect.Field {...register("kind")}>
-                          <option value="STANDARD">Standard</option>
-                          <option value="SUPPLY">Supply</option>
-                        </NativeSelect.Field>
-                        <NativeSelect.Indicator />
-                      </NativeSelect.Root>
-                      <Field.ErrorText>{errors.kind?.message}</Field.ErrorText>
-                    </Field.Root>
-                    <Field.Root invalid={!!errors.description}>
-                      <Field.Label>Description</Field.Label>
-                      <Textarea rows={3} {...register("description")} />
-                      <Field.HelperText>Optional.</Field.HelperText>
-                      <Field.ErrorText>
-                        {errors.description?.message}
-                      </Field.ErrorText>
-                    </Field.Root>
-                    {kind === "SUPPLY" && (
-                      <Controller
-                        control={control}
-                        name="spentReturnsDirectly"
-                        render={({ field }) => (
-                          <Field.Root invalid={!!errors.spentReturnsDirectly}>
-                            <Switch.Root
-                              name={field.name}
-                              checked={field.value}
-                              onCheckedChange={(details) =>
-                                field.onChange(details.checked)
-                              }
-                            >
-                              {/* Chakra renders a checkbox input; role="switch" is the ARIA
-                              pattern for an on/off toggle and what tests query. */}
-                              <Switch.HiddenInput
-                                role="switch"
-                                onBlur={field.onBlur}
-                                ref={field.ref}
-                              />
-                              <Switch.Control>
-                                <Switch.Thumb />
-                              </Switch.Control>
-                              <Switch.Label>
-                                Spent cards return directly
-                              </Switch.Label>
-                            </Switch.Root>
-                            <Field.HelperText>
-                              A spent card goes straight back into the supply
-                              instead of to the discard pile.
-                            </Field.HelperText>
-                            <Field.ErrorText>
-                              {errors.spentReturnsDirectly?.message}
-                            </Field.ErrorText>
-                          </Field.Root>
-                        )}
-                      />
-                    )}
-
-                    <Stack
-                      gap="3"
-                      role="group"
-                      aria-labelledby="deck-sort-heading"
-                    >
-                      <Text id="deck-sort-heading" fontWeight="semibold">
-                        Sort cards
-                      </Text>
-                      <Controller
-                        control={control}
-                        name="sortByTags"
-                        render={({ field }) => (
-                          <Switch.Root
-                            name={field.name}
-                            checked={field.value}
-                            onCheckedChange={(details) =>
-                              field.onChange(details.checked)
-                            }
-                          >
-                            <Switch.HiddenInput
-                              role="switch"
-                              onBlur={field.onBlur}
-                              ref={field.ref}
-                            />
-                            <Switch.Control>
-                              <Switch.Thumb />
-                            </Switch.Control>
-                            <Switch.Label>Sort by tags</Switch.Label>
-                          </Switch.Root>
-                        )}
-                      />
-                      {sortByTags && (
-                        <Controller
-                          control={control}
-                          name="sortTags"
-                          render={({ field }) => (
-                            <SortTagsField
-                              value={field.value}
-                              onChange={field.onChange}
-                              suggestions={knownTags}
-                              error={errors.sortTags?.message}
-                            />
-                          )}
-                        />
-                      )}
-                      <Field.Root invalid={!!errors.sortColumn}>
-                        <Field.Label>Sort by</Field.Label>
-                        <NativeSelect.Root>
-                          <NativeSelect.Field {...register("sortColumn")}>
-                            {SORT_COLUMNS.map((column) => (
-                              <option key={column} value={column}>
-                                {SORT_LABELS[column]}
-                              </option>
-                            ))}
-                          </NativeSelect.Field>
-                          <NativeSelect.Indicator />
-                        </NativeSelect.Root>
-                        <Field.ErrorText>
-                          {errors.sortColumn?.message}
-                        </Field.ErrorText>
-                      </Field.Root>
-                      <Controller
-                        control={control}
-                        name="sortDescending"
-                        render={({ field }) => (
-                          <Field.Root invalid={!!errors.sortDescending}>
-                            <Field.Label>Direction</Field.Label>
-                            <NativeSelect.Root>
-                              <NativeSelect.Field
-                                name={field.name}
-                                value={field.value ? "desc" : "asc"}
-                                onBlur={field.onBlur}
-                                ref={field.ref}
-                                onChange={(event) =>
-                                  field.onChange(event.target.value === "desc")
-                                }
-                              >
-                                <option value="asc">Ascending</option>
-                                <option value="desc">Descending</option>
-                              </NativeSelect.Field>
-                              <NativeSelect.Indicator />
-                            </NativeSelect.Root>
-                            <Field.ErrorText>
-                              {errors.sortDescending?.message}
-                            </Field.ErrorText>
-                          </Field.Root>
-                        )}
-                      />
-                    </Stack>
-                    <Controller
-                      control={control}
-                      name="statBlockNeeds"
-                      render={({ field }) => (
-                        <StatBlockNeedsField
-                          value={field.value as ShownNeed[]}
-                          onChange={field.onChange}
-                          owner={saved?.owner ?? owner}
-                          choices={choices}
-                          loadFailed={choicesFailed}
-                          error={
-                            errors.statBlockNeeds?.message ??
-                            errors.statBlockNeeds?.root?.message ??
-                            firstNeedMessage(errors.statBlockNeeds)
-                          }
-                        />
-                      )}
-                    />
-                  </Stack>
-                </form>
-                {saved ? (
-                  <CardTypesSection
-                    owner={saved.owner}
-                    idDeck={saved.idDeck}
-                    onChanged={onCardTypesChanged}
-                  />
-                ) : (
-                  <Stack gap="2">
-                    <Text fontWeight="semibold">Card types</Text>
-                    <Text textStyle="sm" color="fg.muted">
-                      Card types can be added once the deck is saved.
-                    </Text>
-                  </Stack>
-                )}
+                {settings}
+                {cardTypes}
               </Stack>
             </Dialog.Body>
             <Dialog.Footer>
@@ -488,11 +521,7 @@ function SortTagsField({
               <option key={tag} value={tag} />
             ))}
         </datalist>
-        <IconButtonWithTooltip
-          label="Add sort tag"
-          portalled={false}
-          onClick={add}
-        >
+        <IconButtonWithTooltip label="Add sort tag" portalled={false} onClick={add}>
           <Plus />
         </IconButtonWithTooltip>
       </HStack>

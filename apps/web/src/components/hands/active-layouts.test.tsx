@@ -48,12 +48,9 @@ const card = (over: Partial<HandCard> = {}): HandCard => ({
   ...over,
 });
 
-const A = (over: Partial<HandCard> = {}) =>
-  card({ idCard: 11, id: 1, title: "A", ...over });
-const B = (over: Partial<HandCard> = {}) =>
-  card({ idCard: 12, id: 2, title: "B", ...over });
-const C = (over: Partial<HandCard> = {}) =>
-  card({ idCard: 13, id: 3, title: "C", ...over });
+const A = (over: Partial<HandCard> = {}) => card({ idCard: 11, id: 1, title: "A", ...over });
+const B = (over: Partial<HandCard> = {}) => card({ idCard: 12, id: 2, title: "B", ...over });
+const C = (over: Partial<HandCard> = {}) => card({ idCard: 13, id: 3, title: "C", ...over });
 const X = (over: Partial<HandCard> = {}) =>
   card({ idCard: 14, id: 4, title: "X", isSelectable: false, ...over });
 
@@ -68,20 +65,19 @@ const hand = (over: Partial<Hand> = {}): Hand => ({
   slots: [],
   cards: [A(), B(), C(), X()],
   decks: [home],
+  template: null,
   canEdit: true,
   ...over,
 });
 
 const ok = (h: Hand) => ({ ok: true as const, hand: h });
 
-const sa_setCardSelected = mock.fn(
-  async (_id: number, _selected: boolean): Promise<unknown> => ok(hand()),
+const sa_setCardSelected = mock.fn(async (_id: number, _selected: boolean): Promise<unknown> =>
+  ok(hand()),
 );
-const sa_stepTrack = mock.fn(
-  async (_id: number, _delta: -1 | 1): Promise<unknown> => ok(hand()),
-);
-const sa_setCardSlot = mock.fn(
-  async (_id: number, _slot: string | null): Promise<unknown> => ok(hand()),
+const sa_stepTrack = mock.fn(async (_id: number, _delta: -1 | 1): Promise<unknown> => ok(hand()));
+const sa_setCardSlot = mock.fn(async (_id: number, _slot: string | null): Promise<unknown> =>
+  ok(hand()),
 );
 const sa_listDecks = mock.fn(async (_owner: unknown) => [] as Deck[]);
 const any = mock.fn(async () => ok(hand()));
@@ -126,12 +122,7 @@ describe("Select, Track and Current effects layouts", () => {
 
   const renderHand = (h: Hand) => {
     renderWithProviders(
-      <HandView
-        hand={h}
-        idStory={3}
-        onChanged={() => {}}
-        onDeleted={() => {}}
-      />,
+      <HandView hand={h} idStory={3} onChanged={() => {}} onDeleted={() => {}} />,
     );
   };
   const group = (name: string) => screen.getByRole("group", { name });
@@ -149,13 +140,8 @@ describe("Select, Track and Current effects layouts", () => {
 
     it("choosing a card makes it active", async () => {
       renderHand(hand());
-      await userEvent.selectOptions(
-        screen.getByRole("combobox", { name: "Active card" }),
-        "B",
-      );
-      await waitFor(() =>
-        expect(sa_setCardSelected.mock.calls[0].arguments).toEqual([12, true]),
-      );
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Active card" }), "B");
+      await waitFor(() => expect(sa_setCardSelected.mock.calls[0].arguments).toEqual([12, true]));
     });
 
     it("disables the dropdown while a choice is being saved", async () => {
@@ -166,13 +152,9 @@ describe("Select, Track and Current effects layouts", () => {
       renderHand(hand());
       const select = screen.getByRole("combobox", { name: "Active card" });
       await userEvent.selectOptions(select, "B");
-      await waitFor(() =>
-        expect((select as HTMLSelectElement).disabled).toBe(true),
-      );
+      await waitFor(() => expect((select as HTMLSelectElement).disabled).toBe(true));
       finish(ok(hand()));
-      await waitFor(() =>
-        expect((select as HTMLSelectElement).disabled).toBe(false),
-      );
+      await waitFor(() => expect((select as HTMLSelectElement).disabled).toBe(false));
     });
 
     it("keeps showing the chosen card while it is being saved, and the saved one when refused", async () => {
@@ -197,30 +179,19 @@ describe("Select, Track and Current effects layouts", () => {
       renderHand(hand({ cards: [A(), B({ isSelected: true }), C(), X()] }));
       expect(within(group("B")).getByText("Active")).toBeDefined();
       expect(screen.queryByRole("group", { name: "A" })).toBeNull();
-      await userEvent.selectOptions(
-        screen.getByRole("combobox", { name: "Active card" }),
-        "None",
-      );
-      await waitFor(() =>
-        expect(sa_setCardSelected.mock.calls[0].arguments).toEqual([12, false]),
-      );
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Active card" }), "None");
+      await waitFor(() => expect(sa_setCardSelected.mock.calls[0].arguments).toEqual([12, false]));
     });
 
     it("lists a card that cannot be active under Other cards, with its buttons", () => {
       renderHand(hand());
-      expect(
-        screen.getByRole("heading", { name: "Other cards" }),
-      ).toBeDefined();
-      expect(
-        within(group("X")).getByRole("button", { name: "Discard" }),
-      ).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Other cards" })).toBeDefined();
+      expect(within(group("X")).getByRole("button", { name: "Discard" })).toBeDefined();
     });
 
     it("says so when no card can be active", () => {
       renderHand(hand({ cards: [X()] }));
-      expect(
-        screen.getByText("No selectable cards in this hand."),
-      ).toBeDefined();
+      expect(screen.getByText("No selectable cards in this hand.")).toBeDefined();
       expect(group("X")).toBeDefined();
     });
 
@@ -242,17 +213,14 @@ describe("Select, Track and Current effects layouts", () => {
   });
 
   describe("Track", () => {
-    const track = (over: Partial<Hand> = {}) =>
-      hand({ layout: "track", ...over });
+    const track = (over: Partial<Hand> = {}) => hand({ layout: "track", ...over });
 
     it("shows the active card and its place, and Next steps on the server", async () => {
       renderHand(track({ cards: [A(), B({ isSelected: true }), C(), X()] }));
       expect(within(group("B")).getByText("Active")).toBeDefined();
       expect(screen.getByText("2 of 3")).toBeDefined();
       await userEvent.click(screen.getByRole("button", { name: "Next card" }));
-      await waitFor(() =>
-        expect(sa_stepTrack.mock.calls[0].arguments).toEqual([10, 1]),
-      );
+      await waitFor(() => expect(sa_stepTrack.mock.calls[0].arguments).toEqual([10, 1]));
     });
 
     it("disables Previous at the start", () => {
@@ -274,9 +242,7 @@ describe("Select, Track and Current effects layouts", () => {
 
     it("lists the other cards", () => {
       renderHand(track());
-      expect(
-        within(group("X")).getByRole("button", { name: "Discard" }),
-      ).toBeDefined();
+      expect(within(group("X")).getByRole("button", { name: "Discard" })).toBeDefined();
     });
 
     it("lets a reader step a local view without saving", async () => {
@@ -295,26 +261,19 @@ describe("Select, Track and Current effects layouts", () => {
   });
 
   describe("Current effects", () => {
-    const current = (over: Partial<Hand> = {}) =>
-      hand({ layout: "current", ...over });
+    const current = (over: Partial<Hand> = {}) => hand({ layout: "current", ...over });
 
     it("turns an active card off from its chip", async () => {
       renderHand(current({ cards: [A({ isSelected: true }), B(), C(), X()] }));
       await userEvent.click(screen.getByRole("button", { name: "Turn off A" }));
-      await waitFor(() =>
-        expect(sa_setCardSelected.mock.calls[0].arguments).toEqual([11, false]),
-      );
+      await waitFor(() => expect(sa_setCardSelected.mock.calls[0].arguments).toEqual([11, false]));
     });
 
     it("opens Show all when none is active, and turns a card on inside its group", async () => {
       renderHand(current());
       expect(screen.getByRole("button", { name: "Hide all" })).toBeDefined();
-      await userEvent.click(
-        within(group("B")).getByRole("button", { name: "Turn on" }),
-      );
-      await waitFor(() =>
-        expect(sa_setCardSelected.mock.calls[0].arguments).toEqual([12, true]),
-      );
+      await userEvent.click(within(group("B")).getByRole("button", { name: "Turn on" }));
+      await waitFor(() => expect(sa_setCardSelected.mock.calls[0].arguments).toEqual([12, true]));
       const x = group("X");
       expect(within(x).queryByRole("button", { name: /Turn o/ })).toBeNull();
     });

@@ -35,19 +35,31 @@ const hand = (over: Partial<Hand> = {}): Hand => ({
   slots: [],
   cards: [],
   decks: [home],
+  template: null,
   canEdit: true,
   ...over,
 });
 
-const sa_listHands = mock.fn(
-  async (_owner: unknown): Promise<Hand[] | null> => [],
-);
+const sa_listHands = mock.fn(async (_owner: unknown): Promise<Hand[] | null> => []);
 const sa_saveHand = mock.fn(async (_input: unknown): Promise<unknown> => ({
   ok: true,
   hand: hand(),
 }));
 const none = async () => ({ ok: true as const, hand: hand() });
 const sa_listDecks = mock.fn(async (_owner: unknown) => [] as Deck[]);
+const sa_listHandTemplateChoices = mock.fn(async (_owner: unknown) => [
+  {
+    idDeck: 1,
+    deckName: "Abilities",
+    templates: [{ idHandTemplate: 21, name: "Spells", layout: "grid" as const, startingDraw: 0 }],
+  },
+]);
+const sa_addHandFromTemplate = mock.fn(async (_owner: unknown, _id: number): Promise<unknown> => ({
+  ok: true,
+  hand: hand({ idHand: 13, name: "Spells", template: { idHandTemplate: 21, name: "Spells" } }),
+  drawn: 0,
+  short: 0,
+}));
 
 const sa_heldStatBlocks = mock.fn(
   async (_owner: unknown, _from: unknown): Promise<string[] | null> => [],
@@ -75,6 +87,8 @@ describe("HandsSection", () => {
         sa_setCardSelected: none,
         sa_stepTrack: none,
         sa_setCardSlot: none,
+        sa_listHandTemplateChoices,
+        sa_addHandFromTemplate,
       },
     });
     mock.module("./roll-actions", {
@@ -92,9 +106,7 @@ describe("HandsSection", () => {
     sa_heldStatBlocks.mock.resetCalls();
   });
 
-  function show(
-    props: Partial<React.ComponentProps<typeof HandsSection>> = {},
-  ) {
+  function show(props: Partial<React.ComponentProps<typeof HandsSection>> = {}) {
     return renderWithProviders(
       <HandsSection
         idStory={3}
@@ -114,9 +126,7 @@ describe("HandsSection", () => {
     show();
     expect(await screen.findByText("Spell hand")).toBeTruthy();
     expect(screen.getByText("Loot hand")).toBeTruthy();
-    expect(
-      screen.getByRole("heading", { name: "Hands", level: 2 }),
-    ).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Hands", level: 2 })).toBeTruthy();
     expect(sa_listHands.mock.calls[0].arguments[0]).toEqual({ idElement: 4 });
   });
 
@@ -132,9 +142,7 @@ describe("HandsSection", () => {
     await user.click(screen.getByRole("button", { name: "New hand" }));
     await user.type(await screen.findByLabelText("Name"), "Fresh hand");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(
-      await screen.findByRole("group", { name: "Fresh hand" }),
-    ).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "Fresh hand" })).toBeTruthy();
     expect(screen.queryByText("No hands yet.")).toBeNull();
   });
 
@@ -187,9 +195,7 @@ describe("HandsSection", () => {
   it("shows no note when what the holder carries cannot be read", async () => {
     sa_listHands.mock.mockImplementationOnce(async () => [
       hand({
-        decks: [
-          { ...home, statBlockNeeds: [{ idSystem: 1, group: "stats" }] },
-        ],
+        decks: [{ ...home, statBlockNeeds: [{ idSystem: 1, group: "stats" }] }],
       }),
     ]);
     sa_heldStatBlocks.mock.mockImplementationOnce(async () => {
@@ -200,5 +206,27 @@ describe("HandsSection", () => {
     await waitFor(() => expect(sa_heldStatBlocks.mock.callCount()).toBe(1));
     expect(screen.queryByText(/Needs:/)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("an element is offered From template; a scene element is not", async () => {
+    sa_listHands.mock.mockImplementationOnce(async () => []);
+    const { unmount } = show();
+    expect(await screen.findByRole("button", { name: "From template" })).toBeTruthy();
+    unmount();
+
+    sa_listHands.mock.mockImplementationOnce(async () => []);
+    show({ owner: { idSceneElement: 9 } });
+    expect(await screen.findByRole("button", { name: "New hand" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "From template" })).toBeNull();
+  });
+
+  it("a hand made from a template joins the list", async () => {
+    sa_listHands.mock.mockImplementationOnce(async () => []);
+    show();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "From template" }));
+    await user.click(await screen.findByRole("button", { name: /^Spells/ }));
+    expect(await screen.findByRole("group", { name: "Spells" })).toBeTruthy();
+    expect(sa_addHandFromTemplate.mock.calls[0].arguments).toEqual([{ idElement: 4 }, 21]);
   });
 });

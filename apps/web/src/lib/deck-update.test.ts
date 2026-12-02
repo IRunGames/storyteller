@@ -4,11 +4,13 @@ import { expect } from "expect";
 import {
   changesReplacing,
   changesTaking,
+  clashingTemplateName,
   clashingTypeTitle,
   deckReplaceLosses,
   deckUpdateItems,
   type CopyCard,
   type CopyCardType,
+  type CopyHandTemplate,
   type CopyState,
   type DesignPart,
   type DesignState,
@@ -90,10 +92,7 @@ const V1_CARDS: Record<number, Snapshot> = {
 const V1_SETTINGS = settings("Basic D&D Spells");
 
 /** A card of the copy as made from the design's `source` at v1, `content` changing it. */
-function copied(
-  source: number,
-  over: { content?: Snapshot; dealt?: number } = {},
-): CopyCard {
+function copied(source: number, over: { content?: Snapshot; dealt?: number } = {}): CopyCard {
   const snapshot = V1_CARDS[source];
   const designType = snapshot.id_card_type as number | null;
   return {
@@ -137,6 +136,7 @@ function clericCopy(over: Partial<CopyState> = {}): CopyState {
     settings: { content: V1_SETTINGS, snapshot: V1_SETTINGS },
     cardTypes: [copiedType(CLERIC), copiedType(MAGIC_USER)],
     cards: [copied(CURE), copied(PROTECTION)],
+    handTemplates: [],
     ...over,
   };
 }
@@ -167,6 +167,7 @@ function designV4(over: Partial<DesignState> = {}): DesignState {
       part(CHARM, card("Charm Person", { id_card_type: MAGIC_USER }), 3),
       part(READ_MAGIC, card("Read Magic", { id_card_type: MAGIC_USER }), 4),
     ],
+    handTemplates: [],
     ...over,
   };
 }
@@ -189,10 +190,26 @@ describe("deckUpdateItems", () => {
         changedByYou: false,
         fields: [],
         dealt: 0,
+        following: 0,
       },
-      expect.objectContaining({ key: `card:${REMOVE_FEAR}`, title: "Remove Fear", cardTypeTitle: "Cleric", ticked: true }),
-      expect.objectContaining({ key: `card:${CHARM}`, title: "Charm Person", cardTypeTitle: "Magic User", ticked: true }),
-      expect.objectContaining({ key: `card:${READ_MAGIC}`, title: "Read Magic", cardTypeTitle: "Magic User", ticked: true }),
+      expect.objectContaining({
+        key: `card:${REMOVE_FEAR}`,
+        title: "Remove Fear",
+        cardTypeTitle: "Cleric",
+        ticked: true,
+      }),
+      expect.objectContaining({
+        key: `card:${CHARM}`,
+        title: "Charm Person",
+        cardTypeTitle: "Magic User",
+        ticked: true,
+      }),
+      expect.objectContaining({
+        key: `card:${READ_MAGIC}`,
+        title: "Read Magic",
+        cardTypeTitle: "Magic User",
+        ticked: true,
+      }),
       {
         key: `card:${CURE}`,
         group: "changedCard",
@@ -210,9 +227,12 @@ describe("deckUpdateItems", () => {
           },
         ],
         dealt: 0,
+        following: 0,
       },
     ]);
-    expect(items.filter((one) => one.group === "newCard").every((one) => one.change === "new")).toBe(true);
+    expect(
+      items.filter((one) => one.group === "newCard").every((one) => one.change === "new"),
+    ).toBe(true);
   });
 
   it("does not offer back the Magic User spells the copy dropped, though the design changed one", () => {
@@ -287,6 +307,7 @@ describe("deckUpdateItems", () => {
       changedByYou: false,
       fields: [],
       dealt: 2,
+      following: 0,
     });
   });
 
@@ -364,6 +385,7 @@ describe("deckUpdateItems", () => {
         },
       ],
       dealt: 0,
+      following: 0,
     });
   });
 
@@ -384,7 +406,12 @@ describe("deckUpdateItems", () => {
       changedByYou: true,
     });
     expect(settingsItem.fields).toEqual([
-      { field: "name", designThen: "Basic D&D Spells", designNow: "Basic D&D Spells", yours: "Cleric spells" },
+      {
+        field: "name",
+        designThen: "Basic D&D Spells",
+        designNow: "Basic D&D Spells",
+        yours: "Cleric spells",
+      },
       {
         field: "description",
         designThen: null,
@@ -396,7 +423,9 @@ describe("deckUpdateItems", () => {
 
   it("offers a need the design added as a settings change, ticked, with a stat_block_needs field", () => {
     const need = { idSystem: 3, group: "stats" };
-    const design = designV4({ settings: settings("Basic D&D Spells", { stat_block_needs: [need] }) });
+    const design = designV4({
+      settings: settings("Basic D&D Spells", { stat_block_needs: [need] }),
+    });
 
     expect(deckUpdateItems(clericCopy(), design)[0]).toMatchObject({
       key: "settings",
@@ -418,7 +447,9 @@ describe("deckUpdateItems", () => {
       group: "changedCard",
       ticked: true,
       changedByYou: false,
-      fields: expect.arrayContaining([{ field: "rolls", designThen: [], designNow: [roll], yours: [] }]),
+      fields: expect.arrayContaining([
+        { field: "rolls", designThen: [], designNow: [roll], yours: [] },
+      ]),
     });
 
     const mine = [{ label: "Heal", dice: "1d8", stat: "" }];
@@ -448,6 +479,7 @@ describe("deckUpdateItems", () => {
       settings: V1_SETTINGS,
       cardTypes: [part(CLERIC, V1_TYPES[CLERIC]), part(MAGIC_USER, V1_TYPES[MAGIC_USER])],
       cards: Object.entries(V1_CARDS).map(([id, content]) => part(Number(id), content)),
+      handTemplates: [],
     };
     const copy = clericCopy({ cards: Object.keys(V1_CARDS).map((id) => copied(Number(id))) });
 
@@ -539,8 +571,14 @@ describe("deckUpdateItems", () => {
         changedByYou: false,
         fields: [],
         dealt: 0,
+        following: 0,
       },
-      expect.objectContaining({ key: `type:${ILLUSIONIST}`, change: "removed", title: "Illusionist", ticked: true }),
+      expect.objectContaining({
+        key: `type:${ILLUSIONIST}`,
+        change: "removed",
+        title: "Illusionist",
+        ticked: true,
+      }),
       {
         key: `type:${MAGIC_USER}`,
         group: "cardType",
@@ -550,10 +588,16 @@ describe("deckUpdateItems", () => {
         ticked: true,
         changedByYou: false,
         fields: [
-          { field: "type_title", designThen: "Magic User", designNow: "Magic-User", yours: "Magic User" },
+          {
+            field: "type_title",
+            designThen: "Magic User",
+            designNow: "Magic-User",
+            yours: "Magic User",
+          },
           { field: "details", designThen: null, designNow: "Arcane casters.", yours: null },
         ],
         dealt: 0,
+        following: 0,
       },
     ]);
     // Elf existed at the copy's version 2 and the copy has no copy of it.
@@ -566,7 +610,10 @@ describe("deckUpdateItems", () => {
       cards: [],
     });
     const design = designV4({
-      cardTypes: [part(CLERIC, type("Cleric", { tags: ["divine"] })), part(MAGIC_USER, V1_TYPES[MAGIC_USER])],
+      cardTypes: [
+        part(CLERIC, type("Cleric", { tags: ["divine"] })),
+        part(MAGIC_USER, V1_TYPES[MAGIC_USER]),
+      ],
       cards: [],
     });
 
@@ -609,9 +656,7 @@ describe("deckUpdateItems", () => {
   });
 
   it("compares content, not the order of its keys, and reads a missing value as null", () => {
-    const reordered: Snapshot = Object.fromEntries(
-      Object.entries(V1_CARDS[CURE]).reverse(),
-    );
+    const reordered: Snapshot = Object.fromEntries(Object.entries(V1_CARDS[CURE]).reverse());
     const { face_image_url: _dropped, ...missingKey } = reordered;
     void _dropped;
     const design: DesignState = {
@@ -619,6 +664,7 @@ describe("deckUpdateItems", () => {
       settings: V1_SETTINGS,
       cardTypes: [part(CLERIC, V1_TYPES[CLERIC])],
       cards: [part(CURE, missingKey)],
+      handTemplates: [],
     };
     const copy = clericCopy({ cardTypes: [copiedType(CLERIC)], cards: [copied(CURE)] });
 
@@ -664,6 +710,7 @@ describe("deckUpdateItems", () => {
       cards: Object.entries(V1_CARDS).map(([id, content], at) =>
         part(Number(id), { ...content, sort_order: 5 - at }),
       ),
+      handTemplates: [],
     };
     const copy = clericCopy({ cards: Object.keys(V1_CARDS).map((id) => copied(Number(id))) });
 
@@ -742,6 +789,9 @@ describe("changesTaking", () => {
       insertCards: [LIGHT],
       overwriteCards: [CURE],
       deleteCards: [1000 + PROTECTION],
+      insertTemplates: [],
+      overwriteTemplates: [],
+      deleteTemplates: [],
       takeCardOrder: false,
     });
   });
@@ -755,6 +805,9 @@ describe("changesTaking", () => {
       insertCards: [],
       overwriteCards: [],
       deleteCards: [],
+      insertTemplates: [],
+      overwriteTemplates: [],
+      deleteTemplates: [],
       takeCardOrder: false,
     });
   });
@@ -786,6 +839,9 @@ describe("changesReplacing", () => {
       insertCards: [BLESS, SLEEP, LIGHT, REMOVE_FEAR, CHARM, READ_MAGIC],
       overwriteCards: [CURE, PROTECTION],
       deleteCards: [2001],
+      insertTemplates: [],
+      overwriteTemplates: [],
+      deleteTemplates: [],
       takeCardOrder: true,
     });
   });
@@ -796,6 +852,7 @@ describe("changesReplacing", () => {
       settings: V1_SETTINGS,
       cardTypes: [part(CLERIC, V1_TYPES[CLERIC]), part(MAGIC_USER, V1_TYPES[MAGIC_USER])],
       cards: [part(CURE, V1_CARDS[CURE]), part(PROTECTION, V1_CARDS[PROTECTION])],
+      handTemplates: [],
     };
     const copy = clericCopy({
       cards: [copied(CURE, { content: { sort_order: 4 } }), copied(PROTECTION)],
@@ -803,6 +860,9 @@ describe("changesReplacing", () => {
 
     expect(changesReplacing(copy, design)).toMatchObject({
       overwriteCards: [CURE],
+      insertTemplates: [],
+      overwriteTemplates: [],
+      deleteTemplates: [],
       takeCardOrder: true,
     });
     expect(deckReplaceLosses(copy, design).overwritten).toBe(0);
@@ -814,6 +874,7 @@ describe("changesReplacing", () => {
       settings: V1_SETTINGS,
       cardTypes: [part(CLERIC, V1_TYPES[CLERIC]), part(MAGIC_USER, V1_TYPES[MAGIC_USER])],
       cards: [part(CURE, V1_CARDS[CURE])],
+      handTemplates: [],
     };
     const copy = clericCopy({ cards: [copied(CURE), copied(PROTECTION)] });
 
@@ -825,6 +886,9 @@ describe("changesReplacing", () => {
       insertCards: [],
       overwriteCards: [],
       deleteCards: [1000 + PROTECTION],
+      insertTemplates: [],
+      overwriteTemplates: [],
+      deleteTemplates: [],
       takeCardOrder: true,
     });
   });
@@ -855,6 +919,7 @@ describe("deckReplaceLosses", () => {
       restored: 2,
       ownCards: 2,
       dealtReturned: 2 + 4 + 3,
+      handsLetGo: 0,
     });
   });
 
@@ -875,6 +940,7 @@ describe("deckReplaceLosses", () => {
       restored: 0,
       ownCards: 0,
       dealtReturned: 0,
+      handsLetGo: 0,
     });
   });
 });
@@ -891,9 +957,7 @@ describe("clashingTypeTitle", () => {
       cardTypes: [part(CLERIC, V1_TYPES[CLERIC]), part(16, type("Druid"), 2)],
     });
 
-    expect(clashingTypeTitle(copy, design, changesTaking(copy, design, ["type:16"]))).toBe(
-      "Druid",
-    );
+    expect(clashingTypeTitle(copy, design, changesTaking(copy, design, ["type:16"]))).toBe("Druid");
     expect(clashingTypeTitle(copy, design, changesTaking(copy, design, []))).toBeNull();
   });
 
@@ -904,8 +968,207 @@ describe("clashingTypeTitle", () => {
     const design = designV4({
       cardTypes: [part(CLERIC, type("Priest")), part(16, type("Cleric"), 2)],
     });
-    const changes = changesTaking(copy, design, [`type:${CLERIC}`, "type:16", `type:${MAGIC_USER}`]);
+    const changes = changesTaking(copy, design, [
+      `type:${CLERIC}`,
+      "type:16",
+      `type:${MAGIC_USER}`,
+    ]);
 
     expect(clashingTypeTitle(copy, design, changes)).toBeNull();
+  });
+});
+
+// Hand templates: the design's Gear, Pouch and Spells templates at v1, which
+// the copy got copies of; the design then changes Gear, removes Pouch and adds
+// Charms at v3.
+const GEAR = 201;
+const POUCH = 202;
+const SPELLS = 203;
+const CHARMS = 204;
+
+const tpl = (name: string, over: Snapshot = {}): Snapshot => ({
+  name,
+  id_hand_type: -1,
+  slots: [],
+  starting_draw: 0,
+  ...over,
+});
+
+const V1_TEMPLATES: Record<number, Snapshot> = {
+  [GEAR]: tpl("Gear", { id_hand_type: -4, slots: ["Head", "Hand"] }),
+  [POUCH]: tpl("Pouch"),
+  [SPELLS]: tpl("Spells", { id_hand_type: -5, starting_draw: 3 }),
+};
+
+/** The copy's template copied from the design's `source` at v1, `content` changing it. */
+function copiedTemplate(
+  source: number,
+  over: { content?: Snapshot; following?: number } = {},
+): CopyHandTemplate {
+  return {
+    id: 100 + source,
+    sourceId: source,
+    content: { ...V1_TEMPLATES[source], ...over.content },
+    snapshot: V1_TEMPLATES[source],
+    following: over.following ?? 0,
+  };
+}
+
+const ownTemplate = (id: number, name: string, following = 0): CopyHandTemplate => ({
+  id,
+  sourceId: null,
+  content: tpl(name),
+  snapshot: null,
+  following,
+});
+
+/** The design at v3: Gear down to one slot, Pouch removed, Charms added at v3. */
+function templatesV3(over: Partial<Record<number, Snapshot>> = {}): DesignPart[] {
+  const now: Record<number, Snapshot> = {
+    [GEAR]: tpl("Gear", { id_hand_type: -4, slots: ["Head"] }),
+    [SPELLS]: V1_TEMPLATES[SPELLS],
+    [CHARMS]: tpl("Charms", { id_hand_type: -7 }),
+    ...over,
+  };
+  return Object.entries(now).map(([id, content]) =>
+    part(Number(id), content!, Number(id) === CHARMS ? 3 : 1),
+  );
+}
+
+const templateItems = (copy: CopyState, design: DesignState) =>
+  deckUpdateItems(copy, design).filter((one) => one.group === "handTemplate");
+
+describe("hand templates in Update", () => {
+  const copy = (handTemplates: CopyHandTemplate[]) => clericCopy({ cards: [], handTemplates });
+  const design = (handTemplates = templatesV3()) => designV4({ cards: [], handTemplates });
+
+  it("a template new, changed or removed in the design is offered, ticked unless the storyteller changed it", () => {
+    const items = templateItems(
+      copy([copiedTemplate(GEAR), copiedTemplate(POUCH, { following: 2 }), copiedTemplate(SPELLS)]),
+      design(),
+    );
+    expect(items).toEqual([
+      {
+        key: `hand:${CHARMS}`,
+        group: "handTemplate",
+        change: "new",
+        title: "Charms",
+        cardTypeTitle: null,
+        ticked: true,
+        changedByYou: false,
+        fields: [],
+        dealt: 0,
+        following: 0,
+      },
+      {
+        key: `hand:${GEAR}`,
+        group: "handTemplate",
+        change: "changed",
+        title: "Gear",
+        cardTypeTitle: null,
+        ticked: true,
+        changedByYou: false,
+        fields: [
+          {
+            field: "slots",
+            designThen: ["Head", "Hand"],
+            designNow: ["Head"],
+            yours: ["Head", "Hand"],
+          },
+        ],
+        dealt: 0,
+        following: 0,
+      },
+      {
+        key: `hand:${POUCH}`,
+        group: "handTemplate",
+        change: "removed",
+        title: "Pouch",
+        cardTypeTitle: null,
+        ticked: true,
+        changedByYou: false,
+        fields: [],
+        dealt: 0,
+        following: 2,
+      },
+    ]);
+
+    const renamed = templateItems(
+      copy([copiedTemplate(GEAR, { content: { name: "Kit" } }), copiedTemplate(SPELLS)]),
+      design(),
+    );
+    expect(renamed.find((one) => one.key === `hand:${GEAR}`)).toMatchObject({
+      title: "Kit",
+      ticked: false,
+      changedByYou: true,
+    });
+  });
+
+  it("gives a template's layout by its label", () => {
+    const items = templateItems(
+      copy([copiedTemplate(GEAR), copiedTemplate(SPELLS)]),
+      design(templatesV3({ [GEAR]: tpl("Gear", { id_hand_type: -5, slots: ["Head", "Hand"] }) })),
+    );
+    expect(items.find((one) => one.key === `hand:${GEAR}`)?.fields).toEqual([
+      { field: "layout", designThen: "Equipment", designNow: "Select", yours: "Equipment" },
+    ]);
+  });
+
+  it("a template the storyteller deleted is not offered back, and the story's own are never offered", () => {
+    const items = templateItems(
+      copy([copiedTemplate(SPELLS), ownTemplate(401, "Gear"), ownTemplate(402, "Satchel")]),
+      design(),
+    );
+    expect(keys(items)).toEqual([`hand:${CHARMS}`]);
+  });
+
+  it("changesTaking writes only the ticked templates", () => {
+    const state = copy([copiedTemplate(GEAR), copiedTemplate(POUCH), copiedTemplate(SPELLS)]);
+    const changes = changesTaking(state, design(), [`hand:${GEAR}`, `hand:${POUCH}`]);
+    expect(changes).toMatchObject({
+      insertTemplates: [],
+      overwriteTemplates: [GEAR],
+      deleteTemplates: [100 + POUCH],
+    });
+    expect(changesTaking(state, design(), [`hand:${CHARMS}`])).toMatchObject({
+      insertTemplates: [CHARMS],
+      overwriteTemplates: [],
+      deleteTemplates: [],
+    });
+  });
+
+  it("changesReplacing deletes the story's own templates and counts their hands in handsLetGo", () => {
+    const state = copy([
+      copiedTemplate(GEAR),
+      copiedTemplate(POUCH, { following: 2 }),
+      ownTemplate(401, "Satchel", 3),
+    ]);
+    expect(changesReplacing(state, design())).toMatchObject({
+      insertTemplates: [SPELLS, CHARMS],
+      overwriteTemplates: [GEAR],
+      deleteTemplates: [100 + POUCH, 401],
+    });
+    expect(deckReplaceLosses(state, design()).handsLetGo).toBe(5);
+  });
+
+  it("clashingTemplateName finds a name two templates would share, and none when the same changes free it", () => {
+    const state = copy([copiedTemplate(SPELLS), ownTemplate(401, "Charms")]);
+    expect(
+      clashingTemplateName(state, design(), changesTaking(state, design(), [`hand:${CHARMS}`])),
+    ).toBe("Charms");
+    expect(clashingTemplateName(state, design(), changesTaking(state, design(), []))).toBeNull();
+
+    // The design renames Gear to Kit, the name the copy already gave its own
+    // copy of Gear: the same row takes it, so no two share it.
+    const freed = copy([
+      copiedTemplate(GEAR, { content: { name: "Kit" } }),
+      copiedTemplate(SPELLS),
+    ]);
+    const renaming = design(
+      templatesV3({ [GEAR]: tpl("Kit", { id_hand_type: -4, slots: ["Head"] }) }),
+    );
+    expect(
+      clashingTemplateName(freed, renaming, changesTaking(freed, renaming, [`hand:${GEAR}`])),
+    ).toBeNull();
   });
 });

@@ -26,6 +26,7 @@ const equipment = (slots: string[]): Hand =>
     slots,
     cards: [],
     decks: [],
+    template: null,
     canEdit: true,
   }) as Hand;
 
@@ -57,17 +58,14 @@ describe("HandSettingsDialog slots", () => {
     await userEvent.type(screen.getByLabelText("Add a slot"), name);
     await userEvent.click(screen.getByRole("button", { name: "Add slot" }));
   };
-  const savedInput = () =>
-    sa_saveHand.mock.calls.at(-1)?.arguments[0] as { slots: string[] };
+  const savedInput = () => sa_saveHand.mock.calls.at(-1)?.arguments[0] as { slots: string[] };
 
   it("shows Slots only for Equipment", async () => {
     await renderDialog();
     expect(screen.queryByText("Slots")).toBeNull();
     await userEvent.selectOptions(screen.getByLabelText("Layout"), "Equipment");
     expect(screen.getByText("Slots")).toBeDefined();
-    expect(
-      screen.getByText("Leave empty to start with the default slots."),
-    ).toBeDefined();
+    expect(screen.getByText("Leave empty to start with the default slots.")).toBeDefined();
   });
 
   it("saves an added slot", async () => {
@@ -97,9 +95,7 @@ describe("HandSettingsDialog slots", () => {
     await renderDialog(equipment(["Head", "Body"]));
     const up = screen.getByRole("button", { name: "Move Body up" });
     const head = screen.getByText("Head");
-    expect(
-      head.compareDocumentPosition(up) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expect(head.compareDocumentPosition(up) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("refuses a repeated name without adding it", async () => {
@@ -116,8 +112,18 @@ describe("HandSettingsDialog slots", () => {
     }));
     await renderDialog(equipment(["Head"]));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(
-      await screen.findByText("Each slot needs its own name."),
-    ).toBeDefined();
+    expect(await screen.findByText("Each slot needs its own name.")).toBeDefined();
+  });
+
+  it("a template-made hand's name, layout, deck and slots cannot be changed", async () => {
+    await renderDialog({
+      ...equipment(["Head", "Hand"]),
+      template: { idHandTemplate: 21, name: "Gear" },
+    });
+    expect(screen.getByRole("textbox", { name: "Name" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "Layout" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "Home deck" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Add slot" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 });

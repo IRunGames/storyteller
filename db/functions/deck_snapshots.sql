@@ -18,6 +18,9 @@ the tests all build a snapshot the same way.
   holds the design's type id, and a copy's card is compared with it through
   its own type's id_card_type_source.
 - card_type_snapshot(s_card_types): type_title, details, tags.
+- hand_template_snapshot(hand_templates): name, id_hand_type, slots,
+  starting_draw. id_hand_type is a seeded s_hand_types id, the same in a
+  design and its copies, so it compares as it is.
 
 A kind reads as its label, so a design's snapshot and its copy's compare equal
 though their enums differ (deck_stocks_kind / decks_kind, card_stocks_kind /
@@ -114,4 +117,16 @@ SELECT jsonb_build_object(
                'type_title', card_type.type_title,
                'details', card_type.details,
                'tags', card_type.tags)
+$$;
+
+CREATE OR REPLACE FUNCTION hand_template_snapshot(template hand_templates) RETURNS jsonb
+    LANGUAGE sql
+    STABLE
+AS
+$$
+SELECT jsonb_build_object(
+               'name', template.name,
+               'id_hand_type', template.id_hand_type,
+               'slots', template.slots,
+               'starting_draw', template.starting_draw)
 $$;

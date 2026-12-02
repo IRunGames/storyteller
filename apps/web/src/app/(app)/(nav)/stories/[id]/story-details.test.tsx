@@ -140,6 +140,16 @@ describe("StoryDetails", () => {
     mock.module("./actions", {
       namedExports: { sa_copySystemStatBlockDefinition: async () => ({ ok: false, error: "" }) },
     });
+    // The Decks section reads and writes through the deck actions; its own
+    // test file covers them.
+    mock.module("@/components/decks/actions", {
+      namedExports: {
+        sa_listDecks: async () => [],
+        sa_cardsOut: async () => 0,
+        sa_deleteDeck: async () => ({ ok: true }),
+        sa_addDeck: async () => ({ ok: false, error: "" }),
+      },
+    });
     mockNavigation({ pathname: "/stories/-15" });
     ({ StoryDetails } = await import("./story-details"));
   });
@@ -152,6 +162,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
 
@@ -171,6 +183,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
 
@@ -197,6 +211,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
 
@@ -216,6 +232,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
     expect(screen.getByText("PUBLIC")).toBeInTheDocument();
@@ -228,6 +246,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
     expect(screen.queryByText("PUBLIC")).not.toBeInTheDocument();
@@ -241,6 +261,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
 
@@ -261,6 +283,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
 
@@ -276,6 +300,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
 
@@ -309,6 +335,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
 
@@ -326,6 +354,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
     expect(screen.queryByRole("button", { name: "Play" })).not.toBeInTheDocument();
@@ -338,6 +368,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
     expect(screen.queryByRole("button", { name: "Play" })).not.toBeInTheDocument();
@@ -351,6 +383,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
     expect(
@@ -365,6 +399,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
     expect(screen.queryByRole("button", { name: "Invite Players" })).not.toBeInTheDocument();
@@ -383,6 +419,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
 
@@ -399,6 +437,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
     const backdrop = screen.getByTestId("story-backdrop");
@@ -412,6 +452,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
     expect(screen.queryByTestId("story-backdrop")).not.toBeInTheDocument();
@@ -425,6 +467,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
 
@@ -448,6 +492,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
 
@@ -463,6 +509,8 @@ describe("StoryDetails", () => {
         sessions={sessions}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
 
@@ -481,6 +529,8 @@ describe("StoryDetails", () => {
         sessions={sessions}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
 
@@ -504,6 +554,8 @@ describe("StoryDetails", () => {
         sessions={sessions}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
 
@@ -519,6 +571,8 @@ describe("StoryDetails", () => {
         players={[]}
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
+        decks={[]}
+        systemDecks={null}
         statBlock={{
           isStoryteller: false,
           system: {
@@ -561,6 +615,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
     expect(screen.queryByRole("region", { name: "Stat Block Definitions" })).toBeNull();
@@ -573,6 +629,8 @@ describe("StoryDetails", () => {
         players={players}
         sessions={sessions}
         sessionStatusOptions={sessionStatusOptions}
+        decks={[]}
+        systemDecks={null}
         statBlock={{
           isStoryteller: true,
           system: {
@@ -589,11 +647,75 @@ describe("StoryDetails", () => {
     const head = card(screen.getByText("A city of the dead."));
     expect(head).not.toBeNull();
     expect(card(section("Players"))).toBe(head);
-    const others = ["Recent sessions", "Stat Block Definitions", "Attachments"].map((name) =>
-      card(section(name)),
+    const others = ["Recent sessions", "Stat Block Definitions", "Decks", "Attachments"].map(
+      (name) => card(section(name)),
     );
     for (const other of others) expect(other).not.toBeNull();
-    expect(new Set([head, ...others]).size).toBe(4);
+    expect(new Set([head, ...others]).size).toBe(5);
+  });
+
+  it("gives the storyteller a Decks section after the stat block, and nobody else", () => {
+    const deck = {
+      idDeck: 3,
+      owner: { idStory: -15 },
+      name: "Cleric spells",
+      description: "",
+      kind: "STANDARD" as const,
+      spentReturnsDirectly: false,
+      order: {
+        sortByTags: false,
+        sortTags: [],
+        sortColumn: "title" as const,
+        sortDescending: false,
+      },
+      statBlockNeeds: [],
+      version: 1,
+      editedAt: new Date("2026-11-30T12:00:00Z"),
+      source: null,
+      cardCount: 12,
+      cardTypeCounts: [],
+      canEdit: true,
+    };
+    const statBlock = {
+      isStoryteller: true,
+      system: { idSystem: -60, label: "Vampire: The Masquerade (5th)", definition: { groups: [] } },
+      copy: null,
+    };
+    const { unmount } = renderWithProviders(
+      <StoryDetails
+        story={{ ...story, isOwner: true }}
+        players={[]}
+        sessions={[]}
+        sessionStatusOptions={sessionStatusOptions}
+        statBlock={statBlock}
+        decks={[deck]}
+        systemDecks={{ systemLabel: "Vampire: The Masquerade (5th)", designs: [] }}
+      />,
+    );
+
+    const decks = section("Decks");
+    expect(within(decks).getByRole("article", { name: "Cleric spells" })).toBeInTheDocument();
+    expect(
+      section("Stat Block Definitions").compareDocumentPosition(decks) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      decks.compareDocumentPosition(section("Attachments")) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    unmount();
+
+    renderWithProviders(
+      <StoryDetails
+        story={story}
+        players={[]}
+        sessions={[]}
+        sessionStatusOptions={sessionStatusOptions}
+        statBlock={statBlock}
+        decks={[]}
+        systemDecks={null}
+      />,
+    );
+    expect(screen.queryByRole("region", { name: "Decks" })).not.toBeInTheDocument();
   });
 
   it("says so when there are no sessions yet", () => {
@@ -604,6 +726,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
 
@@ -619,6 +743,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
 
@@ -650,6 +776,8 @@ describe("StoryDetails", () => {
         sessions={[]}
         sessionStatusOptions={sessionStatusOptions}
         statBlock={null}
+        decks={[]}
+        systemDecks={null}
       />,
     );
 

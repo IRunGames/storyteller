@@ -7,8 +7,9 @@
 // straight into the cards table; the deals under test go through the actions.
 import { after, before, it } from "node:test";
 import { expect } from "expect";
-import { eq, inArray } from "drizzle-orm";
-import { SCENE_COMPLETE } from "@/lib/messages";
+import { setTimeout as delay } from "node:timers/promises";
+import { eq, inArray, sql } from "drizzle-orm";
+import { HAND_FOLLOWS_TEMPLATE, SCENE_COMPLETE } from "@/lib/messages";
 import { SCENE_LOCKED_STATUS } from "@/lib/status";
 import { describeWithDb, type Db, type Tables } from "@/test/db-suite";
 import { mockPublishing, publishMocks } from "@/test/scene-fixtures";
@@ -130,8 +131,7 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
         idElement: tables.elements.idElement,
         name: tables.elements.name,
       });
-    const el = (name: string) =>
-      elements.find((e) => e.name === name)!.idElement;
+    const el = (name: string) => elements.find((e) => e.name === name)!.idElement;
     myElement = el("Fixture Hand Mine");
     disposable = el("Fixture Hand Disposable");
     theirElement = el("Fixture Hand Theirs");
@@ -155,9 +155,7 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
         title: tables.storyScenes.sceneTitle,
       });
     idScene = scenes.find((s) => s.title === "Fixture hand open")!.idStoryScene;
-    idLockedScene = scenes.find(
-      (s) => s.title === "Fixture hand locked",
-    )!.idStoryScene;
+    idLockedScene = scenes.find((s) => s.title === "Fixture hand locked")!.idStoryScene;
     const links = await db
       .insert(tables.sceneElements)
       .values([
@@ -173,9 +171,7 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
         idStoryScene: tables.sceneElements.idStoryScene,
       });
     openCopy = links.find((l) => l.idStoryScene === idScene)!.idSceneElement;
-    lockedCopy = links.find(
-      (l) => l.idStoryScene === idLockedScene,
-    )!.idSceneElement;
+    lockedCopy = links.find((l) => l.idStoryScene === idLockedScene)!.idSceneElement;
 
     const decks = await db
       .insert(tables.decks)
@@ -210,37 +206,19 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
   after(async () => {
     if (!db) return;
     const storyIds = [myStory, theirStory];
-    await db
-      .delete(tables.cards)
-      .where(inArray(tables.cards.idStory, storyIds));
-    await db
-      .delete(tables.hands)
-      .where(inArray(tables.hands.idStory, storyIds));
+    await db.delete(tables.cards).where(inArray(tables.cards.idStory, storyIds));
+    await db.delete(tables.hands).where(inArray(tables.hands.idStory, storyIds));
     // The decks take their deck cards with them; the copies are decks too.
-    await db
-      .delete(tables.decks)
-      .where(inArray(tables.decks.idStory, storyIds));
+    await db.delete(tables.decks).where(inArray(tables.decks.idStory, storyIds));
     if (designs.length)
-      await db
-        .delete(tables.deckStocks)
-        .where(inArray(tables.deckStocks.idDeckStock, designs));
+      await db.delete(tables.deckStocks).where(inArray(tables.deckStocks.idDeckStock, designs));
     await db
       .delete(tables.sceneElements)
-      .where(
-        inArray(tables.sceneElements.idStoryScene, [idScene, idLockedScene]),
-      );
-    await db
-      .delete(tables.storyScenes)
-      .where(inArray(tables.storyScenes.idStory, storyIds));
-    await db
-      .delete(tables.elements)
-      .where(inArray(tables.elements.idStory, storyIds));
-    await db
-      .delete(tables.stories)
-      .where(inArray(tables.stories.idStory, storyIds));
-    await db
-      .delete(tables.systems)
-      .where(eq(tables.systems.idSystem, idSystem));
+      .where(inArray(tables.sceneElements.idStoryScene, [idScene, idLockedScene]));
+    await db.delete(tables.storyScenes).where(inArray(tables.storyScenes.idStory, storyIds));
+    await db.delete(tables.elements).where(inArray(tables.elements.idStory, storyIds));
+    await db.delete(tables.stories).where(inArray(tables.stories.idStory, storyIds));
+    await db.delete(tables.systems).where(eq(tables.systems.idSystem, idSystem));
   });
 
   const asOther = async <T>(work: () => Promise<T>) => {
@@ -258,10 +236,7 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
     const onCopy = await make({ idSceneElement: openCopy }, "Fixture on copy");
     expect(first.idStory).toBe(myStory);
     const mine = await actions.sa_listHands({ idElement: myElement });
-    expect(mine?.map((h) => h.name)).toEqual([
-      "Fixture first",
-      "Fixture second",
-    ]);
+    expect(mine?.map((h) => h.name)).toEqual(["Fixture first", "Fixture second"]);
     expect(mine?.every((h) => h.canEdit)).toBe(true);
     expect(second.idHand).toBeGreaterThan(first.idHand);
     const copies = await actions.sa_listHands({ idSceneElement: openCopy });
@@ -334,9 +309,7 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
     const hand = await make({ idElement: myElement }, "Fixture private");
     await asOther(async () => {
       expect(await actions.sa_listHands({ idElement: myElement })).toBeNull();
-      expect(
-        await actions.sa_listHands({ idSceneElement: openCopy }),
-      ).toBeNull();
+      expect(await actions.sa_listHands({ idSceneElement: openCopy })).toBeNull();
       expect(
         await actions.sa_saveHand({
           owner: { idElement: myElement },
@@ -366,18 +339,13 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
       ok: false,
       error: NOT_YOURS,
     });
-    const [row] = await db
-      .select()
-      .from(tables.hands)
-      .where(eq(tables.hands.idHand, hand.idHand));
+    const [row] = await db.select().from(tables.hands).where(eq(tables.hands.idHand, hand.idHand));
     expect(row.name).toBe("Fixture private");
   });
 
   it("lists a complete scene's copy with canEdit false and refuses every change", async () => {
     const listed = await actions.sa_listHands({ idSceneElement: lockedCopy });
-    expect(listed?.map((h) => [h.idHand, h.canEdit])).toEqual([
-      [lockedHand, false],
-    ]);
+    expect(listed?.map((h) => [h.idHand, h.canEdit])).toEqual([[lockedHand, false]]);
     expect(
       await actions.sa_saveHand({
         owner: { idSceneElement: lockedCopy },
@@ -419,10 +387,7 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
       inHands: 2,
     });
     expect(await actions.sa_deleteHand(hand.idHand)).toEqual({ ok: true });
-    const left = await db
-      .select()
-      .from(tables.cards)
-      .where(eq(tables.cards.idHand, hand.idHand));
+    const left = await db.select().from(tables.cards).where(eq(tables.cards.idHand, hand.idHand));
     expect(left).toEqual([]);
     expect(await piles.deckPiles(myStory, deck)).toMatchObject({
       inDeck: 5,
@@ -437,10 +402,7 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
     const deleted = await prep.sa_deleteElement(disposable);
     expect(deleted.ok).toBe(true);
     expect(
-      await db
-        .select()
-        .from(tables.hands)
-        .where(eq(tables.hands.idHand, hand.idHand)),
+      await db.select().from(tables.hands).where(eq(tables.hands.idHand, hand.idHand)),
     ).toEqual([]);
     expect(await piles.deckPiles(myStory, deck)).toMatchObject({
       inDeck: 5,
@@ -451,17 +413,10 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
   it("takes a scene copy's hands and cards with an unlinked copy", async () => {
     const hand = await make({ idSceneElement: openCopy }, "Fixture copy hand");
     await dealTwo(hand.idHand);
-    const unlinked = await sceneElements.sa_unlinkSceneElement(
-      myStory,
-      idScene,
-      openCopy,
-    );
+    const unlinked = await sceneElements.sa_unlinkSceneElement(myStory, idScene, openCopy);
     expect(unlinked.ok).toBe(true);
     expect(
-      await db
-        .select()
-        .from(tables.hands)
-        .where(eq(tables.hands.idHand, hand.idHand)),
+      await db.select().from(tables.hands).where(eq(tables.hands.idHand, hand.idHand)),
     ).toEqual([]);
     expect(await piles.deckPiles(myStory, deck)).toMatchObject({
       inDeck: 5,
@@ -522,9 +477,7 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
     designs.push(design.idDeckStock);
     await db
       .insert(tables.cardStocks)
-      .values(
-        titles.map((title) => ({ idDeckStock: design.idDeckStock, title })),
-      );
+      .values(titles.map((title) => ({ idDeckStock: design.idDeckStock, title })));
     const copy = async () => {
       const added = await decksActions.sa_addDeck(myStory, design.idDeckStock);
       if (!added.ok) throw new Error(added.error);
@@ -574,13 +527,9 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
     });
     expect(again.ok && again.drawn).toBe(3);
     const ofB = byNumber(b.deckCards.map((c) => c.idDeckCard));
-    expect(again.ok && byNumber(again.hand.cards.map((c) => c.id))).toEqual(
-      ofB,
-    );
+    expect(again.ok && byNumber(again.hand.cards.map((c) => c.id))).toEqual(ofB);
     expect(ofB.some((id) => ofA.includes(id))).toBe(false);
-    expect(
-      again.ok && again.hand.cards.every((c) => c.idDeck === b.idDeck),
-    ).toBe(true);
+    expect(again.ok && again.hand.cards.every((c) => c.idDeck === b.idDeck)).toBe(true);
 
     // Each has its own piles: a card of B discarded is in B's pile alone.
     expect(await piles.deckPiles(myStory, a.idDeck)).toEqual({
@@ -663,9 +612,9 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
         isTapped: false,
       }),
     ]);
-    expect(
-      picked.ok && byNumber(picked.hand.decks.map((d) => d.idDeck)),
-    ).toEqual(byNumber([a.idDeck, b.idDeck]));
+    expect(picked.ok && byNumber(picked.hand.decks.map((d) => d.idDeck))).toEqual(
+      byNumber([a.idDeck, b.idDeck]),
+    );
     expect(await piles.deckPiles(myStory, b.idDeck)).toEqual({
       inDeck: 1,
       inHands: 1,
@@ -724,10 +673,9 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
     if (!a.ok || !b.ok) throw new Error("a draw failed");
     expect(a.drawn + b.drawn).toBe(3);
     expect(a.short + b.short).toBe(1);
-    const ids = [
-      ...(await cardsOf(one.idHand)),
-      ...(await cardsOf(two.idHand)),
-    ].map((c) => c.idDeckCard);
+    const ids = [...(await cardsOf(one.idHand)), ...(await cardsOf(two.idHand))].map(
+      (c) => c.idDeckCard,
+    );
     expect(new Set(ids).size).toBe(3);
     expect(ids).toHaveLength(3);
   });
@@ -761,27 +709,25 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
     const r = await actions.sa_drawCards(hand.idHand, { count: 3, tag: "red" });
     expect(r.ok && r.drawn).toBe(3);
     const rows = await cardsOf(hand.idHand);
-    expect(
-      rows.every((c) => c.idDeckCard === tagged.deckCards[0].idDeckCard),
-    ).toBe(true);
+    expect(rows.every((c) => c.idDeckCard === tagged.deckCards[0].idDeckCard)).toBe(true);
     expect(rows.every((c) => c.counter === 4 && !c.isTapped)).toBe(true);
   });
 
   it("refuses a draw with no deck, in a complete scene, or by another storyteller", async () => {
     const bare = await make({ idElement: myElement }, "Fixture no deck");
-    expect(
-      await actions.sa_drawCards(bare.idHand, { count: 1, tag: null }),
-    ).toEqual({
+    expect(await actions.sa_drawCards(bare.idHand, { count: 1, tag: null })).toEqual({
       ok: false,
       error: "This hand has no deck to draw from.",
     });
-    expect(
-      await actions.sa_drawCards(lockedHand, { count: 1, tag: null }),
-    ).toEqual({ ok: false, error: SCENE_COMPLETE });
+    expect(await actions.sa_drawCards(lockedHand, { count: 1, tag: null })).toEqual({
+      ok: false,
+      error: SCENE_COMPLETE,
+    });
     await asOther(async () => {
-      expect(
-        await actions.sa_drawCards(bare.idHand, { count: 1, tag: null }),
-      ).toEqual({ ok: false, error: NOT_YOURS });
+      expect(await actions.sa_drawCards(bare.idHand, { count: 1, tag: null })).toEqual({
+        ok: false,
+        error: NOT_YOURS,
+      });
       expect(await actions.sa_getPickList(bare.idHand, deck)).toBeNull();
     });
   });
@@ -817,9 +763,7 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
       fromDiscard: [discarded.idCard],
     });
     expect(picked.ok && picked.hand.cards).toHaveLength(3);
-    const back = (await cardsOf(hand.idHand)).find(
-      (c) => c.idCard === discarded.idCard,
-    )!;
+    const back = (await cardsOf(hand.idHand)).find((c) => c.idCard === discarded.idCard)!;
     expect(back).toMatchObject({
       isTapped: false,
       isSelected: false,
@@ -838,17 +782,13 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
     });
     const first = await actions.sa_pickCards(hand.idHand, {
       idDeck: standard.idDeck,
-      deckCards: [
-        { idDeckCard: standard.deckCards[0].idDeckCard, quantity: 1 },
-      ],
+      deckCards: [{ idDeckCard: standard.deckCards[0].idDeckCard, quantity: 1 }],
       fromDiscard: [],
     });
     expect(first.ok).toBe(true);
     const second = await actions.sa_pickCards(hand.idHand, {
       idDeck: standard.idDeck,
-      deckCards: [
-        { idDeckCard: standard.deckCards[0].idDeckCard, quantity: 1 },
-      ],
+      deckCards: [{ idDeckCard: standard.deckCards[0].idDeckCard, quantity: 1 }],
       fromDiscard: [],
     });
     expect(!second.ok && second.error).toContain("No copies of");
@@ -932,12 +872,7 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
   }
 
   const row = async (idCard: number) =>
-    (
-      await db
-        .select()
-        .from(tables.cards)
-        .where(eq(tables.cards.idCard, idCard))
-    )[0];
+    (await db.select().from(tables.cards).where(eq(tables.cards.idCard, idCard)))[0];
 
   it("spends a Spendable card to the discard pile, or back to a direct-return Supply", async () => {
     const std = await cardKit("STANDARD", false);
@@ -1086,10 +1021,7 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
       .insert(tables.cards)
       .values({
         idDeckCard: (
-          await db
-            .select()
-            .from(tables.deckCards)
-            .where(eq(tables.deckCards.idDeck, kit.idDeck))
+          await db.select().from(tables.deckCards).where(eq(tables.deckCards.idDeck, kit.idDeck))
         )[0].idDeckCard,
         idStory: myStory,
         idHand: lockedHand,
@@ -1138,8 +1070,7 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
         idDeckCard: tables.deckCards.idDeckCard,
         title: tables.deckCards.title,
       });
-    const deckCard = (title: Title) =>
-      rows.find((r) => r.title === title)!.idDeckCard;
+    const deckCard = (title: Title) => rows.find((r) => r.title === title)!.idDeckCard;
     const hand = await make({ idElement: myElement }, `Fixture ${layout}`, {
       layout,
       idDeck: d.idDeck,
@@ -1158,56 +1089,36 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
         idDeckCard: tables.cards.idDeckCard,
       });
     const card = Object.fromEntries(
-      TITLES.map((title) => [
-        title,
-        dealt.find((c) => c.idDeckCard === deckCard(title))!.idCard,
-      ]),
+      TITLES.map((title) => [title, dealt.find((c) => c.idDeckCard === deckCard(title))!.idCard]),
     ) as Record<Title, number>;
-    const titleOf = (idCard: number) =>
-      TITLES.find((title) => card[title] === idCard)!;
+    const titleOf = (idCard: number) => TITLES.find((title) => card[title] === idCard)!;
     const on = async () =>
       (await cardsOf(hand.idHand))
         .filter((c) => c.isSelected)
         .map((c) => titleOf(c.idCard))
         .sort();
     const slots = async () =>
-      Object.fromEntries(
-        (await cardsOf(hand.idHand)).map((c) => [titleOf(c.idCard), c.slot]),
-      );
+      Object.fromEntries((await cardsOf(hand.idHand)).map((c) => [titleOf(c.idCard), c.slot]));
     return { hand, card, deckCard, on, slots };
   }
 
-  const activeIn = (
-    result: Awaited<ReturnType<typeof actions.sa_stepTrack>>,
-  ) =>
-    result.ok
-      ? result.hand.cards.filter((c) => c.isSelected).map((c) => c.title)
-      : result;
+  const activeIn = (result: Awaited<ReturnType<typeof actions.sa_stepTrack>>) =>
+    result.ok ? result.hand.cards.filter((c) => c.isSelected).map((c) => c.title) : result;
 
   it("keeps one card active in a Select hand, and turns it off", async () => {
     const kit = await activeKit("select");
-    expect(
-      activeIn(await actions.sa_setCardSelected(kit.card.A, true)),
-    ).toEqual(["A"]);
-    expect(
-      activeIn(await actions.sa_setCardSelected(kit.card.B, true)),
-    ).toEqual(["B"]);
+    expect(activeIn(await actions.sa_setCardSelected(kit.card.A, true))).toEqual(["A"]);
+    expect(activeIn(await actions.sa_setCardSelected(kit.card.B, true))).toEqual(["B"]);
     expect(await kit.on()).toEqual(["B"]);
-    expect(
-      activeIn(await actions.sa_setCardSelected(kit.card.B, false)),
-    ).toEqual([]);
+    expect(activeIn(await actions.sa_setCardSelected(kit.card.B, false))).toEqual([]);
     expect(await kit.on()).toEqual([]);
   });
 
   it("turns each card on and off on its own in a Current effects hand", async () => {
     const kit = await activeKit("current");
     expect((await actions.sa_setCardSelected(kit.card.A, true)).ok).toBe(true);
-    expect(
-      activeIn(await actions.sa_setCardSelected(kit.card.B, true)),
-    ).toEqual(["A", "B"]);
-    expect(
-      activeIn(await actions.sa_setCardSelected(kit.card.A, false)),
-    ).toEqual(["B"]);
+    expect(activeIn(await actions.sa_setCardSelected(kit.card.B, true))).toEqual(["A", "B"]);
+    expect(activeIn(await actions.sa_setCardSelected(kit.card.A, false))).toEqual(["B"]);
     expect(await kit.on()).toEqual(["B"]);
   });
 
@@ -1228,9 +1139,7 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
       .update(tables.deckCards)
       .set({ isSelectable: false })
       .where(eq(tables.deckCards.idDeckCard, kit.deckCard("A")));
-    expect(
-      activeIn(await actions.sa_setCardSelected(kit.card.B, true)),
-    ).toEqual(["B"]);
+    expect(activeIn(await actions.sa_setCardSelected(kit.card.B, true))).toEqual(["B"]);
     expect(await kit.on()).toEqual(["B"]);
   });
 
@@ -1296,9 +1205,7 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
       .set({ slots: ["Head", "Body"] })
       .where(eq(tables.hands.idHand, kit.hand.idHand));
     const equipped = await actions.sa_setCardSlot(kit.card.A, "Head");
-    expect(
-      equipped.ok && equipped.hand.cards.find((c) => c.title === "A")?.slot,
-    ).toBe("Head");
+    expect(equipped.ok && equipped.hand.cards.find((c) => c.title === "A")?.slot).toBe("Head");
     expect((await actions.sa_setCardSlot(kit.card.B, "Head")).ok).toBe(true);
     expect(await kit.slots()).toEqual({ A: null, B: "Head", C: null, X: null });
     expect((await actions.sa_setCardSlot(kit.card.B, "Body")).ok).toBe(true);
@@ -1315,11 +1222,7 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
     expect(await kit.slots()).toEqual({ A: null, B: null, C: null, X: null });
   });
 
-  const saveKit = (
-    kit: Awaited<ReturnType<typeof activeKit>>,
-    layout: string,
-    slots: string[],
-  ) =>
+  const saveKit = (kit: Awaited<ReturnType<typeof activeKit>>, layout: string, slots: string[]) =>
     actions.sa_saveHand({
       owner: { idElement: myElement },
       idHand: kit.hand.idHand,
@@ -1414,12 +1317,8 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
 
     const notYours = { ok: false, error: "That card is not yours to change." };
     await asOther(async () => {
-      expect(await actions.sa_setCardSelected(kit.card.A, true)).toEqual(
-        notYours,
-      );
-      expect(await actions.sa_setCardSlot(kit.card.A, "Head")).toEqual(
-        notYours,
-      );
+      expect(await actions.sa_setCardSelected(kit.card.A, true)).toEqual(notYours);
+      expect(await actions.sa_setCardSlot(kit.card.A, "Head")).toEqual(notYours);
       expect(await actions.sa_stepTrack(kit.hand.idHand, 1)).toEqual({
         ok: false,
         error: NOT_YOURS,
@@ -1431,10 +1330,304 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
       .values({ idDeckCard: kit.deckCard("A"), idStory: myStory, idHand: null })
       .returning({ idCard: tables.cards.idCard });
     const notHand = { ok: false, error: "That card is not in a hand." };
-    expect(await actions.sa_setCardSelected(pile.idCard, true)).toEqual(
-      notHand,
-    );
+    expect(await actions.sa_setCardSelected(pile.idCard, true)).toEqual(notHand);
     expect(await actions.sa_setCardSlot(pile.idCard, "Head")).toEqual(notHand);
     expect(await kit.on()).toEqual([]);
+  });
+
+  // ---- Hands made from a hand template ----------------------------------
+
+  // A template of the kit's deck, which the kit's hand is then made to follow.
+  async function follow(
+    kit: Awaited<ReturnType<typeof activeKit>>,
+    template: { name?: string; idHandType?: number; slots?: string[] } = {},
+  ) {
+    const [{ idHandTemplate }] = await db
+      .insert(tables.handTemplates)
+      .values({
+        idDeck: kit.hand.idDeck!,
+        name: template.name ?? kit.hand.name,
+        idHandType: template.idHandType ?? -1,
+        slots: template.slots ?? [],
+      })
+      .returning({ idHandTemplate: tables.handTemplates.idHandTemplate });
+    await db
+      .update(tables.hands)
+      .set({ idHandTemplate })
+      .where(eq(tables.hands.idHand, kit.hand.idHand));
+    return idHandTemplate;
+  }
+
+  it("sa_saveHand refuses a hand that follows a template", async () => {
+    const kit = await activeKit("grid");
+    await follow(kit);
+    const saved = await actions.sa_saveHand({
+      owner: { idElement: myElement },
+      idHand: kit.hand.idHand,
+      ...fields("Fixture renamed", { idDeck: kit.hand.idDeck }),
+    });
+    expect(saved).toEqual({ ok: false, errors: { root: HAND_FOLLOWS_TEMPLATE } });
+    const [row] = await db
+      .select({ name: tables.hands.name })
+      .from(tables.hands)
+      .where(eq(tables.hands.idHand, kit.hand.idHand));
+    expect(row.name).toBe(kit.hand.name);
+  });
+
+  it("sa_listHands answers a template-made hand's template", async () => {
+    const kit = await activeKit("grid");
+    const idHandTemplate = await follow(kit, { name: "Spells" });
+    const listed = await actions.sa_listHands({ idElement: myElement });
+    expect(listed?.find((hand) => hand.idHand === kit.hand.idHand)?.template).toEqual({
+      idHandTemplate,
+      name: "Spells",
+    });
+    const ordinary = await make({ idElement: myElement }, "Fixture ordinary");
+    expect(ordinary.template).toBeNull();
+  });
+
+  it("followTemplates rewrites the following hands as their own save would", async () => {
+    const { followTemplates } = await import("@/db/hand-writes");
+    const kit = await activeKit("character");
+    const idHandTemplate = await follow(kit, {
+      name: "Kit",
+      idHandType: -4,
+      slots: ["Head", "Hand"],
+    });
+    await db
+      .update(tables.hands)
+      .set({ slots: ["Head", "Hand"] })
+      .where(eq(tables.hands.idHand, kit.hand.idHand));
+    await setCard(kit.card.A, { slot: "Hand" });
+    await setCard(kit.card.B, { isSelected: true });
+
+    const rewrite = async (set: { idHandType: number; slots: string[] }) => {
+      await db
+        .update(tables.handTemplates)
+        .set(set)
+        .where(eq(tables.handTemplates.idHandTemplate, idHandTemplate));
+      await db.transaction((tx) => followTemplates(tx, owner, myStory, [idHandTemplate]));
+    };
+
+    await rewrite({ idHandType: -4, slots: ["Head"] });
+    const [hand] = await db
+      .select({ slots: tables.hands.slots, name: tables.hands.name })
+      .from(tables.hands)
+      .where(eq(tables.hands.idHand, kit.hand.idHand));
+    expect(hand).toEqual({ slots: ["Head"], name: "Kit" });
+    expect(await kit.slots()).toEqual({ A: null, B: null, C: null, X: null });
+    expect(await kit.on()).toEqual(["B"]);
+
+    await rewrite({ idHandType: -5, slots: [] });
+    expect(await kit.on()).toEqual([]);
+    expect(await cardsOf(kit.hand.idHand)).toHaveLength(4);
+  });
+
+  // ---- Giving an element a hand from a template -------------------------
+
+  let freshElements = 0;
+  async function freshElement() {
+    const [row] = await db
+      .insert(tables.elements)
+      .values({
+        idStory: myStory,
+        kind: "PERSON",
+        name: `Fixture template holder ${freshElements++}`,
+        idCreatedByUser: owner,
+      })
+      .returning({ id: tables.elements.idElement });
+    return row.id;
+  }
+
+  /** A Standard deck of my story with `count` cards and one template on it. */
+  async function templatedDeck(
+    name: string,
+    count: number,
+    template: { name: string; idHandType?: number; startingDraw?: number },
+  ) {
+    const [d] = await db
+      .insert(tables.decks)
+      .values({ idStory: myStory, name, kind: "STANDARD" })
+      .returning({ idDeck: tables.decks.idDeck });
+    if (count > 0)
+      await db
+        .insert(tables.deckCards)
+        .values(
+          Array.from({ length: count }, (_, at) => ({ idDeck: d.idDeck, title: `${name} ${at}` })),
+        );
+    const [t] = await db
+      .insert(tables.handTemplates)
+      .values({ idDeck: d.idDeck, ...template })
+      .returning({ id: tables.handTemplates.idHandTemplate });
+    return { idDeck: d.idDeck, idHandTemplate: t.id };
+  }
+
+  /** A design with a "Spells" template (Select, 3 starting cards) and ten cards, copied into my story. */
+  async function spellsCopy() {
+    const [design] = await db
+      .insert(tables.deckStocks)
+      .values({ name: "Fixture Basic Spells", kind: "STANDARD" })
+      .returning({ idDeckStock: tables.deckStocks.idDeckStock });
+    designs.push(design.idDeckStock);
+    await db.insert(tables.cardStocks).values(
+      Array.from({ length: 10 }, (_, at) => ({
+        idDeckStock: design.idDeckStock,
+        title: `Spell ${at}`,
+      })),
+    );
+    const [designSpells] = await db
+      .insert(tables.handTemplates)
+      .values({ idDeckStock: design.idDeckStock, name: "Spells", idHandType: -5, startingDraw: 3 })
+      .returning({ id: tables.handTemplates.idHandTemplate });
+    const added = await decksActions.sa_addDeck(myStory, design.idDeckStock);
+    if (!added.ok) throw new Error(added.error);
+    const [copied] = await db
+      .select({ id: tables.handTemplates.idHandTemplate })
+      .from(tables.handTemplates)
+      .where(eq(tables.handTemplates.idDeck, added.idDeck));
+    return { idDeck: added.idDeck, spells: copied.id, designSpells: designSpells.id };
+  }
+
+  it("offers each deck's templates the element does not have", async () => {
+    const copy = await spellsCopy();
+    const loot = await templatedDeck("Fixture Loot", 0, { name: "Coins" });
+    const holder = await freshElement();
+    const mine = (choices: Awaited<ReturnType<typeof actions.sa_listHandTemplateChoices>>) =>
+      (choices ?? [])
+        .filter((choice) => [copy.idDeck, loot.idDeck].includes(choice.idDeck))
+        .map((choice) => ({
+          deckName: choice.deckName,
+          templates: choice.templates.map((template) => template.name),
+        }));
+
+    expect(mine(await actions.sa_listHandTemplateChoices({ idElement: holder }))).toEqual([
+      { deckName: "Fixture Basic Spells", templates: ["Spells"] },
+      { deckName: "Fixture Loot", templates: ["Coins"] },
+    ]);
+    expect((await actions.sa_addHandFromTemplate({ idElement: holder }, copy.spells)).ok).toBe(
+      true,
+    );
+    expect(mine(await actions.sa_listHandTemplateChoices({ idElement: holder }))).toEqual([
+      { deckName: "Fixture Loot", templates: ["Coins"] },
+    ]);
+  });
+
+  it("makes the hand from the template and deals its starting cards", async () => {
+    const copy = await spellsCopy();
+    const holder = await freshElement();
+    const made = await actions.sa_addHandFromTemplate({ idElement: holder }, copy.spells);
+    if (!made.ok) throw new Error(made.error);
+    expect(made.hand).toMatchObject({
+      name: "Spells",
+      layout: "select",
+      idDeck: copy.idDeck,
+      owner: { idElement: holder },
+      template: { idHandTemplate: copy.spells, name: "Spells" },
+    });
+    expect(made.hand.cards).toHaveLength(3);
+    expect([made.drawn, made.short]).toEqual([3, 0]);
+  });
+
+  it("a deck that runs short deals what it has", async () => {
+    const few = await templatedDeck("Fixture Few", 2, { name: "Few", startingDraw: 5 });
+    const made = await actions.sa_addHandFromTemplate(
+      { idElement: await freshElement() },
+      few.idHandTemplate,
+    );
+    expect(made.ok && [made.hand.cards.length, made.drawn, made.short]).toEqual([2, 2, 3]);
+
+    const none = await templatedDeck("Fixture Empty", 0, { name: "Empty", startingDraw: 2 });
+    const empty = await actions.sa_addHandFromTemplate(
+      { idElement: await freshElement() },
+      none.idHandTemplate,
+    );
+    expect(empty.ok && [empty.hand.cards.length, empty.drawn, empty.short]).toEqual([0, 0, 2]);
+  });
+
+  it("the same template twice is refused", async () => {
+    const deck = await templatedDeck("Fixture Twice", 4, { name: "Twice", startingDraw: 1 });
+    const holder = await freshElement();
+    const [first, second] = await Promise.all([
+      actions.sa_addHandFromTemplate({ idElement: holder }, deck.idHandTemplate),
+      actions.sa_addHandFromTemplate({ idElement: holder }, deck.idHandTemplate),
+    ]);
+    expect([first.ok, second.ok].sort()).toEqual([false, true]);
+    const again = await actions.sa_addHandFromTemplate({ idElement: holder }, deck.idHandTemplate);
+    expect(again.ok).toBe(false);
+    const made = await db
+      .select({ id: tables.hands.idHand })
+      .from(tables.hands)
+      .where(eq(tables.hands.idElement, holder));
+    expect(made).toHaveLength(1);
+  });
+
+  it("refuses a design's template, another story's template, an element of another story, and a scene element owner", async () => {
+    const copy = await spellsCopy();
+    const [theirs] = await db
+      .insert(tables.handTemplates)
+      .values({ idDeck: foreignDeck, name: "Theirs" })
+      .returning({ id: tables.handTemplates.idHandTemplate });
+    const holder = await freshElement();
+
+    for (const idHandTemplate of [copy.designSpells, theirs.id]) {
+      expect((await actions.sa_addHandFromTemplate({ idElement: holder }, idHandTemplate)).ok).toBe(
+        false,
+      );
+    }
+    expect(
+      (await actions.sa_addHandFromTemplate({ idElement: theirElement }, copy.spells)).ok,
+    ).toBe(false);
+    const sceneOwner = { idSceneElement: openCopy } as unknown as { idElement: number };
+    expect((await actions.sa_addHandFromTemplate(sceneOwner, copy.spells)).ok).toBe(false);
+    expect(await actions.sa_listHandTemplateChoices({ idSceneElement: openCopy })).toBeNull();
+    expect(
+      await asOther(() => actions.sa_listHandTemplateChoices({ idElement: holder })),
+    ).toBeNull();
+    const made = await db
+      .select({ id: tables.hands.idHand })
+      .from(tables.hands)
+      .where(eq(tables.hands.idElement, holder));
+    expect(made).toEqual([]);
+  });
+
+  // A template save in flight, as its action holds it: the story FOR SHARE,
+  // the deck FOR UPDATE, the template written, not yet committed; an add from
+  // that template started meanwhile, which waits for the save to commit.
+  async function addDuringTemplateWrite(
+    deck: { idDeck: number; idHandTemplate: number },
+    write: (tx: Parameters<Parameters<Db["transaction"]>[0]>[0]) => Promise<unknown>,
+  ) {
+    const holder = await freshElement();
+    let adding!: ReturnType<typeof actions.sa_addHandFromTemplate>;
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`select 1 from stories where id_story = ${myStory} for share`);
+      await tx.execute(sql`select 1 from decks where id_deck = ${deck.idDeck} for update`);
+      await write(tx);
+      adding = actions.sa_addHandFromTemplate({ idElement: holder }, deck.idHandTemplate);
+      // Long enough for the add to read the template and reach the deck's lock.
+      await delay(300);
+    });
+    return adding;
+  }
+
+  it("a hand made while its template is being saved takes the template as saved", async () => {
+    const deck = await templatedDeck("Fixture Racing", 3, { name: "Before" });
+    const made = await addDuringTemplateWrite(deck, (tx) =>
+      tx
+        .update(tables.handTemplates)
+        .set({ name: "After", idHandType: -5 })
+        .where(eq(tables.handTemplates.idHandTemplate, deck.idHandTemplate)),
+    );
+    expect(made.ok && [made.hand.name, made.hand.layout]).toEqual(["After", "select"]);
+  });
+
+  it("a hand asked for while its template is being deleted is refused, not an error", async () => {
+    const deck = await templatedDeck("Fixture Vanishing", 3, { name: "Gone" });
+    const made = await addDuringTemplateWrite(deck, (tx) =>
+      tx
+        .delete(tables.handTemplates)
+        .where(eq(tables.handTemplates.idHandTemplate, deck.idHandTemplate)),
+    );
+    expect(made.ok).toBe(false);
   });
 });

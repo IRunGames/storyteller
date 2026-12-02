@@ -15,10 +15,13 @@ import { StoryTitleMenu } from "@/components/stories/story-title-menu";
 import { PlayButton } from "@/components/stories/story-play-button";
 import type { StatusOption } from "@/lib/status";
 import type { StoryStatBlockDefinition } from "./actions";
+import type { Deck } from "@/components/decks/actions";
+import type { StorySystemDecks } from "@/components/stories/actions";
 import { StorySessions } from "@/components/stories/story-sessions";
 import { StoryStatBlock } from "./story-stat-block";
 import { CoverBackdrop } from "@/components/covers/cover-backdrop";
 import { StoryPageCard } from "./story-page-card";
+import { StoryDecks } from "./story-decks";
 
 type Props = {
   story: StoryCardData;
@@ -29,6 +32,10 @@ type Props = {
   sessionStatusOptions: StatusOption[];
   /** The stat block the story's elements carry, its own copy and its system's; null draws no section. */
   statBlock: StoryStatBlockDefinition | null;
+  /** The story's decks, for the storyteller's Decks section; empty for anyone else. */
+  decks: Deck[];
+  /** The story's system's set of designs, which the Decks section's Add deck offers. */
+  systemDecks: StorySystemDecks | null;
 };
 
 // The story page's body: the cover as a full-bleed backdrop when there is one,
@@ -36,7 +43,15 @@ type Props = {
 // card for each section after (StoryPanel, which also holds the column's
 // width, and StoryPageCard). No hooks beyond useId, so the page can render it on the
 // server. Presentational only; stories/[id]/page.tsx loads the data.
-export function StoryDetails({ story, players, sessions, sessionStatusOptions, statBlock }: Props) {
+export function StoryDetails({
+  story,
+  players,
+  sessions,
+  sessionStatusOptions,
+  statBlock,
+  decks,
+  systemDecks,
+}: Props) {
   const playersId = useId();
   const sessionsId = useId();
   const system = systemLabel(story);
@@ -148,6 +163,18 @@ export function StoryDetails({ story, players, sessions, sessionStatusOptions, s
           <StoryStatBlock
             idStory={story.idStory}
             initial={statBlock}
+            onImage={!!story.imageUrl}
+            mutedColor={mutedColor}
+          />
+        )}
+
+        {story.isOwner && (
+          // Beside the stat block, as the other thing the table plays with.
+          // The storyteller's alone, as the Decks page is.
+          <StoryDecks
+            idStory={story.idStory}
+            decks={decks}
+            systemDecks={systemDecks}
             onImage={!!story.imageUrl}
             mutedColor={mutedColor}
           />

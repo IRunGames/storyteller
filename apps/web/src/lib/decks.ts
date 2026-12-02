@@ -39,10 +39,7 @@ function compareNullable<V>(
 const compareNumbers = (a: number, b: number) => a - b;
 
 /** A card's value in a sort column, null where it has none. */
-function columnValue(
-  card: SortableCard,
-  column: DeckOrder["sortColumn"],
-): string | number | null {
+function columnValue(card: SortableCard, column: DeckOrder["sortColumn"]): string | number | null {
   switch (column) {
     case "title":
       return card.title;
@@ -64,9 +61,7 @@ function columnValue(
 // The place of the first listed tag a card carries, or past the list when it
 // carries none.
 function tagRank(card: SortableCard, sortTags: string[]) {
-  const ranks = card.tags
-    .map((tag) => sortTags.indexOf(tag))
-    .filter((at) => at >= 0);
+  const ranks = card.tags.map((tag) => sortTags.indexOf(tag)).filter((at) => at >= 0);
   return ranks.length ? Math.min(...ranks) : sortTags.length;
 }
 
@@ -85,10 +80,7 @@ function compareOwnTags(a: SortableCard, b: SortableCard) {
 }
 
 /** A new array of the cards in the deck's order; the argument is left as it was. */
-export function sortCards<T extends SortableCard>(
-  cards: T[],
-  order: DeckOrder,
-): T[] {
+export function sortCards<T extends SortableCard>(cards: T[], order: DeckOrder): T[] {
   return [...cards].sort((a, b) => {
     if (order.sortByTags) {
       const rank = tagRank(a, order.sortTags);
@@ -107,9 +99,7 @@ export function sortCards<T extends SortableCard>(
       x,
       y,
       (p, q) =>
-        typeof p === "string"
-          ? collator.compare(p, q as string)
-          : compareNumbers(p, q as number),
+        typeof p === "string" ? collator.compare(p, q as string) : compareNumbers(p, q as number),
       order.sortDescending,
     );
     return byColumn || a.id - b.id;
@@ -124,11 +114,7 @@ export function sortCards<T extends SortableCard>(
  * its own tags, as sortCards compares them. With Sort by tags off every card
  * is one group.
  */
-export function sameSortGroup(
-  a: SortableCard,
-  b: SortableCard,
-  order: DeckOrder,
-): boolean {
+export function sameSortGroup(a: SortableCard, b: SortableCard, order: DeckOrder): boolean {
   if (!order.sortByTags) return true;
   const rank = tagRank(a, order.sortTags);
   if (rank !== tagRank(b, order.sortTags)) return false;
@@ -156,11 +142,15 @@ export function deckOrderSummary(order: DeckOrder): string {
  * A design as Add a deck and Add design offer it: "Basic D&D Spells · v3 ·
  * 201 cards", its name, its version and how many cards a copy starts with.
  */
-export function designLabel(design: {
-  name: string;
-  version: number;
-  cardCount: number;
-}): string {
+export function designLabel(design: { name: string; version: number; cardCount: number }): string {
   const cards = design.cardCount === 1 ? "card" : "cards";
   return `${design.name} · v${design.version} · ${design.cardCount} ${cards}`;
+}
+
+/**
+ * Every tag a deck's cards carry, once each, sorted: the deck editor's tag
+ * filter, and the sort tags its form suggests.
+ */
+export function cardTags(cards: { tags: string[] }[]): string[] {
+  return [...new Set(cards.flatMap((card) => card.tags))].sort();
 }

@@ -41,9 +41,7 @@ export const user = pgTable("s_users", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").default(false).notNull(),
   image: text("image"),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .defaultNow()
-    .notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .defaultNow()
     .$onUpdate(() => /* @__PURE__ */ new Date())
@@ -52,9 +50,7 @@ export const user = pgTable("s_users", {
   // Columns the app owns. Better Auth ignores these; to read them off the
   // session user, declare them in `user.additionalFields` in auth.ts too.
   nickName: varchar("nick_name"),
-  lastLogin: timestamp("last_login", { withTimezone: true })
-    .defaultNow()
-    .notNull(),
+  lastLogin: timestamp("last_login", { withTimezone: true }).defaultNow().notNull(),
   hoursPlayed: doublePrecision("hours_played").default(0).notNull(),
   idUserType: integer("id_user_type").default(-10).notNull(),
   tags: integer("tags"),
@@ -128,9 +124,7 @@ export const session = pgTable(
     userId: uuid("id_user")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .defaultNow()
       .$onUpdate(() => /* @__PURE__ */ new Date())
@@ -164,9 +158,7 @@ export const account = pgTable(
     }),
     scope: text("scope"),
     password: text("password"),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .defaultNow()
       .$onUpdate(() => /* @__PURE__ */ new Date())
@@ -184,9 +176,7 @@ export const verification = pgTable(
     identifier: text("identifier").notNull(),
     value: text("value").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .defaultNow()
-      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .defaultNow()
       .$onUpdate(() => /* @__PURE__ */ new Date())
@@ -239,15 +229,11 @@ export const stories = pgTable("stories", {
   hoursPlayed: doublePrecision("hours_played").default(0).notNull(),
   idSystem: integer("id_system"),
   isActive: boolean("is_active").default(true).notNull(),
-  isLookingForPlayers: boolean("is_looking_for_players")
-    .default(false)
-    .notNull(),
+  isLookingForPlayers: boolean("is_looking_for_players").default(false).notNull(),
   // Anyone signed in may read its sessions and played scenes; otherwise only
   // the storyteller and its players (db/story-access.ts).
   isPublic: boolean("is_public").default(false).notNull(),
-  lastPlayed: timestamp("last_played", { withTimezone: true })
-    .defaultNow()
-    .notNull(),
+  lastPlayed: timestamp("last_played", { withTimezone: true }).defaultNow().notNull(),
   // The session currently at the table, if any; null between sessions.
   // story_sessions keeps the history, this is only the one in progress.
   idStorySession: integer("id_story_session"),
@@ -295,9 +281,7 @@ export const storyPlayers = pgTable("story_players", {
   idUser: uuid("id_user").notNull(),
   idCharacter: bigint("id_character", { mode: "number" }),
   hoursPlayed: doublePrecision("hours_played"),
-  joinedAt: timestamp("joined_at", { withTimezone: true })
-    .defaultNow()
-    .notNull(),
+  joinedAt: timestamp("joined_at", { withTimezone: true }).defaultNow().notNull(),
   // Seated through the story's join link; the storyteller's plan caps how
   // many of these a story has (lib/join.ts).
   isFromLink: boolean("is_from_link").default(false).notNull(),
@@ -306,9 +290,7 @@ export const storyPlayers = pgTable("story_players", {
 });
 
 export const storyFavorites = pgTable("story_favorites", {
-  idStoryFavorite: integer("id_story_favorite")
-    .primaryKey()
-    .generatedByDefaultAsIdentity(),
+  idStoryFavorite: integer("id_story_favorite").primaryKey().generatedByDefaultAsIdentity(),
   idStory: bigint("id_story", { mode: "number" }).notNull(),
   idUser: uuid("id_user").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
@@ -334,9 +316,7 @@ export const userTypes = pgTable("s_user_types", {
 // story, and one app invitation per email
 // (db/custom/create_invitations_table.sql). The sender is idCreatedByUser.
 export const invitations = pgTable("invitations", {
-  idInvitation: integer("id_invitation")
-    .primaryKey()
-    .generatedByDefaultAsIdentity(),
+  idInvitation: integer("id_invitation").primaryKey().generatedByDefaultAsIdentity(),
   email: text("email").notNull(),
   token: text("token").notNull().unique(),
   idStory: integer("id_story"),
@@ -363,9 +343,7 @@ export const invitations = pgTable("invitations", {
 // minutes from openAt to doneAt less pausedTime, so it is null until the
 // session is done. Neither is ever written from here.
 export const storySessions = pgTable("story_sessions", {
-  idStorySession: integer("id_story_session")
-    .primaryKey()
-    .generatedByDefaultAsIdentity(),
+  idStorySession: integer("id_story_session").primaryKey().generatedByDefaultAsIdentity(),
   idStory: integer("id_story").notNull(),
   // sql`DEFAULT` is not the default value, it says there is one: Drizzle
   // renders an omitted column as DEFAULT and lets Postgres supply whatever
@@ -411,9 +389,7 @@ export const storySessions = pgTable("story_sessions", {
 // story_scenes.status is; waitingAt is restamped each time the row re-enters
 // WAITING, and is what the waiting room's clock counts from.
 export const sessionPlayers = pgTable("session_players", {
-  idSessionPlayer: integer("id_session_player")
-    .primaryKey()
-    .generatedByDefaultAsIdentity(),
+  idSessionPlayer: integer("id_session_player").primaryKey().generatedByDefaultAsIdentity(),
   idStory: integer("id_story").notNull(),
   idStorySession: integer("id_story_session"),
   // See storySessions.status for why sql`DEFAULT`.
@@ -542,9 +518,7 @@ export const tablesMeta = pgTable("_tables", {
 // what a scene may be, and what it may become, is read from the database
 // through sa_listStatusOptions.
 export const storyScenes = pgTable("story_scenes", {
-  idStoryScene: integer("id_story_scene")
-    .primaryKey()
-    .generatedByDefaultAsIdentity(),
+  idStoryScene: integer("id_story_scene").primaryKey().generatedByDefaultAsIdentity(),
   idStory: integer("id_story").notNull(),
   // The sitting the scene was played in: null while it waits on the board,
   // and null again if that session is ever deleted.
@@ -605,9 +579,7 @@ export const storyScenes = pgTable("story_scenes", {
 // holder. status runs through the attachments workflow in s_statuses, so it
 // is a plain varchar here for the same reason story_scenes.status is.
 export const attachments = pgTable("attachments", {
-  idAttachment: integer("id_attachment")
-    .primaryKey()
-    .generatedByDefaultAsIdentity(),
+  idAttachment: integer("id_attachment").primaryKey().generatedByDefaultAsIdentity(),
   // The story that owns the file: the pool a story's lists read. Written on
   // create, or by tr_attachment_uses_same_story on a first use when a create
   // form uploaded before its story existed. Null until then.
@@ -653,9 +625,7 @@ export const attachments = pgTable("attachments", {
 // tr_biu_attachment_uses_external_exists stands in for the constraint. `kind`
 // is the attachment_uses_kind enum, a plain varchar here as elements.kind is.
 export const attachmentUses = pgTable("attachment_uses", {
-  idAttachmentUse: integer("id_attachment_use")
-    .primaryKey()
-    .generatedByDefaultAsIdentity(),
+  idAttachmentUse: integer("id_attachment_use").primaryKey().generatedByDefaultAsIdentity(),
   idAttachment: integer("id_attachment").notNull(),
   // The attachment's story, copied and checked by tr_attachment_uses_same_story,
   // never written by the app. Declared with a DEFAULT so an insert leaves it
@@ -822,29 +792,17 @@ export const attachmentAnnotations = pgTable("attachment_annotations", {
 // here creates them: dbmate owns the schema (drizzle.config.ts).
 export const deckStocksKind = pgEnum("deck_stocks_kind", ["STANDARD", "SUPPLY"]);
 export const decksKind = pgEnum("decks_kind", ["STANDARD", "SUPPLY"]);
-export const cardStocksKind = pgEnum("card_stocks_kind", [
-  "STATIC",
-  "SPENDABLE",
-  "TAPPABLE",
-]);
-export const deckCardsKind = pgEnum("deck_cards_kind", [
-  "STATIC",
-  "SPENDABLE",
-  "TAPPABLE",
-]);
+export const cardStocksKind = pgEnum("card_stocks_kind", ["STATIC", "SPENDABLE", "TAPPABLE"]);
+export const deckCardsKind = pgEnum("deck_cards_kind", ["STATIC", "SPENDABLE", "TAPPABLE"]);
 
 // A deck design. version counts its saves from 1 and editedAt is when the
 // last was made; a trigger keeps both (spec Schema 11).
 export const deckStocks = pgTable("deck_stocks", {
-  idDeckStock: integer("id_deck_stock")
-    .primaryKey()
-    .generatedByDefaultAsIdentity(),
+  idDeckStock: integer("id_deck_stock").primaryKey().generatedByDefaultAsIdentity(),
   name: text("name").notNull(),
   description: text("description"),
   kind: deckStocksKind("kind").notNull().default("STANDARD"),
-  spentReturnsDirectly: boolean("spent_returns_directly")
-    .notNull()
-    .default(false),
+  spentReturnsDirectly: boolean("spent_returns_directly").notNull().default(false),
   sortByTags: boolean("sort_by_tags").notNull().default(true),
   sortTags: text("sort_tags")
     .array()
@@ -863,9 +821,7 @@ export const deckStocks = pgTable("deck_stocks", {
   sourceText: text("source_text"),
   sourceLink: text("source_link"),
   version: integer("version").notNull().default(1),
-  editedAt: timestamp("edited_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
+  editedAt: timestamp("edited_at", { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
   idCreatedByUser: uuid("id_created_by_user"),
@@ -875,9 +831,7 @@ export const deckStocks = pgTable("deck_stocks", {
 // A card of a design. addedInVersion is the design's version the card was
 // added in, which tells Update a card new in the design since a copy.
 export const cardStocks = pgTable("card_stocks", {
-  idCardStock: integer("id_card_stock")
-    .primaryKey()
-    .generatedByDefaultAsIdentity(),
+  idCardStock: integer("id_card_stock").primaryKey().generatedByDefaultAsIdentity(),
   idDeckStock: integer("id_deck_stock").notNull(),
   title: text("title").notNull(),
   description: text("description"),
@@ -947,9 +901,7 @@ export const decks = pgTable("decks", {
   name: text("name").notNull(),
   description: text("description"),
   kind: decksKind("kind").notNull().default("STANDARD"),
-  spentReturnsDirectly: boolean("spent_returns_directly")
-    .notNull()
-    .default(false),
+  spentReturnsDirectly: boolean("spent_returns_directly").notNull().default(false),
   sortByTags: boolean("sort_by_tags").notNull().default(true),
   sortTags: text("sort_tags")
     .array()
@@ -967,9 +919,7 @@ export const decks = pgTable("decks", {
   sourceText: text("source_text"),
   sourceLink: text("source_link"),
   version: integer("version").notNull().default(1),
-  editedAt: timestamp("edited_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
+  editedAt: timestamp("edited_at", { withTimezone: true }).notNull().defaultNow(),
   sourceSnapshot: jsonb("source_snapshot").$type<Record<string, unknown>>(),
   activityLog: jsonb("activity_log")
     .default(sql`'[]'::jsonb`)
@@ -985,9 +935,7 @@ export const decks = pgTable("decks", {
 // deletes it; sourceSnapshot is that card's content as it stood then. Both
 // are null for a card the storyteller made.
 export const deckCards = pgTable("deck_cards", {
-  idDeckCard: integer("id_deck_card")
-    .primaryKey()
-    .generatedByDefaultAsIdentity(),
+  idDeckCard: integer("id_deck_card").primaryKey().generatedByDefaultAsIdentity(),
   idDeck: integer("id_deck").notNull(),
   idCardStock: integer("id_card_stock"),
   title: text("title").notNull(),
@@ -1045,6 +993,9 @@ export const cards = pgTable("cards", {
 // A hand belongs to exactly one of an element, a scene element or a story
 // player (hands_one_owner). idHandType names an s_hand_types row; -1 is the
 // default type. idDeck, its home deck, is one of its story's decks.
+// idHandTemplate is the hand template it follows, one of its home deck's
+// (tr_hands_template_rules), on an element's hand only
+// (hands_template_on_element), once per element (hands_one_per_template).
 export const hands = pgTable("hands", {
   idHand: integer("id_hand").primaryKey().generatedByDefaultAsIdentity(),
   idStory: integer("id_story").notNull(),
@@ -1060,9 +1011,37 @@ export const hands = pgTable("hands", {
   idSceneElement: integer("id_scene_element"),
   idStoryPlayer: integer("id_story_player"),
   idDeck: integer("id_deck"),
+  idHandTemplate: integer("id_hand_template"),
   activityLog: jsonb("activity_log")
     .default(sql`'[]'::jsonb`)
     .notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+  idCreatedByUser: uuid("id_created_by_user"),
+  idUpdatedByUser: uuid("id_updated_by_user"),
+});
+
+// A deck's hand templates, the hands it deals into: a design's (idDeckStock)
+// or a story deck's (idDeck), exactly one (hand_templates_one_owner), a name
+// once per deck. idHandType is the layout, slots an Equipment hand's slots,
+// startingDraw (0 to 20) the cards a hand made from it is dealt. The copy
+// bookkeeping is as on sCardTypes: addedInVersion, and a copied template's
+// source (idHandTemplateSource, not a foreign key) and its content then
+// (sourceSnapshot), for Update.
+export const handTemplates = pgTable("hand_templates", {
+  idHandTemplate: integer("id_hand_template").primaryKey().generatedByDefaultAsIdentity(),
+  idDeckStock: integer("id_deck_stock"),
+  idDeck: integer("id_deck"),
+  name: text("name").notNull(),
+  idHandType: integer("id_hand_type").notNull().default(-1),
+  slots: text("slots")
+    .array()
+    .notNull()
+    .default(sql`'{}'`),
+  startingDraw: integer("starting_draw").notNull().default(0),
+  addedInVersion: integer("added_in_version").notNull().default(1),
+  idHandTemplateSource: integer("id_hand_template_source"),
+  sourceSnapshot: jsonb("source_snapshot").$type<Record<string, unknown>>(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
   idCreatedByUser: uuid("id_created_by_user"),
@@ -1075,9 +1054,7 @@ export const hands = pgTable("hands", {
 // type copied from a design's keeps that type's id (idCardTypeSource, not a
 // foreign key) and its content then (sourceSnapshot), for Update.
 export const sCardTypes = pgTable("s_card_types", {
-  idCardType: integer("id_card_type")
-    .primaryKey()
-    .generatedByDefaultAsIdentity(),
+  idCardType: integer("id_card_type").primaryKey().generatedByDefaultAsIdentity(),
   idDeckStock: integer("id_deck_stock"),
   idDeck: integer("id_deck"),
   typeTitle: text("type_title").notNull(),
@@ -1113,9 +1090,7 @@ export const sHandTypes = pgTable("s_hand_types", {
 // database holds the scene and the element to the same story: the action
 // that links them checks it.
 export const sceneElements = pgTable("scene_elements", {
-  idSceneElement: integer("id_scene_element")
-    .primaryKey()
-    .generatedByDefaultAsIdentity(),
+  idSceneElement: integer("id_scene_element").primaryKey().generatedByDefaultAsIdentity(),
   idStoryScene: integer("id_story_scene").notNull(),
   idElement: integer("id_element").notNull(),
   status: varchar("status")
@@ -1217,9 +1192,7 @@ export type System = typeof systems.$inferSelect;
 // the three the form sends). The submitter is id_created_by_user, the
 // standard audit column, rather than a column of its own.
 export const feedback = pgTable("feedback", {
-  idFeedback: integer("id_feedback")
-    .primaryKey()
-    .generatedByDefaultAsIdentity(),
+  idFeedback: integer("id_feedback").primaryKey().generatedByDefaultAsIdentity(),
   // See storySessions.status for why sql`DEFAULT`.
   status: varchar("status")
     .notNull()
@@ -1262,9 +1235,7 @@ export const chats = pgTable("chats", {
 // upsert key (unique in the database); the audit columns below carry the same
 // user but are the metatable's, so the constraint could not sit on them.
 export const userPreferences = pgTable("user_preferences", {
-  idUserPreference: integer("id_user_preference")
-    .primaryKey()
-    .generatedByDefaultAsIdentity(),
+  idUserPreference: integer("id_user_preference").primaryKey().generatedByDefaultAsIdentity(),
   idUser: uuid("id_user").notNull().unique(),
   preferences: jsonb("preferences")
     .$type<UserPreferenceMap>()
@@ -1280,9 +1251,7 @@ export const userPreferences = pgTable("user_preferences", {
 // is half of its unique key, which is why it sits beside the metatable's
 // idCreatedByUser carrying the same user.
 export const userSystems = pgTable("user_systems", {
-  idUserSystem: integer("id_user_system")
-    .primaryKey()
-    .generatedByDefaultAsIdentity(),
+  idUserSystem: integer("id_user_system").primaryKey().generatedByDefaultAsIdentity(),
   idUser: uuid("id_user").notNull(),
   idSystem: integer("id_system").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
@@ -1300,9 +1269,7 @@ export const news = pgTable("news", {
   idNews: integer("id_news").primaryKey().generatedByDefaultAsIdentity(),
   title: text("title").notNull(),
   body: text("body").notNull(),
-  startsAt: timestamp("starts_at", { withTimezone: true })
-    .defaultNow()
-    .notNull(),
+  startsAt: timestamp("starts_at", { withTimezone: true }).defaultNow().notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }),
   isArchived: boolean("is_archived").default(false).notNull(),
   archivedAt: timestamp("archived_at", { withTimezone: true }),
@@ -1317,9 +1284,7 @@ export const news = pgTable("news", {
 // it. The row existing is the whole fact; there is no dismissed flag.
 // id_user is the reader as the row's subject, as on story_favorites.
 export const newsReads = pgTable("news_reads", {
-  idNewsRead: integer("id_news_read")
-    .primaryKey()
-    .generatedByDefaultAsIdentity(),
+  idNewsRead: integer("id_news_read").primaryKey().generatedByDefaultAsIdentity(),
   idNews: integer("id_news").notNull(),
   idUser: uuid("id_user").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
@@ -1384,24 +1349,21 @@ export const storyFavoritesRelations = relations(storyFavorites, ({ one }) => ({
   user: one(user, { fields: [storyFavorites.idUser], references: [user.id] }),
 }));
 
-export const storySessionsRelations = relations(
-  storySessions,
-  ({ one, many }) => ({
-    story: one(stories, {
-      fields: [storySessions.idStory],
-      references: [stories.idStory],
-    }),
-    storyteller: one(user, {
-      fields: [storySessions.idCreatedByUser],
-      references: [user.id],
-    }),
-    scenes: many(storyScenes),
-    currentScene: one(storyScenes, {
-      fields: [storySessions.idStoryScene],
-      references: [storyScenes.idStoryScene],
-    }),
+export const storySessionsRelations = relations(storySessions, ({ one, many }) => ({
+  story: one(stories, {
+    fields: [storySessions.idStory],
+    references: [stories.idStory],
   }),
-);
+  storyteller: one(user, {
+    fields: [storySessions.idCreatedByUser],
+    references: [user.id],
+  }),
+  scenes: many(storyScenes),
+  currentScene: one(storyScenes, {
+    fields: [storySessions.idStoryScene],
+    references: [storyScenes.idStoryScene],
+  }),
+}));
 
 export const sessionPlayersRelations = relations(sessionPlayers, ({ one }) => ({
   story: one(stories, {
@@ -1444,15 +1406,12 @@ export const elementsRelations = relations(elements, ({ one }) => ({
   }),
 }));
 
-export const attachmentAnnotationsRelations = relations(
-  attachmentAnnotations,
-  ({ one }) => ({
-    attachment: one(attachments, {
-      fields: [attachmentAnnotations.idAttachment],
-      references: [attachments.idAttachment],
-    }),
+export const attachmentAnnotationsRelations = relations(attachmentAnnotations, ({ one }) => ({
+  attachment: one(attachments, {
+    fields: [attachmentAnnotations.idAttachment],
+    references: [attachments.idAttachment],
   }),
-);
+}));
 
 export const feedbackRelations = relations(feedback, ({ one }) => ({
   user: one(user, {
@@ -1487,15 +1446,12 @@ export const newsReadsRelations = relations(newsReads, ({ one }) => ({
   user: one(user, { fields: [newsReads.idUser], references: [user.id] }),
 }));
 
-export const userPreferencesRelations = relations(
-  userPreferences,
-  ({ one }) => ({
-    user: one(user, {
-      fields: [userPreferences.idUser],
-      references: [user.id],
-    }),
+export const userPreferencesRelations = relations(userPreferences, ({ one }) => ({
+  user: one(user, {
+    fields: [userPreferences.idUser],
+    references: [user.id],
   }),
-);
+}));
 
 export const userSystemsRelations = relations(userSystems, ({ one }) => ({
   user: one(user, { fields: [userSystems.idUser], references: [user.id] }),
@@ -1527,6 +1483,7 @@ export const invitationsRelations = relations(invitations, ({ one }) => ({
 export const deckStocksRelations = relations(deckStocks, ({ many }) => ({
   cardStocks: many(cardStocks),
   cardTypes: many(sCardTypes),
+  handTemplates: many(handTemplates),
   systemSets: many(systemDeckStocks),
   copies: many(decks),
 }));
@@ -1542,19 +1499,16 @@ export const cardStocksRelations = relations(cardStocks, ({ one }) => ({
   }),
 }));
 
-export const systemDeckStocksRelations = relations(
-  systemDeckStocks,
-  ({ one }) => ({
-    system: one(systems, {
-      fields: [systemDeckStocks.idSystem],
-      references: [systems.idSystem],
-    }),
-    deckStock: one(deckStocks, {
-      fields: [systemDeckStocks.idDeckStock],
-      references: [deckStocks.idDeckStock],
-    }),
+export const systemDeckStocksRelations = relations(systemDeckStocks, ({ one }) => ({
+  system: one(systems, {
+    fields: [systemDeckStocks.idSystem],
+    references: [systems.idSystem],
   }),
-);
+  deckStock: one(deckStocks, {
+    fields: [systemDeckStocks.idDeckStock],
+    references: [deckStocks.idDeckStock],
+  }),
+}));
 
 export const decksRelations = relations(decks, ({ one, many }) => ({
   story: one(stories, {
@@ -1567,6 +1521,7 @@ export const decksRelations = relations(decks, ({ one, many }) => ({
   }),
   deckCards: many(deckCards),
   cardTypes: many(sCardTypes),
+  handTemplates: many(handTemplates),
   hands: many(hands),
 }));
 
@@ -1589,8 +1544,21 @@ export const sCardTypesRelations = relations(sCardTypes, ({ one, many }) => ({
   deckCards: many(deckCards),
 }));
 
+export const handTemplatesRelations = relations(handTemplates, ({ one, many }) => ({
+  deckStock: one(deckStocks, {
+    fields: [handTemplates.idDeckStock],
+    references: [deckStocks.idDeckStock],
+  }),
+  deck: one(decks, { fields: [handTemplates.idDeck], references: [decks.idDeck] }),
+  hands: many(hands),
+}));
+
 export const handsRelations = relations(hands, ({ one, many }) => ({
   deck: one(decks, { fields: [hands.idDeck], references: [decks.idDeck] }),
+  template: one(handTemplates, {
+    fields: [hands.idHandTemplate],
+    references: [handTemplates.idHandTemplate],
+  }),
   cards: many(cards),
 }));
 

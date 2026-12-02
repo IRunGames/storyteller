@@ -4,12 +4,14 @@ import { and, asc, count, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { lockDeckForEdit, readDecks, type Deck, type Tx } from "@/db/decks";
+import { DealRefused, followTemplates } from "@/db/hand-writes";
 import { ownedStory } from "@/db/story-access";
 import { requireAccount, type DbUser } from "@/lib/authorize";
 import { pgErrorCode } from "@/lib/db-errors";
 import {
   changesReplacing,
   changesTaking,
+  clashingTemplateName,
   clashingTypeTitle,
   deckReplaceLosses,
   deckUpdateItems,
@@ -22,7 +24,7 @@ import {
 } from "@/lib/deck-update";
 import { idSchema } from "@/lib/schemas";
 
-const { cardStocks, cards, deckCards, deckStocks, decks, sCardTypes } = schema;
+const { cardStocks, cards, deckCards, deckStocks, decks, handTemplates, sCardTypes } = schema;
 
 // Update and Take everything: a story's copy of a deck design takes some of
 // what the design changed since the copy's version, or becomes the design
@@ -71,17 +73,19 @@ const DECK_CHANGED = "This deck changed while you were looking; review it again.
 // The deck editor's words for the same rule (sa_saveDeck in actions.ts).
 const KIND_WITH_CARDS_OUT = "Return every card of this deck before changing its kind.";
 const TITLE_TAKEN = (title: string) => `This deck already has a card type called "${title}".`;
-// Two of the deck's card types trading titles in one update (rare: the
-// design swapped two names) meet the unique title one row at a time.
+const NAME_TAKEN = (name: string) => `This deck already has a hand template called "${name}".`;
+// Two of the deck's card types, or hand templates, trading names in one
+// update (rare: the design swapped two names) meet the unique name one row
+// at a time.
 const TITLES_CROSSED =
-  "Two card types of this deck would share a title; rename one and try again.";
+  "Two card types or hand templates of this deck would share a name; rename one and try again.";
 
 /** A design's or a deck's version, as Update read it. */
 const versionSchema = z.int32().min(1);
 
 /** The items ticked, by key (lib/deck-update.ts, UpdateItem.key). */
 const takeKeysSchema = z
-  .array(z.string().regex(/^(settings|(type|card):-?\d{1,10})$/))
+  .array(z.string().regex(/^(settings|(type|card|hand):-?\d{1,10})$/))
   .max(20_000);
 
 /** A refusal found inside the transaction; throwing it rolls back whatever was written. */
@@ -120,8 +124,9 @@ async function deckOfCaller(
 
 /**
  * The copy as Update compares it: its design and the design's version it is
- * at, its settings, card types and cards as the snapshot functions build them,
- * each with its source and snapshot, and how many of each card are dealt.
+ * at, its settings, card types, cards and hand templates as the snapshot
+ * functions build them, each with its source and snapshot, how many of each
+ * card are dealt and how many hands follow each template.
  * Null for no such deck, and for one made from nothing. Its version is the
  * copy's own, which every edit of it raises. A table in a snapshot
  * call (`card_snapshot(${deckCards})`) is written as its name, which Postgres
@@ -166,6 +171,18 @@ async function readCopy(
     .from(deckCards)
     .where(eq(deckCards.idDeck, idDeck))
     .orderBy(asc(deckCards.idDeckCard));
+  const templateRows = await tx
+    .select({
+      id: handTemplates.idHandTemplate,
+      sourceId: handTemplates.idHandTemplateSource,
+      content: sql<Snapshot>`hand_template_snapshot(${handTemplates})`,
+      snapshot: handTemplates.sourceSnapshot,
+      // Spelled out, as `dealt` is above.
+      following: sql<number>`(select count(*)::int from hands as following where following.id_hand_template = hand_templates.id_hand_template)`,
+    })
+    .from(handTemplates)
+    .where(eq(handTemplates.idDeck, idDeck))
+    .orderBy(asc(handTemplates.idHandTemplate));
   return {
     idDeckStock: deck.idDeckStock,
     version: deck.version,
@@ -174,6 +191,10 @@ async function readCopy(
       settings: { content: deck.content, snapshot: deck.snapshot ?? null },
       cardTypes: cardTypes.map((type) => ({ ...type, snapshot: type.snapshot ?? null })),
       cards: deckCardRows.map((card) => ({ ...card, snapshot: card.snapshot ?? null })),
+      handTemplates: templateRows.map((template) => ({
+        ...template,
+        snapshot: template.snapshot ?? null,
+      })),
     },
   };
 }
@@ -182,7 +203,8 @@ async function readCopy(
  * The design as Update compares it, its parts as the snapshot functions build
  * them; null once it is deleted. `share` holds it FOR SHARE for the rest of
  * the caller's transaction, so an edit or a deletion of it waits for the
- * update; its cards and card types are read under that lock, as they stay.
+ * update; its cards, card types and hand templates are read under that lock,
+ * as they stay.
  */
 async function readDesign(
   tx: Tx,
@@ -216,7 +238,16 @@ async function readDesign(
     .from(cardStocks)
     .where(eq(cardStocks.idDeckStock, idDeckStock))
     .orderBy(asc(cardStocks.idCardStock));
-  return { ...design, cardTypes, cards: designCards };
+  const designTemplates = await tx
+    .select({
+      id: handTemplates.idHandTemplate,
+      content: sql<Snapshot>`hand_template_snapshot(${handTemplates})`,
+      addedInVersion: handTemplates.addedInVersion,
+    })
+    .from(handTemplates)
+    .where(eq(handTemplates.idDeckStock, idDeckStock))
+    .orderBy(asc(handTemplates.idHandTemplate));
+  return { ...design, cardTypes, cards: designCards, handTemplates: designTemplates };
 }
 
 /** How many of the deck's cards are dealt, all of them in its story. */
@@ -258,26 +289,42 @@ async function deleteDeckCards(tx: Tx, idDeck: number, ids: number[]) {
  * the deck's rules can follow: what goes first (so its title is free and its
  * dealt cards no longer count against a change of kind), then the settings
  * (so the cards come in under the deck's new kind), then the card types (so
- * the cards can be filed under them), then the cards. A design card's card
+ * the cards can be filed under them), then the cards, then the hand
+ * templates. A design card's card
  * type becomes the copy's type copied from it, as instantiate_deck_stock
  * maps it; a card whose type the copy has not got (the storyteller left the
  * new type out, or removed their copy of it) comes in with none. A card
  * overwritten by Apply keeps its place in the copy's order (changes.
- * takeCardOrder); a new one comes in at the design's.
+ * takeCardOrder); a new one comes in at the design's. A hand template
+ * removed lets the hands following it go (ON DELETE SET NULL); one
+ * overwritten rewrites them (followTemplates), each locked after the copy, as
+ * a template's own save does.
  */
 async function writeChanges(
   tx: Tx,
   userId: string,
-  copy: { idDeck: number; idDeckStock: number; state: CopyState },
+  copy: { idStory: number; idDeck: number; idDeckStock: number; state: CopyState },
   design: DesignState,
   changes: DeckChanges,
 ) {
-  const { idDeck, idDeckStock } = copy;
+  const { idStory, idDeck, idDeckStock } = copy;
   await deleteDeckCards(tx, idDeck, changes.deleteCards);
   if (changes.deleteTypes.length) {
     await tx
       .delete(sCardTypes)
-      .where(and(eq(sCardTypes.idDeck, idDeck), inArray(sCardTypes.idCardType, changes.deleteTypes)));
+      .where(
+        and(eq(sCardTypes.idDeck, idDeck), inArray(sCardTypes.idCardType, changes.deleteTypes)),
+      );
+  }
+  if (changes.deleteTemplates.length) {
+    await tx
+      .delete(handTemplates)
+      .where(
+        and(
+          eq(handTemplates.idDeck, idDeck),
+          inArray(handTemplates.idHandTemplate, changes.deleteTemplates),
+        ),
+      );
   }
 
   if (changes.settings) {
@@ -384,6 +431,41 @@ async function writeChanges(
         AND cs.id_card_stock IN ${changes.insertCards}
       ORDER BY cs.id_card_stock`);
   }
+
+  if (changes.overwriteTemplates.length) {
+    const { rows } = await tx.execute<{ id: number }>(sql`
+      UPDATE hand_templates AS ht
+      SET name               = t.name,
+          id_hand_type       = t.id_hand_type,
+          slots              = t.slots,
+          starting_draw      = t.starting_draw,
+          source_snapshot    = hand_template_snapshot(t),
+          id_updated_by_user = ${userId}::uuid
+      FROM hand_templates AS t
+      WHERE ht.id_deck = ${idDeck}
+        AND ht.id_hand_template_source = t.id_hand_template
+        AND t.id_deck_stock = ${idDeckStock}
+        AND t.id_hand_template IN ${changes.overwriteTemplates}
+      RETURNING ht.id_hand_template AS id`);
+    await followTemplates(
+      tx,
+      userId,
+      idStory,
+      rows.map((row) => row.id),
+    );
+  }
+  if (changes.insertTemplates.length) {
+    await tx.execute(sql`
+      INSERT INTO hand_templates (id_deck, name, id_hand_type, slots, starting_draw,
+                                  id_hand_template_source, source_snapshot, id_created_by_user,
+                                  id_updated_by_user)
+      SELECT ${idDeck}, t.name, t.id_hand_type, t.slots, t.starting_draw, t.id_hand_template,
+             hand_template_snapshot(t), ${userId}::uuid, ${userId}::uuid
+      FROM hand_templates AS t
+      WHERE t.id_deck_stock = ${idDeckStock}
+        AND t.id_hand_template IN ${changes.insertTemplates}
+      ORDER BY t.id_hand_template`);
+  }
 }
 
 /**
@@ -423,6 +505,24 @@ async function recordReview(tx: Tx, userId: string, idDeck: number, idDeckStock:
       AND dc.id_card_stock = cs.id_card_stock
       AND cs.id_deck_stock = ${idDeckStock}
       AND dc.source_snapshot IS DISTINCT FROM card_snapshot(cs)`);
+  await tx.execute(sql`
+    UPDATE hand_templates AS ht
+    SET source_snapshot = hand_template_snapshot(t)
+    FROM hand_templates AS t
+    WHERE ht.id_deck = ${idDeck}
+      AND ht.id_hand_template_source = t.id_hand_template
+      AND t.id_deck_stock = ${idDeckStock}
+      AND ht.source_snapshot IS DISTINCT FROM hand_template_snapshot(t)`);
+  await tx.execute(sql`
+    UPDATE hand_templates AS ht
+    SET id_hand_template_source = NULL,
+        source_snapshot         = NULL
+    WHERE ht.id_deck = ${idDeck}
+      AND ht.id_hand_template_source IS NOT NULL
+      AND NOT EXISTS (SELECT 1
+                      FROM hand_templates AS t
+                      WHERE t.id_hand_template = ht.id_hand_template_source
+                        AND t.id_deck_stock = ${idDeckStock})`);
   await tx.execute(sql`
     UPDATE s_card_types AS ct
     SET id_card_type_source = NULL,
@@ -479,11 +579,20 @@ async function updateFromDesign(
       const changes = plan(copy.state, design);
       const clash = clashingTypeTitle(copy.state, design, changes);
       if (clash !== null) throw new UpdateRefused(TITLE_TAKEN(clash));
-      await writeChanges(tx, user.id, { idDeck, idDeckStock, state: copy.state }, design, changes);
+      const nameClash = clashingTemplateName(copy.state, design, changes);
+      if (nameClash !== null) throw new UpdateRefused(NAME_TAKEN(nameClash));
+      await writeChanges(
+        tx,
+        user.id,
+        { idStory, idDeck, idDeckStock, state: copy.state },
+        design,
+        changes,
+      );
       await recordReview(tx, user.id, idDeck, idDeckStock);
     });
   } catch (error) {
-    if (error instanceof UpdateRefused) return { ok: false, error: error.message };
+    if (error instanceof UpdateRefused || error instanceof DealRefused)
+      return { ok: false, error: error.message };
     // The deck's own rules (copies below the cards out) refuse in the
     // database, by message.
     const refusal = databaseRefusal(error);

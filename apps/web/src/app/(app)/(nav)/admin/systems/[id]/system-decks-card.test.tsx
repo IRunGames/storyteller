@@ -62,10 +62,7 @@ const sa_removeFromSystemSet = mock.fn(
 let SystemDecksCard: typeof import("./system-decks-card").SystemDecksCard;
 
 /** The designs the card shows, by name, in its order. */
-const shown = () =>
-  screen
-    .queryAllByRole("article")
-    .map((card) => card.getAttribute("aria-label"));
+const shown = () => screen.queryAllByRole("article").map((card) => card.getAttribute("aria-label"));
 
 describe("SystemDecksCard", () => {
   before(async () => {
@@ -98,17 +95,17 @@ describe("SystemDecksCard", () => {
   it("lists the system's set, each design opening in Admin → Decks", () => {
     renderWithProviders(<SystemDecksCard idSystem={-122} decks={[spells]} />);
 
-    expect(
-      screen.getByRole("link", { name: "Open Basic D&D Spells" }),
-    ).toHaveAttribute("href", "/admin/decks?deck=-1");
+    expect(screen.getByRole("link", { name: "Open Basic D&D Spells" })).toHaveAttribute(
+      "href",
+      "/admin/decks/-1",
+    );
     expect(screen.getByRole("link", { name: "Deck designs" })).toHaveAttribute(
       "href",
       "/admin/decks",
     );
     // The breakdown by card type is the deck card's own.
     expect(
-      screen.getByRole("list", { name: "Cards by type" }).querySelector("li")
-        ?.textContent,
+      screen.getByRole("list", { name: "Cards by type" }).querySelector("li")?.textContent,
     ).toBe("56 Cleric");
     // The system's card types and its decks page are gone.
     expect(screen.queryByRole("link", { name: "Card types" })).toBeNull();
@@ -118,9 +115,7 @@ describe("SystemDecksCard", () => {
   it("says when the set is empty", () => {
     renderWithProviders(<SystemDecksCard idSystem={7} decks={[]} />);
 
-    expect(
-      screen.getByText("No designs in this system's set yet."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("No designs in this system's set yet.")).toBeInTheDocument();
   });
 
   it("Add design offers the designs not in the set, adds the one chosen and shows the set again", async () => {
@@ -157,15 +152,9 @@ describe("SystemDecksCard", () => {
         .filter((text) => text?.includes("·")),
     ).toEqual(["Arcane relics · v2 · 1 card", "Monsters · v1 · 40 cards"]);
 
-    await user.click(
-      within(dialog).getByRole("button", { name: "Monsters · v1 · 40 cards" }),
-    );
-    await waitFor(() =>
-      expect(sa_addToSystemSet.mock.calls[0]?.arguments).toEqual([-122, -2]),
-    );
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
+    await user.click(within(dialog).getByRole("button", { name: "Monsters · v1 · 40 cards" }));
+    await waitFor(() => expect(sa_addToSystemSet.mock.calls[0]?.arguments).toEqual([-122, -2]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(sa_listSystemSet.mock.calls[0].arguments).toEqual([-122]);
     expect(shown()).toEqual(["Basic D&D Spells", "Monsters"]);
   });
@@ -214,27 +203,19 @@ describe("SystemDecksCard", () => {
 
   it("Remove from set asks first, says stories keep their copies, then takes the design off the card", async () => {
     const user = userEvent.setup();
-    renderWithProviders(
-      <SystemDecksCard idSystem={-122} decks={[spells, monsters]} />,
-    );
+    renderWithProviders(<SystemDecksCard idSystem={-122} decks={[spells, monsters]} />);
 
     const card = screen.getByRole("article", { name: "Monsters" });
-    await user.click(
-      within(card).getByRole("button", { name: "Remove from set" }),
-    );
+    await user.click(within(card).getByRole("button", { name: "Remove from set" }));
     const question = await screen.findByRole("dialog", {
       name: "Remove Monsters from the set?",
     });
-    expect(
-      within(question).getByText(/Stories that copied it keep their copies\./),
-    ).toBeVisible();
+    expect(within(question).getByText(/Stories that copied it keep their copies\./)).toBeVisible();
     expect(sa_removeFromSystemSet.mock.callCount()).toBe(0);
     await user.click(within(question).getByRole("button", { name: "Remove" }));
 
     await waitFor(() =>
-      expect(sa_removeFromSystemSet.mock.calls[0]?.arguments).toEqual([
-        -122, -2,
-      ]),
+      expect(sa_removeFromSystemSet.mock.calls[0]?.arguments).toEqual([-122, -2]),
     );
     await waitFor(() => expect(shown()).toEqual(["Basic D&D Spells"]));
   });

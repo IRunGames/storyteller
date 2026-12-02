@@ -1,0 +1,511 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  Button,
+  HStack,
+  Input,
+  InputGroup,
+  NativeSelect,
+  Stack,
+  Table,
+  Text,
+} from "@chakra-ui/react";
+import { ChevronDown, ChevronUp, Pencil, Plus, RefreshCw, Search } from "lucide-react";
+import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
+import { FormError } from "@/components/forms/form-error";
+import { useDebouncedSearch } from "@/hooks/use-debounced-search";
+import { useLatest } from "@/hooks/use-latest";
+import type { DeckOwner } from "@/lib/deck-schemas";
+import { cardTags, sameSortGroup, sortCards } from "@/lib/decks";
+import { SEARCH_DELAY_MS } from "@/lib/search";
+import {
+  sa_cardsOutOfCard,
+  sa_deleteCard,
+  sa_getDeck,
+  sa_moveCard,
+  sa_searchCards,
+  type Deck,
+  type DeckCardData,
+  type DeckSource,
+} from "./actions";
+import { CardDialog } from "./card-dialog";
+import { CardFace } from "./card-face";
+import { DeckPilesBar } from "./deck-piles";
+import { DeckSourceLine, DeckVersion } from "./deck-version";
+import { DeleteWithWarning } from "./delete-with-warning";
+import { UpdateDeckDialog } from "./update-deck-dialog";
+
+/** A deck as sa_getDeck reads it: the deck, its cards in its order, and its card types. */
+export type LoadedDeck = NonNullable<Awaited<ReturnType<typeof sa_getDeck>>>;
+
+const KIND_LABELS = {
+  STATIC: "Static",
+  SPENDABLE: "Spendable",
+  TAPPABLE: "Tappable",
+} as const;
+
+/** Whether a copy's design is still there and has been saved since the copy took from it. */
+const moved = (source: DeckSource) =>
+  source.currentVersion !== null && source.currentVersion > source.copiedVersion;
+
+type Props = {
+  /** Whose deck it is: the designs', or one story's. */
+  owner: DeckOwner;
+  /** The deck to show; null while none is chosen. */
+  idDeck: number | null;
+  /**
+   * Raised by the page around this to have the deck read again: once the
+   * deck's own settings or card types were saved, which its version, its
+   * card order and its cards' type titles follow.
+   */
+  refresh?: number;
+  /** Each reading of the deck that arrived, so the page around this can follow its name, version and tags. */
+  onLoaded?: (loaded: LoadedDeck) => void;
+  /** At the start of the toolbar's line, before the filters: a story's deck picker and its buttons. */
+  toolbarStart?: ReactNode;
+  /**
+   * The lines about the deck above its cards: its version, where a story's
+   * copy came from (with Update), the sets a design is in and its
+   * description. Off where the page shows them itself, as a design's page
+   * does in its heading and its details card.
+   */
+  deckLines?: boolean;
+  /** A design's lines: the labels of the systems whose sets hold it. */
+  inSets?: string[];
+  /** What shows while no deck is chosen. */
+  empty?: ReactNode;
+};
+
+/**
+ * One deck's cards, for both owners: a filter box, a tag filter and New card
+ * at the end of a toolbar line, the deck's lines (its version, where a
+ * story's copy came from with Update once its design has moved on, the sets
+ * a design is in, its description), its piles for a story's deck, and its
+ * cards as a table in the deck's own order. A card is added, changed,
+ * deleted and, when the deck is in Manual order, moved up or down. The deck
+ * is loaded here, since a deck in a list holds no cards, and read again
+ * after a move, since the server renumbers, after a card is saved or
+ * deleted, which raises the deck's version, after an update from its
+ * design, and whenever `refresh` is raised. A story's Decks page puts its
+ * picker at the start of the toolbar line (DeckEditor); a design's page
+ * puts this under the design's details card (DesignEditor).
+ */
+export function DeckCards({
+  owner,
+  idDeck,
+  refresh = 0,
+  onLoaded,
+  toolbarStart,
+  deckLines = true,
+  inSets = [],
+  empty,
+}: Props) {
+  const idStory = "idStory" in owner ? owner.idStory : null;
+  // The owner as a value that changes only with the story, for the reads
+  // below: a parent may build the owner afresh on every render.
+  const deckOwner = useMemo<DeckOwner>(
+    () => (idStory === null ? { design: true } : { idStory }),
+    [idStory],
+  );
+  const [data, setData] = useState<LoadedDeck | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [moveError, setMoveError] = useState<string | null>(null);
+  const [tagFilter, setTagFilter] = useState("");
+  const [query, setQuery] = useState("");
+  // The latest answer to the filter box: which cards of which deck match what.
+  const [found, setFound] = useState<{
+    idDeck: number;
+    ids: Set<number>;
+  } | null>(null);
+  // Bumped when a card is saved, so the filter asks again about its new text.
+  const [cardsSaved, setCardsSaved] = useState(0);
+  const [cardDialog, setCardDialog] = useState<{
+    card?: DeckCardData;
+  } | null>(null);
+  // The copy whose Update dialog is open, by its id, name and design's name.
+  const [updating, setUpdating] = useState<{
+    idDeck: number;
+    name: string;
+    designName: string;
+  } | null>(null);
+
+  // Another deck chosen starts with no filter and no leftover refusal, as
+  // the one before it did. Set during render, so the new deck never draws
+  // under the old deck's filter even for one frame.
+  const [filtersOf, setFiltersOf] = useState(idDeck);
+  if (filtersOf !== idDeck) {
+    setFiltersOf(idDeck);
+    setTagFilter("");
+    setQuery("");
+    setFound(null);
+    setMoveError(null);
+  }
+
+  // Answers the deck, or the sentence for why not; it sets nothing itself so
+  // the effect below can use it without setting state synchronously.
+  const fetchDeck = useCallback(
+    async (id: number): Promise<LoadedDeck | string> => {
+      try {
+        return (await sa_getDeck(deckOwner, id)) ?? "That deck could not be opened.";
+      } catch {
+        return "That deck could not be opened. Try again.";
+      }
+    },
+    [deckOwner],
+  );
+
+  // The latest onLoaded, through a ref, so show() stays one function for
+  // the effect below however often the page around this renders.
+  const loadedNow = useLatest(onLoaded);
+  const show = useCallback(
+    (result: LoadedDeck | string) => {
+      if (typeof result === "string") {
+        setLoadError(result);
+        return;
+      }
+      setLoadError(null);
+      setData(result);
+      loadedNow.current?.(result);
+    },
+    [loadedNow],
+  );
+
+  // Every edit of the open deck reads it again once it is saved, since the
+  // server renumbers a move and raises the deck's version (its "v<n> ·
+  // edited" line) on any save of the deck, its cards or its card types. An
+  // answer is shown only while its deck is still the open one, so a late one
+  // cannot replace a deck chosen since.
+  const openNow = useLatest(idDeck);
+  const reload = (id: number) =>
+    fetchDeck(id).then((result) => {
+      if (openNow.current === id) show(result);
+    });
+
+  useEffect(() => {
+    if (idDeck === null) return;
+    let stale = false;
+    void fetchDeck(idDeck).then((result) => {
+      if (!stale) show(result);
+    });
+    return () => {
+      stale = true;
+    };
+    // refresh is not read inside: raising it is what asks for the read.
+  }, [idDeck, fetchDeck, show, refresh]);
+
+  // The deck on screen is the one the data is of; between choosing another
+  // and its arrival the previous one's table must not pose as it.
+  const current = data && data.deck.idDeck === idDeck ? data : null;
+  const tags = useMemo(() => cardTags(current?.cards ?? []), [current]);
+  // A filter naming a tag no card carries any more (after an edit) is no filter.
+  const activeFilter = tags.includes(tagFilter) ? tagFilter : "";
+
+  // The filter box asks the database (the cards' search_text) once typing
+  // pauses, as every search box does, and hides the cards it leaves out; the
+  // deck itself stays whole, so moves and the tag list still see every card.
+  // Until the first answer for this deck arrives, every card shows.
+  const needle = query.trim();
+  useDebouncedSearch(
+    async () => {
+      if (idDeck === null) return null;
+      const asked = idDeck;
+      const ids = await sa_searchCards(deckOwner, asked, needle);
+      return ids && { idDeck: asked, ids: new Set(ids) };
+    },
+    {
+      key: `${idDeck}|${needle}|${cardsSaved}`,
+      typed: needle,
+      delay: SEARCH_DELAY_MS,
+      enabled: idDeck !== null && needle !== "",
+      onResult: (result) => result && setFound(result),
+    },
+  );
+  const matching = needle !== "" && found?.idDeck === idDeck ? found.ids : null;
+
+  const shown = current
+    ? current.cards.filter(
+        (card) =>
+          (!activeFilter || card.tags.includes(activeFilter)) &&
+          (!matching || matching.has(card.id)),
+      )
+    : [];
+
+  /**
+   * The Update dialog is done: a deck it changed is read again, its cards,
+   * its version and where it came from with it (and the page around this
+   * hears of its new name through onLoaded), and the filter asks again about
+   * the cards' new text.
+   */
+  function updated(deck: Deck | null) {
+    setUpdating(null);
+    if (!deck) return;
+    setCardsSaved((n) => n + 1);
+    if (deck.idDeck === idDeck) void reload(deck.idDeck);
+  }
+
+  function cardSaved(card: DeckCardData) {
+    setData((was) => {
+      if (!was) return was;
+      const cards = was.cards.some((one) => one.id === card.id)
+        ? was.cards.map((one) => (one.id === card.id ? card : one))
+        : [...was.cards, card];
+      return { ...was, cards: sortCards(cards, was.deck.order) };
+    });
+    setCardsSaved((n) => n + 1);
+    void reload(card.idDeck);
+  }
+
+  async function move(card: DeckCardData, direction: -1 | 1) {
+    setMoveError(null);
+    try {
+      const result = await sa_moveCard(deckOwner, card.id, direction);
+      if (!result.ok) {
+        setMoveError(result.error);
+        return;
+      }
+      await reload(card.idDeck);
+    } catch {
+      setMoveError("The card could not be moved. Try again.");
+    }
+  }
+
+  const canEdit = current?.deck.canEdit ?? false;
+  const isSupply = current?.deck.kind === "SUPPLY";
+  const manual = canEdit && current?.deck.order.sortColumn === "sort_order";
+
+  /**
+   * What an up or down button needs: aria-disabled (not disabled, so the
+   * tooltip saying why still opens) at either end of the deck and at the edge
+   * of a tag group, where the server would swap numbers but the card would
+   * stay in its group and nothing would move on screen. A press on a button in
+   * that state does nothing, since aria-disabled stops no click by itself.
+   */
+  function moveProps(card: DeckCardData, direction: -1 | 1) {
+    const cards = current?.cards ?? [];
+    const neighbour = cards[cards.indexOf(card) + direction];
+    const atGroupEdge =
+      !!neighbour && !!current && !sameSortGroup(card, neighbour, current.deck.order);
+    const stuck = !neighbour || atGroupEdge;
+    return {
+      "aria-disabled": stuck || undefined,
+      tooltip: atGroupEdge ? `${card.title} is at the edge of its tag group.` : undefined,
+      onClick: () => {
+        if (!stuck) void move(card, direction);
+      },
+    };
+  }
+
+  return (
+    <Stack gap="3">
+      <HStack gap="2" wrap="wrap">
+        {toolbarStart}
+        {current && (
+          <HStack gap="2" ms="auto" wrap="wrap">
+            {current.cards.length > 0 && (
+              <InputGroup startElement={<Search size={14} />} w="56">
+                <Input
+                  type="search"
+                  size="sm"
+                  aria-label="Filter cards"
+                  placeholder="Filter cards"
+                  value={query}
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                    // A cleared box forgets the last answer, so the next
+                    // word does not open on the old one's cards.
+                    if (event.target.value.trim() === "") setFound(null);
+                  }}
+                />
+              </InputGroup>
+            )}
+            {tags.length > 0 && (
+              <NativeSelect.Root size="sm" w="auto">
+                <NativeSelect.Field
+                  aria-label="Filter by tag"
+                  value={activeFilter}
+                  onChange={(event) => setTagFilter(event.target.value)}
+                >
+                  <option value="">All tags</option>
+                  {tags.map((tag) => (
+                    <option key={tag} value={tag}>
+                      {tag}
+                    </option>
+                  ))}
+                </NativeSelect.Field>
+                <NativeSelect.Indicator />
+              </NativeSelect.Root>
+            )}
+            {canEdit && (
+              <Button type="button" size="sm" onClick={() => setCardDialog({})}>
+                <Plus /> New card
+              </Button>
+            )}
+          </HStack>
+        )}
+      </HStack>
+
+      <Stack gap="3">
+        <FormError message={loadError ?? moveError} size="sm" />
+        {current && (
+          <>
+            {deckLines && (
+              <HStack wrap="wrap" gap="3">
+                <DeckVersion deck={current.deck} textStyle="sm" color="fg.muted" />
+                {current.deck.source && (
+                  <DeckSourceLine source={current.deck.source} textStyle="sm" color="fg.muted">
+                    {/* Update once the design has moved past the copy; a
+                        deleted design's line has nothing to offer. */}
+                    {moved(current.deck.source) && (
+                      <Button
+                        type="button"
+                        size="2xs"
+                        variant="outline"
+                        ms="2"
+                        aria-label={`Update ${current.deck.name}`}
+                        onClick={() =>
+                          setUpdating({
+                            idDeck: current.deck.idDeck,
+                            name: current.deck.name,
+                            designName: current.deck.source?.name ?? "",
+                          })
+                        }
+                      >
+                        <RefreshCw /> Update
+                      </Button>
+                    )}
+                  </DeckSourceLine>
+                )}
+                {inSets.map((label) => (
+                  <Text key={label} textStyle="sm" color="fg.muted">
+                    In {label}&apos;s set
+                  </Text>
+                ))}
+              </HStack>
+            )}
+            {idStory !== null && (
+              <DeckPilesBar
+                key={`${current.deck.idDeck}:${current.deck.version}`}
+                idStory={idStory}
+                idDeck={current.deck.idDeck}
+              />
+            )}
+            {deckLines && current.deck.description && (
+              <Text textStyle="sm" color="fg.muted">
+                {current.deck.description}
+              </Text>
+            )}
+            <Table.ScrollArea>
+              <Table.Root size="sm" aria-label="Cards">
+                <Table.Header>
+                  <Table.Row>
+                    <Table.ColumnHeader>Title</Table.ColumnHeader>
+                    <Table.ColumnHeader>Kind</Table.ColumnHeader>
+                    <Table.ColumnHeader>Card type</Table.ColumnHeader>
+                    <Table.ColumnHeader>Tags</Table.ColumnHeader>
+                    {isSupply && <Table.ColumnHeader>Copies</Table.ColumnHeader>}
+                    <Table.ColumnHeader>Counter max</Table.ColumnHeader>
+                    <Table.ColumnHeader>Face</Table.ColumnHeader>
+                    {canEdit && (
+                      <Table.ColumnHeader>
+                        <span className="sr-only">Actions</span>
+                      </Table.ColumnHeader>
+                    )}
+                  </Table.Row>
+                </Table.Header>
+                <Table.Body>
+                  {shown.map((card) => (
+                    <Table.Row key={card.id}>
+                      <Table.Cell>{card.title}</Table.Cell>
+                      <Table.Cell>{KIND_LABELS[card.kind]}</Table.Cell>
+                      <Table.Cell>{card.cardTypeTitle ?? ""}</Table.Cell>
+                      <Table.Cell>{card.tags.join(", ")}</Table.Cell>
+                      {isSupply && <Table.Cell>{card.copies ?? "Unlimited"}</Table.Cell>}
+                      <Table.Cell>{card.counterMax ?? ""}</Table.Cell>
+                      <Table.Cell>
+                        <CardFace card={card} size="sm" />
+                      </Table.Cell>
+                      {canEdit && (
+                        <Table.Cell>
+                          <HStack gap="0">
+                            {manual && (
+                              <>
+                                <IconButtonWithTooltip
+                                  label={`Move ${card.title} up`}
+                                  {...moveProps(card, -1)}
+                                >
+                                  <ChevronUp />
+                                </IconButtonWithTooltip>
+                                <IconButtonWithTooltip
+                                  label={`Move ${card.title} down`}
+                                  {...moveProps(card, 1)}
+                                >
+                                  <ChevronDown />
+                                </IconButtonWithTooltip>
+                              </>
+                            )}
+                            <IconButtonWithTooltip
+                              label={`Edit ${card.title}`}
+                              onClick={() => setCardDialog({ card })}
+                            >
+                              <Pencil />
+                            </IconButtonWithTooltip>
+                            <DeleteWithWarning
+                              noun="card"
+                              thing={card.title}
+                              label={`Delete ${card.title}`}
+                              countOut={() => sa_cardsOutOfCard(deckOwner, card.id)}
+                              onDelete={() => sa_deleteCard(deckOwner, card.id)}
+                              onDeleted={() => {
+                                setData((was) =>
+                                  was
+                                    ? {
+                                        ...was,
+                                        cards: was.cards.filter((one) => one.id !== card.id),
+                                      }
+                                    : was,
+                                );
+                                void reload(card.idDeck);
+                              }}
+                            />
+                          </HStack>
+                        </Table.Cell>
+                      )}
+                    </Table.Row>
+                  ))}
+                </Table.Body>
+              </Table.Root>
+            </Table.ScrollArea>
+            {shown.length === 0 && (
+              <Text textStyle="sm" color="fg.muted">
+                {current.cards.length === 0
+                  ? "This deck has no cards yet."
+                  : "No card matches the filter."}
+              </Text>
+            )}
+          </>
+        )}
+        {!current && idDeck === null && !loadError && empty}
+      </Stack>
+
+      {cardDialog && current && (
+        <CardDialog
+          key={cardDialog.card?.id ?? "new"}
+          deck={current.deck}
+          cardTypes={current.cardTypes}
+          card={cardDialog.card}
+          onSaved={cardSaved}
+          onClose={() => setCardDialog(null)}
+        />
+      )}
+      {updating && (
+        <UpdateDeckDialog
+          idDeck={updating.idDeck}
+          deckName={updating.name}
+          designName={updating.designName}
+          onDone={updated}
+        />
+      )}
+    </Stack>
+  );
+}

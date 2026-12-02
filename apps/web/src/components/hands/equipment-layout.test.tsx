@@ -63,13 +63,14 @@ const hand = (over: Partial<Hand> = {}): Hand => ({
     card({ idCard: 23, id: 3, title: "Shield", slot: "Gone" }),
   ],
   decks: [home],
+  template: null,
   canEdit: true,
   ...over,
 });
 
 const ok = (h: Hand) => ({ ok: true as const, hand: h });
-const sa_setCardSlot = mock.fn(
-  async (_id: number, _slot: string | null): Promise<unknown> => ok(hand()),
+const sa_setCardSlot = mock.fn(async (_id: number, _slot: string | null): Promise<unknown> =>
+  ok(hand()),
 );
 const sa_listDecks = mock.fn(async (_owner: unknown) => [] as Deck[]);
 const any = mock.fn(async () => ok(hand()));
@@ -111,12 +112,7 @@ describe("Equipment layout", () => {
 
   const renderHand = (h: Hand) =>
     renderWithProviders(
-      <HandView
-        hand={h}
-        idStory={3}
-        onChanged={() => {}}
-        onDeleted={() => {}}
-      />,
+      <HandView hand={h} idStory={3} onChanged={() => {}} onDeleted={() => {}} />,
     );
   const group = (name: string) => screen.getByRole("group", { name });
 
@@ -124,12 +120,10 @@ describe("Equipment layout", () => {
     renderHand(hand());
     const rows = ["Head", "Body", "Off hand"].map(group);
     expect(
-      rows[0].compareDocumentPosition(rows[1]) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+      rows[0].compareDocumentPosition(rows[1]) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
-      rows[1].compareDocumentPosition(rows[2]) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+      rows[1].compareDocumentPosition(rows[2]) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(within(rows[0]).getByRole("group", { name: "Helm" })).toBeDefined();
     expect(within(rows[1]).getByText("Empty")).toBeDefined();
@@ -144,12 +138,8 @@ describe("Equipment layout", () => {
 
   it("unequips a card from its slot", async () => {
     renderHand(hand());
-    await userEvent.click(
-      within(group("Helm")).getByRole("button", { name: "Unequip" }),
-    );
-    await waitFor(() =>
-      expect(sa_setCardSlot.mock.calls[0].arguments).toEqual([21, null]),
-    );
+    await userEvent.click(within(group("Helm")).getByRole("button", { name: "Unequip" }));
+    await waitFor(() => expect(sa_setCardSlot.mock.calls[0].arguments).toEqual([21, null]));
   });
 
   it("lists cards in no slot, or in one the hand lacks, under Not equipped", () => {
@@ -157,8 +147,7 @@ describe("Equipment layout", () => {
     const heading = screen.getByRole("heading", { name: "Not equipped" });
     for (const title of ["Sword", "Shield"]) {
       expect(
-        heading.compareDocumentPosition(group(title)) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
+        heading.compareDocumentPosition(group(title)) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
       expect(within(group(title)).getByLabelText("Equip in…")).toBeDefined();
     }
@@ -166,21 +155,14 @@ describe("Equipment layout", () => {
 
   it("equips a card into the chosen slot", async () => {
     renderHand(hand());
-    await userEvent.selectOptions(
-      within(group("Sword")).getByLabelText("Equip in…"),
-      "Body",
-    );
-    await waitFor(() =>
-      expect(sa_setCardSlot.mock.calls[0].arguments).toEqual([22, "Body"]),
-    );
+    await userEvent.selectOptions(within(group("Sword")).getByLabelText("Equip in…"), "Body");
+    await waitFor(() => expect(sa_setCardSlot.mock.calls[0].arguments).toEqual([22, "Body"]));
   });
 
   it("shows no Equip in… and no Unequip when the hand cannot be changed", () => {
     renderHand(hand({ canEdit: false }));
     expect(screen.queryByLabelText("Equip in…")).toBeNull();
     expect(screen.queryByRole("button", { name: "Unequip" })).toBeNull();
-    expect(
-      within(group("Head")).getByRole("group", { name: "Helm" }),
-    ).toBeDefined();
+    expect(within(group("Head")).getByRole("group", { name: "Helm" })).toBeDefined();
   });
 });

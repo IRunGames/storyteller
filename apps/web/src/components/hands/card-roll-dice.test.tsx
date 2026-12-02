@@ -13,11 +13,7 @@ const rolls: CardRoll[] = [
 ];
 
 const sa_rollCard = mock.fn(
-  async (
-    _idCard: number,
-    _index: number,
-    _from: unknown,
-  ): Promise<unknown> => ({
+  async (_idCard: number, _index: number, _from: unknown): Promise<unknown> => ({
     ok: true,
     roll: { total: 9, label: "for Goblin 1: Fireball, Hit dice", detail: "" },
     posted: true,
@@ -36,8 +32,7 @@ describe("CardRollDice", () => {
 
   // The toaster is spied on rather than rendered: its store's updates reach
   // a mounted Toaster outside act, which the test run would report.
-  const toasts: { title?: unknown; description?: unknown; type?: unknown }[] =
-    [];
+  const toasts: { title?: unknown; description?: unknown; type?: unknown }[] = [];
   beforeEach(() => {
     sa_rollCard.mock.resetCalls();
     toasts.length = 0;
@@ -49,22 +44,14 @@ describe("CardRollDice", () => {
   afterEach(() => mock.restoreAll());
 
   function show(rollFrom?: { idSceneElement?: number }) {
-    return renderWithProviders(
-      <CardRollDice idCard={5} rolls={rolls} rollFrom={rollFrom} />,
-    );
+    return renderWithProviders(<CardRollDice idCard={5} rolls={rolls} rollFrom={rollFrom} />);
   }
 
   it("rolls the pressed roll with the link it was given", async () => {
     show({ idSceneElement: 9 });
-    await userEvent.click(
-      screen.getByRole("button", { name: "Roll Hit dice" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Roll Hit dice" }));
     await waitFor(() => expect(sa_rollCard.mock.callCount()).toBe(1));
-    expect(sa_rollCard.mock.calls[0].arguments).toEqual([
-      5,
-      1,
-      { idSceneElement: 9 },
-    ]);
+    expect(sa_rollCard.mock.calls[0].arguments).toEqual([5, 1, { idSceneElement: 9 }]);
   });
 
   it("toasts a roll the chat did not get", async () => {
@@ -78,9 +65,7 @@ describe("CardRollDice", () => {
       posted: false,
     }));
     show({ idSceneElement: 9 });
-    await userEvent.click(
-      screen.getByRole("button", { name: "Roll Hit dice" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Roll Hit dice" }));
     await waitFor(() => expect(toasts).toHaveLength(1));
     expect(toasts[0]).toEqual({
       title: "9 for Goblin 1: Fireball, Hit dice",
@@ -91,9 +76,7 @@ describe("CardRollDice", () => {
 
   it("shows nothing for a roll the chat got", async () => {
     show({});
-    await userEvent.click(
-      screen.getByRole("button", { name: "Roll Hit dice" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Roll Hit dice" }));
     await waitFor(() => expect(sa_rollCard.mock.callCount()).toBe(1));
     expect(toasts).toEqual([]);
     expect(screen.queryByRole("alert")).toBeNull();
@@ -105,9 +88,7 @@ describe("CardRollDice", () => {
       error: "There is nothing to roll: no hd.",
     }));
     show({});
-    await userEvent.click(
-      screen.getByRole("button", { name: "Roll Hit dice" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Roll Hit dice" }));
     expect((await screen.findByRole("alert")).textContent).toContain(
       "There is nothing to roll: no hd.",
     );
@@ -119,14 +100,10 @@ describe("CardRollDice", () => {
       error: "There is nothing to roll: no hd.",
     }));
     show({});
-    await userEvent.click(
-      screen.getByRole("button", { name: "Roll Hit dice" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Roll Hit dice" }));
     await screen.findByRole("alert");
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "Roll Hit dice" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Roll Hit dice" }));
     await waitFor(() => expect(sa_rollCard.mock.callCount()).toBe(2));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
@@ -137,14 +114,10 @@ describe("CardRollDice", () => {
       () => new Promise<unknown>((resolve) => (answer = resolve)),
     );
     show({});
-    await userEvent.click(
-      screen.getByRole("button", { name: "Roll Hit dice" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Roll Hit dice" }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Roll Damage" })).toBeDisabled();
-      expect(
-        screen.getByRole("button", { name: "Roll Hit dice" }),
-      ).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Roll Hit dice" })).toBeDisabled();
     });
 
     answer({
@@ -152,9 +125,7 @@ describe("CardRollDice", () => {
       roll: { total: 9, label: "Hit dice", detail: "" },
       posted: true,
     });
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Roll Damage" })).toBeEnabled(),
-    );
+    await waitFor(() => expect(screen.getByRole("button", { name: "Roll Damage" })).toBeEnabled());
     expect(screen.getByRole("button", { name: "Roll Hit dice" })).toBeEnabled();
   });
 

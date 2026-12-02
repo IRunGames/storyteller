@@ -56,6 +56,7 @@ const hand: Hand = {
   slots: [],
   cards: [],
   decks: [home],
+  template: null,
   canEdit: true,
 };
 
@@ -68,28 +69,23 @@ const discarded: HandCard = {
   slot: null,
 };
 
-const sa_getPickList = mock.fn(
-  async (_id: number, _idDeck: number): Promise<unknown> => ({
-    deck: home,
-    deckCards: [
-      { deckCard: deckCard({ id: 5, title: "Fireball" }), left: 4 },
-      {
-        deckCard: deckCard({ id: 6, title: "Shield", tags: ["ward"] }),
-        left: 0,
-      },
-    ],
-    discard: [discarded],
-  }),
-);
-const sa_pickCards = mock.fn(
-  async (_id: number, _input: unknown): Promise<unknown> => ({
-    ok: true,
-    hand,
-  }),
-);
+const sa_getPickList = mock.fn(async (_id: number, _idDeck: number): Promise<unknown> => ({
+  deck: home,
+  deckCards: [
+    { deckCard: deckCard({ id: 5, title: "Fireball" }), left: 4 },
+    {
+      deckCard: deckCard({ id: 6, title: "Shield", tags: ["ward"] }),
+      left: 0,
+    },
+  ],
+  discard: [discarded],
+}));
+const sa_pickCards = mock.fn(async (_id: number, _input: unknown): Promise<unknown> => ({
+  ok: true,
+  hand,
+}));
 const sa_listDecks = mock.fn(
-  async (_owner: DeckOwner) =>
-    [{ idDeck: 2, name: "Loot" }] as unknown as Deck[],
+  async (_owner: DeckOwner) => [{ idDeck: 2, name: "Loot" }] as unknown as Deck[],
 );
 
 let PickDialog: typeof import("./pick-dialog").PickDialog;
@@ -110,9 +106,7 @@ describe("PickDialog", () => {
   it("sends one pick with the quantity and the discarded card, and disables a card with none left", async () => {
     const onPicked = mock.fn((_h: Hand) => {});
     const onClose = mock.fn(() => {});
-    renderWithProviders(
-      <PickDialog hand={hand} onPicked={onPicked} onClose={onClose} />,
-    );
+    renderWithProviders(<PickDialog hand={hand} onPicked={onPicked} onClose={onClose} />);
     const quantity = await screen.findByLabelText("Quantity of Fireball");
     expect(screen.getByText("4 left")).toBeDefined();
     await userEvent.clear(quantity);
@@ -145,26 +139,20 @@ describe("PickDialog", () => {
       ],
       discard: [],
     }));
-    renderWithProviders(
-      <PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />,
-    );
+    renderWithProviders(<PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />);
     const box = await screen.findByRole("checkbox", { name: /Shield/ });
     expect(box).toBeDisabled();
   });
 
   it("filters the cards by tag", async () => {
-    renderWithProviders(
-      <PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />,
-    );
+    renderWithProviders(<PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />);
     await screen.findByLabelText("Quantity of Fireball");
     await userEvent.selectOptions(screen.getByLabelText("Tag"), "ward");
     expect(screen.queryByLabelText("Quantity of Fireball")).toBeNull();
   });
 
   it("lists the hand's decks first, then the story's others", async () => {
-    renderWithProviders(
-      <PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />,
-    );
+    renderWithProviders(<PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />);
     await screen.findByLabelText("Quantity of Fireball");
     expect(sa_listDecks.mock.calls.at(-1)?.arguments).toEqual([{ idStory: 3 }]);
     const options = screen
@@ -179,16 +167,10 @@ describe("PickDialog", () => {
       ok: false,
       error: "Not enough left.",
     }));
-    renderWithProviders(
-      <PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />,
-    );
-    await userEvent.click(
-      await screen.findByRole("checkbox", { name: /Used/ }),
-    );
+    renderWithProviders(<PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />);
+    await userEvent.click(await screen.findByRole("checkbox", { name: /Used/ }));
     await userEvent.click(screen.getByRole("button", { name: "Pick" }));
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "Not enough left.",
-    );
+    expect((await screen.findByRole("alert")).textContent).toContain("Not enough left.");
   });
 
   describe("a hand with no deck", () => {
@@ -196,9 +178,7 @@ describe("PickDialog", () => {
 
     it("says so when the story has no deck", async () => {
       sa_listDecks.mock.mockImplementationOnce(async () => []);
-      renderWithProviders(
-        <PickDialog hand={bare} onPicked={() => {}} onClose={() => {}} />,
-      );
+      renderWithProviders(<PickDialog hand={bare} onPicked={() => {}} onClose={() => {}} />);
       await screen.findByText("This story has no decks yet.");
       expect(screen.queryByText("Loading the deck...")).toBeNull();
     });
@@ -207,9 +187,7 @@ describe("PickDialog", () => {
       sa_listDecks.mock.mockImplementationOnce(async () => {
         throw new Error("down");
       });
-      renderWithProviders(
-        <PickDialog hand={bare} onPicked={() => {}} onClose={() => {}} />,
-      );
+      renderWithProviders(<PickDialog hand={bare} onPicked={() => {}} onClose={() => {}} />);
       await screen.findByText("The decks could not be listed. Try again.");
       expect(screen.queryByText("Loading the deck...")).toBeNull();
     });

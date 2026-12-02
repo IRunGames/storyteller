@@ -10,13 +10,16 @@ The copy is a deck of the story's own, with
   (id_card_type_source) and content (source_snapshot);
 - a copy of each of the design's cards, remembering its source
   (id_card_stock) and content (source_snapshot), and filed under the copy's
-  own card type copied from its design card's type, never the design's.
-Snapshots are built by deck_settings_snapshot, card_type_snapshot and
-card_snapshot (deck_snapshots.sql), so the copy and Update agree.
+  own card type copied from its design card's type, never the design's;
+- a copy of each of the design's hand templates, remembering its source
+  (id_hand_template_source) and content (source_snapshot).
+Snapshots are built by deck_settings_snapshot, card_type_snapshot,
+card_snapshot and hand_template_snapshot (deck_snapshots.sql), so the copy
+and Update agree.
 
 The copy starts at version 1: the deck's insert stamps its edited_at with
-now(), so the card types and cards added to it after leave the version alone
-(tr_deck_version.sql).
+now(), so the card types, cards and hand templates added to it after leave
+the version alone (tr_deck_version.sql).
 
 The design is locked FOR SHARE before it is read, so a copy waits for an edit
 of the design in flight, and an edit of the design (which locks the design
@@ -100,6 +103,22 @@ BEGIN
                            AND copy_type.id_card_type_source = cs.id_card_type
     WHERE cs.id_deck_stock = p_id_deck_stock
     ORDER BY cs.id_card_stock;
+
+    INSERT INTO hand_templates (id_deck, name, id_hand_type, slots, starting_draw,
+                                id_hand_template_source, source_snapshot, id_created_by_user,
+                                id_updated_by_user)
+    SELECT copy_id,
+           ht.name,
+           ht.id_hand_type,
+           ht.slots,
+           ht.starting_draw,
+           ht.id_hand_template,
+           hand_template_snapshot(ht),
+           p_id_user,
+           p_id_user
+    FROM hand_templates ht
+    WHERE ht.id_deck_stock = p_id_deck_stock
+    ORDER BY ht.id_hand_template;
 
     RETURN copy_id;
 END;

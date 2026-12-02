@@ -3,6 +3,7 @@ import { expect } from "expect";
 
 import type { DeckOrder } from "./deck-schemas";
 import {
+  cardTags,
   deckOrderSummary,
   designLabel,
   sameSortGroup,
@@ -11,11 +12,7 @@ import {
 } from "./decks";
 
 let nextId = 1;
-const card = (
-  title: string,
-  tags: string[],
-  over: Partial<SortableCard> = {},
-): SortableCard => ({
+const card = (title: string, tags: string[], over: Partial<SortableCard> = {}): SortableCard => ({
   id: nextId++,
   title,
   tags,
@@ -68,15 +65,10 @@ describe("sortCards", () => {
   });
 
   it("orders cards inside a listed-tag group by the sort column, not their own tags", () => {
-    const group = () => [
-      card("Zap", ["magic"]),
-      card("Arc", ["magic", "zeta"]),
-    ];
+    const group = () => [card("Zap", ["magic"]), card("Arc", ["magic", "zeta"])];
     const base = order({ sortTags: ["magic"], sortColumn: "title" });
     expect(titles(sortCards(group(), base))).toEqual(["Arc", "Zap"]);
-    expect(
-      titles(sortCards(group(), { ...base, sortDescending: true })),
-    ).toEqual(["Zap", "Arc"]);
+    expect(titles(sortCards(group(), { ...base, sortDescending: true }))).toEqual(["Zap", "Arc"]);
   });
 
   it("sorts by the column alone when not sorting by tags", () => {
@@ -97,16 +89,15 @@ describe("sortCards", () => {
     ];
     const base = { sortByTags: false, sortColumn: "copies" } as const;
     expect(titles(sortCards(list, order(base)))).toEqual(["C", "A", "B"]);
-    expect(
-      titles(sortCards(list, order({ ...base, sortDescending: true }))),
-    ).toEqual(["A", "C", "B"]);
+    expect(titles(sortCards(list, order({ ...base, sortDescending: true })))).toEqual([
+      "A",
+      "C",
+      "B",
+    ]);
   });
 
   it("falls back to the card's id on equal keys and returns a new array", () => {
-    const list = [
-      card("Same", [], { id: 9 }),
-      card("Same", [], { id: 2 }),
-    ];
+    const list = [card("Same", [], { id: 9 }), card("Same", [], { id: 2 })];
     const sorted = sortCards(list, order({ sortByTags: false }));
     expect(sorted.map((c) => c.id)).toEqual([2, 9]);
     expect(sorted).not.toBe(list);
@@ -153,19 +144,17 @@ describe("deckOrderSummary", () => {
 
   it("names at most three sort tags", () => {
     expect(
-      deckOrderSummary(
-        order({ sortTags: ["a", "b", "c", "d"], sortColumn: "sort_order" }),
-      ),
+      deckOrderSummary(order({ sortTags: ["a", "b", "c", "d"], sortColumn: "sort_order" })),
     ).toBe("By tags (a, b, c…), then Manual order");
   });
 
   it("names the column alone with tags off, and says when it runs backwards", () => {
-    expect(
-      deckOrderSummary(order({ sortByTags: false, sortColumn: "card_type" })),
-    ).toBe("By Card type");
-    expect(
-      deckOrderSummary(order({ sortByTags: false, sortDescending: true })),
-    ).toBe("By Title, descending");
+    expect(deckOrderSummary(order({ sortByTags: false, sortColumn: "card_type" }))).toBe(
+      "By Card type",
+    );
+    expect(deckOrderSummary(order({ sortByTags: false, sortDescending: true }))).toBe(
+      "By Title, descending",
+    );
     expect(deckOrderSummary(order({ sortDescending: true }))).toBe(
       "By tags, then Title, descending",
     );
@@ -174,14 +163,18 @@ describe("deckOrderSummary", () => {
 
 describe("designLabel", () => {
   it("names a design with its version and how many cards it has", () => {
+    expect(designLabel({ name: "Basic D&D Spells", version: 3, cardCount: 201 })).toBe(
+      "Basic D&D Spells · v3 · 201 cards",
+    );
+    expect(designLabel({ name: "Relic", version: 1, cardCount: 1 })).toBe("Relic · v1 · 1 card");
+    expect(designLabel({ name: "Empty", version: 2, cardCount: 0 })).toBe("Empty · v2 · 0 cards");
+  });
+});
+
+describe("cardTags", () => {
+  it("lists every tag the cards carry once, sorted", () => {
     expect(
-      designLabel({ name: "Basic D&D Spells", version: 3, cardCount: 201 }),
-    ).toBe("Basic D&D Spells · v3 · 201 cards");
-    expect(designLabel({ name: "Relic", version: 1, cardCount: 1 })).toBe(
-      "Relic · v1 · 1 card",
-    );
-    expect(designLabel({ name: "Empty", version: 2, cardCount: 0 })).toBe(
-      "Empty · v2 · 0 cards",
-    );
+      cardTags([{ tags: ["level 2", "arcane"] }, { tags: [] }, { tags: ["arcane", "level 1"] }]),
+    ).toEqual(["arcane", "level 1", "level 2"]);
   });
 });

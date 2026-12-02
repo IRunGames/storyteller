@@ -1,7 +1,13 @@
 import { describe, it } from "node:test";
 import { expect } from "expect";
 
-import { dealtLine, fieldLabel, fieldValue, replaceLossLines } from "./deck-update-words";
+import {
+  dealtLine,
+  fieldLabel,
+  fieldValue,
+  followingLine,
+  replaceLossLines,
+} from "./deck-update-words";
 
 describe("fieldLabel", () => {
   it("names a field as the deck form and the card dialog do", () => {
@@ -14,6 +20,9 @@ describe("fieldLabel", () => {
     expect(fieldLabel("changedCard", "description")).toBe("Text");
     expect(fieldLabel("removedCard", "card_type")).toBe("Card type");
     expect(fieldLabel("changedCard", "face_image_url")).toBe("Face image address");
+    expect(fieldLabel("handTemplate", "name")).toBe("Name");
+    expect(fieldLabel("handTemplate", "layout")).toBe("Layout");
+    expect(fieldLabel("handTemplate", "starting_draw")).toBe("Starting cards");
   });
 
   it("names the stat blocks a deck needs", () => {
@@ -65,13 +74,29 @@ describe("fieldValue", () => {
 
 describe("replaceLossLines", () => {
   it("says each loss plainly, one or many", () => {
-    expect(replaceLossLines({ overwritten: 1, restored: 1, ownCards: 1, dealtReturned: 1 })).toEqual([
+    expect(
+      replaceLossLines({
+        overwritten: 1,
+        restored: 1,
+        ownCards: 1,
+        dealtReturned: 1,
+        handsLetGo: 0,
+      }),
+    ).toEqual([
       "1 card you changed is overwritten with the design's.",
       "1 card you removed or skipped comes back.",
       "1 card of your own is deleted.",
       "1 dealt card goes back to the deck.",
     ]);
-    expect(replaceLossLines({ overwritten: 3, restored: 2, ownCards: 4, dealtReturned: 5 })).toEqual([
+    expect(
+      replaceLossLines({
+        overwritten: 3,
+        restored: 2,
+        ownCards: 4,
+        dealtReturned: 5,
+        handsLetGo: 0,
+      }),
+    ).toEqual([
       "3 cards you changed are overwritten with the design's.",
       "2 cards you removed or skipped come back.",
       "4 cards of your own are deleted.",
@@ -79,11 +104,46 @@ describe("replaceLossLines", () => {
     ]);
   });
 
+  it("says how many hands stop following a template that goes", () => {
+    expect(
+      replaceLossLines({
+        overwritten: 0,
+        restored: 0,
+        ownCards: 0,
+        dealtReturned: 0,
+        handsLetGo: 1,
+      }),
+    ).toEqual(["1 hand stops following a hand template that goes, and keeps its cards."]);
+    expect(
+      replaceLossLines({
+        overwritten: 0,
+        restored: 0,
+        ownCards: 0,
+        dealtReturned: 0,
+        handsLetGo: 3,
+      }),
+    ).toEqual(["3 hands stop following a hand template that goes, and keep their cards."]);
+  });
+
   it("leaves out a count that is 0", () => {
-    expect(replaceLossLines({ overwritten: 0, restored: 2, ownCards: 0, dealtReturned: 0 })).toEqual([
-      "2 cards you removed or skipped come back.",
-    ]);
-    expect(replaceLossLines({ overwritten: 0, restored: 0, ownCards: 0, dealtReturned: 0 })).toEqual([]);
+    expect(
+      replaceLossLines({
+        overwritten: 0,
+        restored: 2,
+        ownCards: 0,
+        dealtReturned: 0,
+        handsLetGo: 0,
+      }),
+    ).toEqual(["2 cards you removed or skipped come back."]);
+    expect(
+      replaceLossLines({
+        overwritten: 0,
+        restored: 0,
+        ownCards: 0,
+        dealtReturned: 0,
+        handsLetGo: 0,
+      }),
+    ).toEqual([]);
   });
 });
 
@@ -91,5 +151,12 @@ describe("dealtLine", () => {
   it("says how many dealt cards taking a removal returns", () => {
     expect(dealtLine(1)).toBe("returns 1 dealt card");
     expect(dealtLine(2)).toBe("returns 2 dealt cards");
+  });
+});
+
+describe("followingLine", () => {
+  it("says how many hands taking a template's removal lets go", () => {
+    expect(followingLine(1)).toBe("1 hand follows it");
+    expect(followingLine(2)).toBe("2 hands follow it");
   });
 });

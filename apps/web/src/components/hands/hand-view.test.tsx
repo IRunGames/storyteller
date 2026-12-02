@@ -63,6 +63,7 @@ const hand = (over: Partial<Hand> = {}): Hand => ({
   slots: [],
   cards: [],
   decks: [home],
+  template: null,
   canEdit: true,
   ...over,
 });
@@ -74,34 +75,30 @@ const sa_saveHand = mock.fn(async (_input: unknown): Promise<unknown> => ({
   ok: true,
   hand: hand(),
 }));
-const sa_setHandState = mock.fn(
-  async (_id: number, _state: "open" | "closed"): Promise<unknown> =>
-    ok(hand()),
+const sa_setHandState = mock.fn(async (_id: number, _state: "open" | "closed"): Promise<unknown> =>
+  ok(hand()),
 );
 const sa_drawCards = mock.fn(
-  async (
-    _id: number,
-    _input: { count: number; tag: string | null },
-  ): Promise<unknown> => ({ ...ok(hand()), drawn: 3, short: 0 }),
-);
-const sa_getPickList = mock.fn(
-  async (_id: number, _idDeck: number): Promise<unknown> => ({
-    deck: home,
-    deckCards: [
-      { deckCard: card({ id: 7, tags: ["fire", "arcane"] }), left: 2 },
-    ],
-    discard: [],
+  async (_id: number, _input: { count: number; tag: string | null }): Promise<unknown> => ({
+    ...ok(hand()),
+    drawn: 3,
+    short: 0,
   }),
 );
+const sa_getPickList = mock.fn(async (_id: number, _idDeck: number): Promise<unknown> => ({
+  deck: home,
+  deckCards: [{ deckCard: card({ id: 7, tags: ["fire", "arcane"] }), left: 2 }],
+  discard: [],
+}));
 const sa_pickCards = mock.fn(async (_id: number, _i: unknown) => ok(hand()));
 const sa_spendCard = mock.fn(async (_id: number) => ok(hand()));
 const sa_discardCard = mock.fn(async (_id: number) => ok(hand()));
 const sa_returnCard = mock.fn(async (_id: number) => ok(hand()));
-const sa_setCardTapped = mock.fn(
-  async (_id: number, _tapped: boolean): Promise<unknown> => ok(hand()),
+const sa_setCardTapped = mock.fn(async (_id: number, _tapped: boolean): Promise<unknown> =>
+  ok(hand()),
 );
-const sa_setCardCounter = mock.fn(
-  async (_id: number, _value: number): Promise<unknown> => ok(hand()),
+const sa_setCardCounter = mock.fn(async (_id: number, _value: number): Promise<unknown> =>
+  ok(hand()),
 );
 const sa_untapHand = mock.fn(async (_id: number) => ok(hand()));
 const sa_listDecks = mock.fn(async (_owner: unknown) => [] as Deck[]);
@@ -163,12 +160,7 @@ describe("HandView", () => {
 
   const renderHand = (h: Hand, onChanged = mock.fn((_h: Hand) => {})) => {
     renderWithProviders(
-      <HandView
-        hand={h}
-        idStory={3}
-        onChanged={onChanged}
-        onDeleted={() => {}}
-      />,
+      <HandView hand={h} idStory={3} onChanged={onChanged} onDeleted={() => {}} />,
     );
     return onChanged;
   };
@@ -188,9 +180,7 @@ describe("HandView", () => {
     expect(screen.getByText("Sword")).toBeDefined();
     expect(screen.getByRole("heading", { name: "Loot" })).toBeDefined();
     expect(screen.queryByRole("heading", { name: "Abilities" })).toBeNull();
-    const titles = screen
-      .getAllByText(/^(Alpha|Sword)$/)
-      .map((e) => e.textContent);
+    const titles = screen.getAllByText(/^(Alpha|Sword)$/).map((e) => e.textContent);
     expect(titles).toEqual(["Alpha", "Alpha", "Sword"]);
   });
 
@@ -199,16 +189,10 @@ describe("HandView", () => {
       cards: [card({ idCard: 5, kind: "TAPPABLE", isTapped: true })],
     });
     sa_setCardTapped.mock.mockImplementationOnce(async () => ok(tapped));
-    const onChanged = renderHand(
-      hand({ cards: [card({ idCard: 5, kind: "TAPPABLE" })] }),
-    );
+    const onChanged = renderHand(hand({ cards: [card({ idCard: 5, kind: "TAPPABLE" })] }));
     await userEvent.click(screen.getByRole("button", { name: "Tap" }));
-    await waitFor(() =>
-      expect(sa_setCardTapped.mock.calls[0].arguments).toEqual([5, true]),
-    );
-    await waitFor(() =>
-      expect(onChanged.mock.calls[0].arguments[0]).toBe(tapped),
-    );
+    await waitFor(() => expect(sa_setCardTapped.mock.calls[0].arguments).toEqual([5, true]));
+    await waitFor(() => expect(onChanged.mock.calls[0].arguments[0]).toBe(tapped));
   });
 
   it("shows a tapped card turned with a Tapped badge and an Untap button", () => {
@@ -238,9 +222,7 @@ describe("HandView", () => {
     );
     renderHand(hand({ cards: [card({ kind: "SPENDABLE" })] }));
     await userEvent.click(screen.getByRole("button", { name: "Spend" }));
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "Nothing to spend.",
-    );
+    expect((await screen.findByRole("alert")).textContent).toContain("Nothing to spend.");
   });
 
   it("stops the counter buttons at 0 and at the max", async () => {
@@ -254,25 +236,13 @@ describe("HandView", () => {
     );
     const high = within(screen.getByRole("group", { name: "High" }));
     const low = within(screen.getByRole("group", { name: "Low" }));
-    expect(
-      high.getByRole("button", { name: "Lower High's counter" }),
-    ).toBeEnabled();
-    expect(
-      high.getByRole("button", { name: "Raise High's counter" }),
-    ).toBeDisabled();
-    expect(
-      low.getByRole("button", { name: "Lower Low's counter" }),
-    ).toBeDisabled();
-    expect(
-      low.getByRole("button", { name: "Raise Low's counter" }),
-    ).toBeEnabled();
+    expect(high.getByRole("button", { name: "Lower High's counter" })).toBeEnabled();
+    expect(high.getByRole("button", { name: "Raise High's counter" })).toBeDisabled();
+    expect(low.getByRole("button", { name: "Lower Low's counter" })).toBeDisabled();
+    expect(low.getByRole("button", { name: "Raise Low's counter" })).toBeEnabled();
     expect(screen.getByText("0/3")).toBeDefined();
-    await userEvent.click(
-      low.getByRole("button", { name: "Raise Low's counter" }),
-    );
-    await waitFor(() =>
-      expect(sa_setCardCounter.mock.calls[0].arguments).toEqual([1, 1]),
-    );
+    await userEvent.click(low.getByRole("button", { name: "Raise Low's counter" }));
+    await waitFor(() => expect(sa_setCardCounter.mock.calls[0].arguments).toEqual([1, 1]));
   });
 
   it("a closed Stack shows only the newest card and the count; opening asks the server", async () => {
@@ -293,12 +263,8 @@ describe("HandView", () => {
     expect(screen.queryByText("Old")).toBeNull();
     expect(screen.getByText("3 cards")).toBeDefined();
     await userEvent.click(screen.getByRole("button", { name: "Open stack" }));
-    await waitFor(() =>
-      expect(sa_setHandState.mock.calls[0].arguments).toEqual([10, "open"]),
-    );
-    await waitFor(() =>
-      expect(onChanged.mock.calls[0].arguments[0]).toBe(opened),
-    );
+    await waitFor(() => expect(sa_setHandState.mock.calls[0].arguments).toEqual([10, "open"]));
+    await waitFor(() => expect(onChanged.mock.calls[0].arguments[0]).toBe(opened));
   });
 
   it("a read-only closed Stack can still be opened, without saving it", async () => {
@@ -307,10 +273,7 @@ describe("HandView", () => {
         layout: "stack",
         state: "closed",
         canEdit: false,
-        cards: [
-          card({ idCard: 1, title: "Old" }),
-          card({ idCard: 3, title: "New" }),
-        ],
+        cards: [card({ idCard: 1, title: "Old" }), card({ idCard: 3, title: "New" })],
       }),
     );
     expect(screen.queryByText("Old")).toBeNull();
@@ -325,9 +288,7 @@ describe("HandView", () => {
     renderHand(
       hand({
         canEdit: false,
-        cards: [
-          card({ kind: "TAPPABLE", isTapped: true, counterMax: 2, counter: 1 }),
-        ],
+        cards: [card({ kind: "TAPPABLE", isTapped: true, counterMax: 2, counter: 1 })],
       }),
     );
     expect(screen.getByText("Alpha")).toBeDefined();
@@ -348,14 +309,9 @@ describe("HandView", () => {
     await userEvent.type(count, "3");
     await userEvent.click(within(dialog).getByRole("button", { name: "Draw" }));
     await waitFor(() =>
-      expect(sa_drawCards.mock.calls[0].arguments).toEqual([
-        10,
-        { count: 3, tag: null },
-      ]),
+      expect(sa_drawCards.mock.calls[0].arguments).toEqual([10, { count: 3, tag: null }]),
     );
-    await waitFor(() =>
-      expect(toasts).toEqual(["Drew 1 of 3: the deck ran out."]),
-    );
+    await waitFor(() => expect(toasts).toEqual(["Drew 1 of 3: the deck ran out."]));
   });
 
   it("Draw blames the tag, not the deck, when a tag was chosen", async () => {
@@ -370,9 +326,7 @@ describe("HandView", () => {
     await within(dialog).findByRole("option", { name: "fire" });
     await userEvent.selectOptions(within(dialog).getByLabelText("Tag"), "fire");
     await userEvent.click(within(dialog).getByRole("button", { name: "Draw" }));
-    await waitFor(() =>
-      expect(toasts).toEqual(["Drew 1 of 3: no more cards with that tag."]),
-    );
+    await waitFor(() => expect(toasts).toEqual(["Drew 1 of 3: no more cards with that tag."]));
   });
 
   it("Draw offers the home deck's tags", async () => {
@@ -383,10 +337,7 @@ describe("HandView", () => {
     await userEvent.selectOptions(within(dialog).getByLabelText("Tag"), "fire");
     await userEvent.click(within(dialog).getByRole("button", { name: "Draw" }));
     await waitFor(() =>
-      expect(sa_drawCards.mock.calls[0].arguments).toEqual([
-        10,
-        { count: 1, tag: "fire" },
-      ]),
+      expect(sa_drawCards.mock.calls[0].arguments).toEqual([10, { count: 1, tag: "fire" }]),
     );
     await waitFor(() => expect(toasts).toEqual(["Drew 3 cards."]));
   });
@@ -400,9 +351,7 @@ describe("HandView", () => {
   it("Untap all calls sa_untapHand", async () => {
     renderHand(hand({ cards: [card({ kind: "TAPPABLE", isTapped: true })] }));
     await userEvent.click(screen.getByRole("button", { name: "Untap all" }));
-    await waitFor(() =>
-      expect(sa_untapHand.mock.calls[0].arguments).toEqual([10]),
-    );
+    await waitFor(() => expect(sa_untapHand.mock.calls[0].arguments).toEqual([10]));
   });
 
   describe("card rolls and needs", () => {
@@ -424,10 +373,9 @@ describe("HandView", () => {
           />,
         );
         expect(
-          within(screen.getByRole("group", { name: "Fireball" })).getByRole(
-            "button",
-            { name: "Roll Damage" },
-          ),
+          within(screen.getByRole("group", { name: "Fireball" })).getByRole("button", {
+            name: "Roll Damage",
+          }),
         ).toBeDefined();
         unmount();
       }

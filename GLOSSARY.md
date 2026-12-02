@@ -337,9 +337,12 @@ engineering skills consume this file.
   description, kind (Standard or Supply), card order, Spent cards return
   directly, the stat blocks it needs, card types, cards, version and last
   edited. Kept by administrators
-  under Admin → Decks; it belongs to no system and no story, and is never dealt
-  from. A story plays with its own copy of one. An administrator's edit to a
-  design changes no story's deck.
+  under Admin → Decks, a table of every design to search and sort, each row
+  opening the design's own page (`/admin/decks/[id]`, or `/admin/decks/new`
+  for New deck): its details in a card at the top, its settings beside its
+  card types, and its cards under them. It belongs to no system and no story,
+  and is never dealt from. A story plays with its own copy of one. An
+  administrator's edit to a design changes no story's deck.
 - **Card stock**: one card of a deck design (a `card_stocks` row).
 - **A system's decks**: the deck designs in a system's set
   (`system_deck_stocks`), kept by administrators on the system's page. A new
@@ -348,7 +351,9 @@ engineering skills consume this file.
   it, from the system's decks on the story's Edit story page; taking a design
   out of the set leaves the copies already made.
 - **Deck**: one of a story's decks (`decks`), a copy of a deck design or made
-  from nothing, kept by the story's storyteller on `/stories/[id]/decks`. It
+  from nothing, kept by the story's storyteller on `/stories/[id]/decks`, and
+  shown as tiles in the Decks card on the story's page, where Add deck copies
+  a design of the story's system's set and each tile opens its deck. It
   has a design's fields, plus the design and the design's version it was
   copied from (or last updated to), and the storyteller may change any of it.
   A Supply is dealt from without running out, or until its copies do; a
@@ -366,8 +371,23 @@ engineering skills consume this file.
   Magic User, and so on), kept in the deck's form. A design's card types and a
   story deck's are separate rows: a copy gets copies of its design's. A card
   may carry one of its own deck's types.
+- **Hand template**: a hand a deck deals into (`hand_templates`): a name, a
+  layout, an Equipment hand's slots, and its starting cards (0 to 20), kept
+  in the deck's form under its card types. A design's templates and a story
+  deck's are separate rows, as card types are: a copy gets copies of its
+  design's, which are the story's to change or delete, and the storyteller
+  may add their own to any deck. An element is given a hand by picking one
+  of its story's templates (From template, beside New hand); the hand
+  follows it: whenever the template's name, layout or slots change, by a
+  save or by Update, every hand made from it changes with it, as its own
+  settings save would change it, and its settings cannot be changed on the
+  hand. It is dealt its starting cards from the template's deck when it is
+  made; a Standard deck that runs short deals what it has. An element holds
+  one hand per template. Deleting a template, or its deck, leaves its hands
+  as ordinary hands with their cards.
 - **Version**: how many saves a deck design or a deck has had, from 1 ("v5").
-  Any save to the deck, its cards or its card types raises it by one, once per
+  Any save to the deck, its cards, its card types or its hand templates
+  raises it by one, once per
   save however many rows it touches; dealing and play never do, and a new copy
   starts at 1. A copy says where it came from: "Copied from Basic D&D Spells
   v3 · the design is now v5", "Copied from Basic D&D Spells v3" while the
@@ -377,7 +397,8 @@ engineering skills consume this file.
 - **Update**: take some of what a copy's design changed since the copy's
   version, in the Update dialog, opened from the copy's line on the story's
   Decks page or from the system's decks on Edit story. Each item, the deck's
-  settings, a card type or a card, is new in the design (ticked), changed in
+  settings, a card type, a hand template or a card, is new in the design
+  (ticked), changed in
   the design (ticked, unless the storyteller changed it too: "Changed by you
   as well", unticked) or removed from the design (ticked, unless the
   storyteller changed it). Not offered: what only the storyteller changed, a
@@ -386,13 +407,16 @@ engineering skills consume this file.
   copy to the design's version, so a skipped change is offered again only
   when the design changes it again; a skipped new card or card type is not
   offered again, as one the storyteller removed, and a skipped removal leaves
-  the card or card type as the story's own. A card's place in the card order
-  is not a change. Taking a removal returns that card's dealt cards.
-- **Take everything**: make a copy its design again: settings, card types and
-  cards. The storyteller's changed cards are overwritten, cards they removed
-  or skipped come back, and their own cards and card types go, those cards'
-  dealt cards returning to the deck; dealt cards of the cards that stay stay
-  where they are. Asks first, saying how many of each.
+  the card, card type or hand template as the story's own. A card's place in
+  the card order is not a change. Taking a removal returns that card's dealt
+  cards, or lets go the hands following that hand template; taking a hand
+  template's change rewrites the hands following it.
+- **Take everything**: make a copy its design again: settings, card types,
+  hand templates and cards. The storyteller's changed cards are overwritten,
+  cards they removed or skipped come back, and their own cards, card types
+  and hand templates go, those cards' dealt cards returning to the deck and
+  those templates' hands no longer following them; dealt cards of the cards
+  that stay stay where they are. Asks first, saying how many of each.
 - **Kind**: what using a card does: Static, Spendable or Tappable
   (`deck_cards.kind`, and `card_stocks.kind` on a design's). Not the deck's
   kind, which is Standard or Supply.
@@ -419,7 +443,8 @@ engineering skills consume this file.
 - **Hand**: the cards held by one owner (a `hands` row). Its owner is an element,
   in every scene; or a scene element, that copy in that scene alone, made on
   demand and not copied from the element's, its cards going back to their decks
-  if the link is deleted. It may hold cards of any of the story's decks.
+  if the link is deleted. It may hold cards of any of the story's decks. An
+  element's hand may follow a hand template.
 - **Home deck**: the deck a hand's Draw takes from, chosen on the hand's settings.
 - **Layout**: how a hand shows its cards (`s_hand_types`). Eight are offered:
   Grid (a wrapping grid, the default), Row (one line that scrolls sideways),

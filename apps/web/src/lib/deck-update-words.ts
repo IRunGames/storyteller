@@ -27,6 +27,15 @@ const CARD_TYPE_LABELS: Record<string, string> = {
   tags: "Tags",
 };
 
+// As the deck form's hand template fields name them; the hand type is given
+// as its layout (lib/deck-update.ts).
+const HAND_TEMPLATE_LABELS: Record<string, string> = {
+  name: "Name",
+  layout: "Layout",
+  slots: "Slots",
+  starting_draw: "Starting cards",
+};
+
 // The card dialog calls a card's description its Text.
 const CARD_LABELS: Record<string, string> = {
   title: "Title",
@@ -56,7 +65,13 @@ const KIND_LABELS: Record<string, string> = {
  */
 export function fieldLabel(group: UpdateGroup, field: string): string {
   const labels =
-    group === "settings" ? SETTINGS_LABELS : group === "cardType" ? CARD_TYPE_LABELS : CARD_LABELS;
+    group === "settings"
+      ? SETTINGS_LABELS
+      : group === "cardType"
+        ? CARD_TYPE_LABELS
+        : group === "handTemplate"
+          ? HAND_TEMPLATE_LABELS
+          : CARD_LABELS;
   const words = field.replaceAll("_", " ");
   return labels[field] ?? words.charAt(0).toUpperCase() + words.slice(1);
 }
@@ -105,7 +120,7 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
  * it comes back with the cards they removed.
  */
 export function replaceLossLines(losses: ReplaceLosses): string[] {
-  const { overwritten, restored, ownCards, dealtReturned } = losses;
+  const { overwritten, restored, ownCards, dealtReturned, handsLetGo } = losses;
   const lines: string[] = [];
   if (overwritten > 0) {
     lines.push(
@@ -127,10 +142,20 @@ export function replaceLossLines(losses: ReplaceLosses): string[] {
       `${dealtReturned} ${plural(dealtReturned, "dealt card goes", "dealt cards go")} back to the deck.`,
     );
   }
+  if (handsLetGo > 0) {
+    lines.push(
+      `${handsLetGo} ${plural(handsLetGo, "hand stops", "hands stop")} following a hand template that goes, and ${plural(handsLetGo, "keeps its", "keep their")} cards.`,
+    );
+  }
   return lines;
 }
 
 /** What taking a card the design removed does to the cards of it that are dealt. */
 export function dealtLine(dealt: number): string {
   return `returns ${dealt} ${plural(dealt, "dealt card", "dealt cards")}`;
+}
+
+/** What taking a hand template's removal does: the hands following it stop following it. */
+export function followingLine(following: number): string {
+  return `${following} ${plural(following, "hand follows", "hands follow")} it`;
 }

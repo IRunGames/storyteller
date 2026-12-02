@@ -19,6 +19,7 @@ import {
   dealtLine,
   fieldLabel,
   fieldValue,
+  followingLine,
   replaceLossLines,
 } from "@/lib/deck-update-words";
 import {
@@ -64,9 +65,7 @@ async function readReview(idDeck: number): Promise<Review> {
   try {
     const update = await sa_getDeckUpdate(idDeck);
     if (!update) return { state: "gone" };
-    const ticked = new Set(
-      update.items.filter((item) => item.ticked).map((item) => item.key),
-    );
+    const ticked = new Set(update.items.filter((item) => item.ticked).map((item) => item.key));
     return { state: "ready", update, ticked };
   } catch {
     return { state: "failed" };
@@ -81,10 +80,14 @@ function tickName(item: UpdateItem): string {
   if (item.group === "cardType") {
     return `${item.change === "removed" ? "Remove" : "Take"} card type ${item.title}`;
   }
+  if (item.group === "handTemplate") {
+    return `${item.change === "removed" ? "Remove" : "Take"} hand template ${item.title}`;
+  }
   return `${item.group === "removedCard" ? "Remove" : "Take"} ${item.title}`;
 }
 
-const CARD_TYPE_CHANGE: Record<UpdateItem["change"], string> = {
+// What the design did to a card type or a hand template, beside its tick.
+const PART_CHANGE: Record<UpdateItem["change"], string> = {
   new: "new in the design",
   changed: "changed in the design",
   removed: "removed from the design",
@@ -107,13 +110,7 @@ function TickLabel({ name, children }: { name: string; children: ReactNode }) {
 }
 
 /** A heading and what is under it, as one named group. */
-function Section({
-  heading,
-  children,
-}: {
-  heading: string;
-  children: ReactNode;
-}) {
+function Section({ heading, children }: { heading: string; children: ReactNode }) {
   const headingId = useId();
   return (
     <Stack gap="2" role="group" aria-labelledby={headingId}>
@@ -132,13 +129,7 @@ function Section({
  * theirs; a part the design removed shows what the design had. Values are
  * compared as they are shown.
  */
-function FieldLines({
-  item,
-  field,
-}: {
-  item: UpdateItem;
-  field: UpdateField;
-}) {
+function FieldLines({ item, field }: { item: UpdateItem; field: UpdateField }) {
   const then = fieldValue(field.field, field.designThen);
   const now = fieldValue(field.field, field.designNow);
   const yours = fieldValue(field.field, field.yours);
@@ -174,17 +165,15 @@ function ItemRow({
         <HStack gap="2" wrap="wrap">
           <Checkbox.Root
             checked={ticked}
-            onCheckedChange={(details) =>
-              onTick([item.key], details.checked === true)
-            }
+            onCheckedChange={(details) => onTick([item.key], details.checked === true)}
           >
             <Checkbox.HiddenInput />
             <Checkbox.Control />
             <TickLabel name={tickName(item)}>{item.title}</TickLabel>
           </Checkbox.Root>
-          {item.group === "cardType" && (
+          {(item.group === "cardType" || item.group === "handTemplate") && (
             <Text textStyle="xs" color="fg.muted">
-              {CARD_TYPE_CHANGE[item.change]}
+              {PART_CHANGE[item.change]}
             </Text>
           )}
           {item.changedByYou && (
@@ -195,6 +184,11 @@ function ItemRow({
           {item.dealt > 0 && (
             <Text textStyle="xs" color="fg.muted">
               {dealtLine(item.dealt)}
+            </Text>
+          )}
+          {item.following > 0 && (
+            <Text textStyle="xs" color="fg.muted">
+              {followingLine(item.following)}
             </Text>
           )}
         </HStack>
@@ -222,12 +216,7 @@ function ItemList({
   return (
     <Stack as="ul" gap="3">
       {items.map((item) => (
-        <ItemRow
-          key={item.key}
-          item={item}
-          ticked={ticked.has(item.key)}
-          onTick={onTick}
-        />
+        <ItemRow key={item.key} item={item} ticked={ticked.has(item.key)} onTick={onTick} />
       ))}
     </Stack>
   );
@@ -262,11 +251,7 @@ function TypeGroup({
         <Checkbox.HiddenInput />
         <Checkbox.Control />
         <TickLabel
-          name={
-            title === null
-              ? "Take all cards with no card type"
-              : `Take all ${title} cards`
-          }
+          name={title === null ? "Take all cards with no card type" : `Take all ${title} cards`}
         >
           <Text as="span" fontWeight="semibold">
             {shown}
@@ -313,8 +298,9 @@ function NewCards({
 
 /**
  * Update, for a story's copy of a deck design: what the design changed since
- * the copy's version, grouped as the deck's settings, its card types, the
- * cards new in the design (by card type, a tick per type), the cards it
+ * the copy's version, grouped as the deck's settings, its card types, its
+ * hand templates, the cards new in the design (by card type, a tick per
+ * type), the cards it
  * changed and the cards it removed, each ticked or not as Update decides
  * (lib/deck-update.ts): what the storyteller changed as well is flagged and
  * left unticked. Apply takes the ticked items; Take everything, after saying
@@ -324,12 +310,7 @@ function NewCards({
  * hands back the deck and the caller closes the dialog, whose line or row
  * then shows the copy at the design's version. Mounted when opened.
  */
-export function UpdateDeckDialog({
-  idDeck,
-  deckName,
-  designName,
-  onDone,
-}: Props) {
+export function UpdateDeckDialog({ idDeck, deckName, designName, onDone }: Props) {
   const [review, setReview] = useState<Review>({ state: "loading" });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -365,10 +346,7 @@ export function UpdateDeckDialog({
     });
   }
 
-  async function run(
-    action: () => Promise<DeckUpdateResult>,
-    failed: string,
-  ) {
+  async function run(action: () => Promise<DeckUpdateResult>, failed: string) {
     setBusy(true);
     setError(null);
     try {
@@ -392,9 +370,7 @@ export function UpdateDeckDialog({
   function apply() {
     if (!ready) return;
     const { designVersion, deckVersion, items } = ready.update;
-    const keys = items
-      .filter((item) => ready.ticked.has(item.key))
-      .map((item) => item.key);
+    const keys = items.filter((item) => ready.ticked.has(item.key)).map((item) => item.key);
     void run(
       () => sa_updateDeckFromDesign(idDeck, designVersion, deckVersion, keys),
       "The update could not be applied. Try again.",
@@ -412,11 +388,11 @@ export function UpdateDeckDialog({
 
   const problem = review.state === "failed" ? READ_FAILED : error;
   const items = ready?.update.items ?? [];
-  const inGroup = (group: UpdateItem["group"]) =>
-    items.filter((item) => item.group === group);
+  const inGroup = (group: UpdateItem["group"]) => items.filter((item) => item.group === group);
   const lists: { heading: string; group: UpdateItem["group"] }[] = [
     { heading: "Deck settings", group: "settings" },
     { heading: "Card types", group: "cardType" },
+    { heading: "Hand templates", group: "handTemplate" },
     { heading: "New in the design", group: "newCard" },
     { heading: "Changed in the design", group: "changedCard" },
     { heading: "Removed from the design", group: "removedCard" },
@@ -450,17 +426,16 @@ export function UpdateDeckDialog({
                     <Stack gap="1">
                       <Text>The design has nothing new for this deck.</Text>
                       <Text textStyle="sm" color="fg.muted">
-                        Apply marks it as up to date with v
-                        {ready.update.designVersion}, changing nothing in it.
+                        Apply marks it as up to date with v{ready.update.designVersion}, changing
+                        nothing in it.
                       </Text>
                     </Stack>
                   ) : (
                     <Text textStyle="sm" color="fg.muted">
-                      What {designName} v{ready.update.designVersion} changed
-                      since this deck last took from it. Apply takes what is
-                      ticked and leaves the rest as it is: a change you skip
-                      comes back only if the design changes it again, and a
-                      new card you skip does not come back.
+                      What {designName} v{ready.update.designVersion} changed since this deck last
+                      took from it. Apply takes what is ticked and leaves the rest as it is: a
+                      change you skip comes back only if the design changes it again, and a new card
+                      you skip does not come back.
                     </Text>
                   )}
                   {lists.map(({ heading, group }) => {
@@ -469,17 +444,9 @@ export function UpdateDeckDialog({
                     return (
                       <Section key={group} heading={heading}>
                         {group === "newCard" ? (
-                          <NewCards
-                            items={listed}
-                            ticked={ready.ticked}
-                            onTick={tick}
-                          />
+                          <NewCards items={listed} ticked={ready.ticked} onTick={tick} />
                         ) : (
-                          <ItemList
-                            items={listed}
-                            ticked={ready.ticked}
-                            onTick={tick}
-                          />
+                          <ItemList items={listed} ticked={ready.ticked} onTick={tick} />
                         )}
                       </Section>
                     );
@@ -519,12 +486,11 @@ export function UpdateDeckDialog({
                     p="3"
                   >
                     <Text id={confirmId} fontWeight="semibold">
-                      Take everything from {designName} v
-                      {ready.update.designVersion}?
+                      Take everything from {designName} v{ready.update.designVersion}?
                     </Text>
                     <Text textStyle="sm">
-                      This deck&apos;s settings, card types and cards become
-                      the design&apos;s again.
+                      This deck&apos;s settings, card types, hand templates and cards become the
+                      design&apos;s again.
                     </Text>
                     {losses.length > 0 && (
                       <Box as="ul" ps="5" listStyleType="disc" textStyle="sm">

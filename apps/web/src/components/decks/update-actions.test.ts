@@ -62,9 +62,7 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     // a design takes its cards and card types.
     await removeStoryPair(suite, pair);
     if (designs.length) {
-      await db
-        .delete(tables.deckStocks)
-        .where(inArray(tables.deckStocks.idDeckStock, designs));
+      await db.delete(tables.deckStocks).where(inArray(tables.deckStocks.idDeckStock, designs));
     }
   });
 
@@ -379,12 +377,14 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
       designVersion: first!.designVersion,
       deckVersion: (await deckRow(idDeck)).version,
       items: [],
-      replaceLosses: { overwritten: 1, restored: 1, ownCards: 0, dealtReturned: 0 },
+      replaceLosses: { overwritten: 1, restored: 1, ownCards: 0, dealtReturned: 0, handsLetGo: 0 },
     });
 
     // Changed again, Bless is offered again: against what the copy last saw,
     // and as the storyteller's own choice, unticked.
-    await editDesign(design, (tx) => rewordDesignCard(tx, design, "Bless", "+1 to hit and morale."));
+    await editDesign(design, (tx) =>
+      rewordDesignCard(tx, design, "Bless", "+1 to hit and morale."),
+    );
     const again = await actions.sa_getDeckUpdate(idDeck);
     expect(again?.items).toEqual([
       expect.objectContaining({
@@ -434,7 +434,12 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
       expect.objectContaining({ key, group: "removedCard", ticked: true, dealt: 2 }),
     ]);
 
-    const applied = await actions.sa_updateDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion, [key]);
+    const applied = await actions.sa_updateDeckFromDesign(
+      idDeck,
+      update!.designVersion,
+      update!.deckVersion,
+      [key],
+    );
 
     expect(applied.ok).toBe(true);
     expect((await copyCards(idDeck)).map((card) => card.title)).not.toContain(
@@ -478,7 +483,9 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
   it("refuses a design version the design has moved past, and changes nothing", async () => {
     const design = await makeDesign();
     const idDeck = await copyInto(design);
-    await editDesign(design, (tx) => rewordDesignCard(tx, design, "Sleep", "Puts 2d8 HD to sleep."));
+    await editDesign(design, (tx) =>
+      rewordDesignCard(tx, design, "Sleep", "Puts 2d8 HD to sleep."),
+    );
     const update = await actions.sa_getDeckUpdate(idDeck);
     await editDesign(design, (tx) => addDesignCard(tx, design, "Light", design.types.Cleric));
     const before = { deck: await deckRow(idDeck), cards: await copyCards(idDeck) };
@@ -491,7 +498,9 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
         update!.items.map((item) => item.key),
       ),
     ).toEqual({ ok: false, error: DESIGN_CHANGED });
-    expect(await actions.sa_replaceDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion)).toEqual({
+    expect(
+      await actions.sa_replaceDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion),
+    ).toEqual({
       ok: false,
       error: DESIGN_CHANGED,
     });
@@ -540,10 +549,15 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
       restored: 1,
       ownCards: 1,
       dealtReturned: 1,
+      handsLetGo: 0,
     });
     const before = await deckRow(idDeck);
 
-    const replaced = await actions.sa_replaceDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion);
+    const replaced = await actions.sa_replaceDeckFromDesign(
+      idDeck,
+      update!.designVersion,
+      update!.deckVersion,
+    );
 
     expect(replaced.ok).toBe(true);
     if (!replaced.ok) return;
@@ -553,9 +567,7 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
       deckStockVersion: update!.designVersion,
     });
     const cards = await copyCards(idDeck);
-    expect(cards.map((card) => card.source).sort()).toEqual(
-      Object.values(design.cards).sort(),
-    );
+    expect(cards.map((card) => card.source).sort()).toEqual(Object.values(design.cards).sort());
     expect(await cardsUnlikeDesign(idDeck)).toEqual([]);
     expect((await copyCard(idDeck, "Sleep")).sortOrder).toBeNull();
     expect(await snapshotsBehindDesign(idDeck)).toEqual([]);
@@ -575,23 +587,29 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
       designVersion: update!.designVersion,
       deckVersion: (await deckRow(idDeck)).version,
       items: [],
-      replaceLosses: { overwritten: 0, restored: 0, ownCards: 0, dealtReturned: 0 },
+      replaceLosses: { overwritten: 0, restored: 0, ownCards: 0, dealtReturned: 0, handsLetGo: 0 },
     });
   });
 
   it("offers no update of a copy whose design was deleted, nor of a blank deck, and refuses to apply one (Review Focus 2)", async () => {
     const design = await makeDesign();
     const idDeck = await copyInto(design);
-    await editDesign(design, (tx) => rewordDesignCard(tx, design, "Sleep", "Puts 2d8 HD to sleep."));
+    await editDesign(design, (tx) =>
+      rewordDesignCard(tx, design, "Sleep", "Puts 2d8 HD to sleep."),
+    );
     const update = await actions.sa_getDeckUpdate(idDeck);
     await db.delete(tables.deckStocks).where(eq(tables.deckStocks.idDeckStock, design.id));
     const before = await deckRow(idDeck);
 
     expect(await actions.sa_getDeckUpdate(idDeck)).toBeNull();
     expect(
-      await actions.sa_updateDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion, ["settings"]),
+      await actions.sa_updateDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion, [
+        "settings",
+      ]),
     ).toEqual({ ok: false, error: DESIGN_GONE });
-    expect(await actions.sa_replaceDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion)).toEqual({
+    expect(
+      await actions.sa_replaceDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion),
+    ).toEqual({
       ok: false,
       error: DESIGN_GONE,
     });
@@ -611,7 +629,9 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
   it("is the copy's storyteller's alone", async () => {
     const design = await makeDesign();
     const idDeck = await copyInto(design);
-    await editDesign(design, (tx) => rewordDesignCard(tx, design, "Sleep", "Puts 2d8 HD to sleep."));
+    await editDesign(design, (tx) =>
+      rewordDesignCard(tx, design, "Sleep", "Puts 2d8 HD to sleep."),
+    );
     const update = await actions.sa_getDeckUpdate(idDeck);
     const before = { deck: await deckRow(idDeck), cards: await copyCards(idDeck) };
 
@@ -626,7 +646,9 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
           update!.items.map((item) => item.key),
         ),
       ).toEqual({ ok: false, error: NOT_YOURS });
-      expect(await actions.sa_replaceDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion)).toEqual({
+      expect(
+        await actions.sa_replaceDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion),
+      ).toEqual({
         ok: false,
         error: NOT_YOURS,
       });
@@ -670,7 +692,9 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
       ok: false,
       error: '3 copies of "Cure Light Wounds" are out; copies cannot go below that.',
     });
-    expect(await actions.sa_replaceDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion)).toEqual({
+    expect(
+      await actions.sa_replaceDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion),
+    ).toEqual({
       ok: false,
       error: '3 copies of "Cure Light Wounds" are out; copies cannot go below that.',
     });
@@ -699,7 +723,12 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     expect(update?.items[0]).toMatchObject({
       key: "settings",
       fields: [
-        { field: "description", designThen: null, designNow: "Every spell of the Basic rules.", yours: null },
+        {
+          field: "description",
+          designThen: null,
+          designNow: "Every spell of the Basic rules.",
+          yours: null,
+        },
       ],
     });
 
@@ -831,10 +860,14 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     });
     const before = { deck: await deckRow(idDeck), cards: await copyCards(idDeck) };
 
-    expect(await actions.sa_updateDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion, ["settings"])).toEqual(
-      { ok: false, error: KIND_WITH_CARDS_OUT },
-    );
-    expect(await actions.sa_replaceDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion)).toEqual({
+    expect(
+      await actions.sa_updateDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion, [
+        "settings",
+      ]),
+    ).toEqual({ ok: false, error: KIND_WITH_CARDS_OUT });
+    expect(
+      await actions.sa_replaceDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion),
+    ).toEqual({
       ok: false,
       error: KIND_WITH_CARDS_OUT,
     });
@@ -860,7 +893,12 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     });
     const update = await actions.sa_getDeckUpdate(idDeck);
     expect(update?.items).toEqual([
-      expect.objectContaining({ key: `type:${druid}`, group: "cardType", change: "new", ticked: true }),
+      expect.objectContaining({
+        key: `type:${druid}`,
+        group: "cardType",
+        change: "new",
+        ticked: true,
+      }),
       expect.objectContaining({
         key: `card:${design.cards.Entangle}`,
         group: "newCard",
@@ -871,7 +909,14 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     const keys = update!.items.map((item) => item.key);
     const before = await deckRow(idDeck);
 
-    expect(await actions.sa_updateDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion, keys)).toEqual({
+    expect(
+      await actions.sa_updateDeckFromDesign(
+        idDeck,
+        update!.designVersion,
+        update!.deckVersion,
+        keys,
+      ),
+    ).toEqual({
       ok: false,
       error: 'This deck already has a card type called "Druid".',
     });
@@ -886,8 +931,14 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     const again = await actions.sa_getDeckUpdate(idDeck);
     expect(again?.deckVersion).toBe(update!.deckVersion + 1);
     expect(
-      (await actions.sa_updateDeckFromDesign(idDeck, again!.designVersion, again!.deckVersion, keys))
-        .ok,
+      (
+        await actions.sa_updateDeckFromDesign(
+          idDeck,
+          again!.designVersion,
+          again!.deckVersion,
+          keys,
+        )
+      ).ok,
     ).toBe(true);
     const copied = (await copyTypes(idDeck)).find((type) => type.title === "Druid");
     expect(copied?.source).toBe(druid);
@@ -901,7 +952,9 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
   it("takes the design's lock: an apply waits for an edit of the design in flight, then sees it", async () => {
     const design = await makeDesign();
     const idDeck = await copyInto(design);
-    await editDesign(design, (tx) => rewordDesignCard(tx, design, "Sleep", "Puts 2d8 HD to sleep."));
+    await editDesign(design, (tx) =>
+      rewordDesignCard(tx, design, "Sleep", "Puts 2d8 HD to sleep."),
+    );
     const update = await actions.sa_getDeckUpdate(idDeck);
     let release = () => {};
     const released = new Promise<void>((resolve) => {
@@ -945,7 +998,9 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     // deletion needs.
     const design = await makeDesign();
     const idDeck = await copyInto(design);
-    await editDesign(design, (tx) => rewordDesignCard(tx, design, "Sleep", "Puts 2d8 HD to sleep."));
+    await editDesign(design, (tx) =>
+      rewordDesignCard(tx, design, "Sleep", "Puts 2d8 HD to sleep."),
+    );
     const update = await actions.sa_getDeckUpdate(idDeck);
     const before = { deck: await deckRow(idDeck), cards: await copyCards(idDeck) };
     let release = () => {};
@@ -1060,7 +1115,7 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     expect(await actions.sa_getDeckUpdate(idDeck)).toMatchObject({
       designVersion: 2,
       items: [],
-      replaceLosses: { overwritten: 0, restored: 0, ownCards: 0, dealtReturned: 0 },
+      replaceLosses: { overwritten: 0, restored: 0, ownCards: 0, dealtReturned: 0, handsLetGo: 0 },
     });
   });
 
@@ -1107,7 +1162,12 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
         key: "settings",
         ticked: true,
         fields: [
-          { field: "description", designThen: null, designNow: "Every spell of the Basic rules.", yours: null },
+          {
+            field: "description",
+            designThen: null,
+            designNow: "Every spell of the Basic rules.",
+            yours: null,
+          },
           { field: "source_text", designThen: null, designNow: "Rules Cyclopedia", yours: null },
           {
             field: "source_link",
@@ -1228,16 +1288,215 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
       expect.objectContaining({ key: `card:${design.cards.Sleep}`, group: "removedCard" }),
     ]);
 
-    expect((await actions.sa_updateDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion, [])).ok).toBe(
-      true,
-    );
+    expect(
+      (
+        await actions.sa_updateDeckFromDesign(
+          idDeck,
+          update!.designVersion,
+          update!.deckVersion,
+          [],
+        )
+      ).ok,
+    ).toBe(true);
 
     expect(await copyCard(idDeck, "Sleep")).toMatchObject({ source: null, snapshot: null });
     expect(await actions.sa_getDeckUpdate(idDeck)).toEqual({
       designVersion: update!.designVersion,
       deckVersion: (await deckRow(idDeck)).version,
       items: [],
-      replaceLosses: { overwritten: 0, restored: 0, ownCards: 1, dealtReturned: 0 },
+      replaceLosses: { overwritten: 0, restored: 0, ownCards: 1, dealtReturned: 0, handsLetGo: 0 },
     });
+  });
+
+  // ---- Hand templates --------------------------------------------------
+
+  /** A hand template added to the design in a save; answers its id. */
+  async function addDesignTemplate(
+    design: Design,
+    values: { name: string; idHandType?: number; slots?: string[] },
+  ) {
+    let id = 0;
+    await editDesign(design, async (tx) => {
+      [{ id }] = await tx
+        .insert(tables.handTemplates)
+        .values({ idDeckStock: design.id, ...values })
+        .returning({ id: tables.handTemplates.idHandTemplate });
+    });
+    return id;
+  }
+
+  const copyTemplate = async (idDeck: number, source: number) => {
+    const [row] = await db
+      .select()
+      .from(tables.handTemplates)
+      .where(
+        and(
+          eq(tables.handTemplates.idDeck, idDeck),
+          eq(tables.handTemplates.idHandTemplateSource, source),
+        ),
+      );
+    return row;
+  };
+
+  let holders = 0;
+  /** A hand of a new element of my story following the copy's template, with one of the copy's cards in each of `inSlots`. */
+  async function followingHand(
+    idDeck: number,
+    idHandTemplate: number,
+    slots: string[],
+    inSlots: string[],
+  ) {
+    const [element] = await db
+      .insert(tables.elements)
+      .values({ idStory: pair!.mine, kind: "PERSON", name: `Fixture update holder ${holders++}` })
+      .returning({ id: tables.elements.idElement });
+    const [hand] = await db
+      .insert(tables.hands)
+      .values({
+        idStory: pair!.mine,
+        name: "Fixture template hand",
+        idHandType: -4,
+        slots,
+        idElement: element.id,
+        idDeck,
+        idHandTemplate,
+      })
+      .returning({ id: tables.hands.idHand });
+    const [card] = await copyCards(idDeck);
+    for (const slot of inSlots) {
+      await db
+        .insert(tables.cards)
+        .values({ idDeckCard: card.id, idStory: pair!.mine, idHand: hand.id, slot });
+    }
+    return hand.id;
+  }
+
+  const handRow = async (idHand: number) => {
+    const [hand] = await db
+      .select({ slots: tables.hands.slots, idHandTemplate: tables.hands.idHandTemplate })
+      .from(tables.hands)
+      .where(eq(tables.hands.idHand, idHand));
+    const held = await db
+      .select({ slot: tables.cards.slot })
+      .from(tables.cards)
+      .where(eq(tables.cards.idHand, idHand));
+    return { ...hand, cards: held.map((card) => card.slot) };
+  };
+
+  it("Apply takes a template change into the copy and its hands follow", async () => {
+    const design = await makeDesign();
+    const gear = await addDesignTemplate(design, {
+      name: "Gear",
+      idHandType: -4,
+      slots: ["Head", "Hand"],
+    });
+    const idDeck = await copyInto(design);
+    const copied = await copyTemplate(idDeck, gear);
+    const idHand = await followingHand(idDeck, copied.idHandTemplate, ["Head", "Hand"], ["Hand"]);
+    await editDesign(design, (tx) =>
+      tx
+        .update(tables.handTemplates)
+        .set({ slots: ["Head"] })
+        .where(eq(tables.handTemplates.idHandTemplate, gear)),
+    );
+
+    const update = await actions.sa_getDeckUpdate(idDeck);
+    expect(update?.items).toEqual([
+      expect.objectContaining({
+        key: `hand:${gear}`,
+        group: "handTemplate",
+        change: "changed",
+        ticked: true,
+      }),
+    ]);
+    const applied = await actions.sa_updateDeckFromDesign(
+      idDeck,
+      update!.designVersion,
+      update!.deckVersion,
+      [`hand:${gear}`],
+    );
+    expect(applied.ok).toBe(true);
+
+    expect((await copyTemplate(idDeck, gear)).slots).toEqual(["Head"]);
+    expect(await handRow(idHand)).toEqual({
+      slots: ["Head"],
+      idHandTemplate: copied.idHandTemplate,
+      cards: [null],
+    });
+    const { rows } = await db.execute<{ same: boolean }>(sql`
+      select c.source_snapshot::text = hand_template_snapshot(t)::text as same
+      from hand_templates c join hand_templates t on t.id_hand_template = c.id_hand_template_source
+      where c.id_hand_template = ${copied.idHandTemplate}`);
+    expect(rows[0].same).toBe(true);
+  });
+
+  it("Apply of a removal lets the hands go", async () => {
+    const design = await makeDesign();
+    const pouch = await addDesignTemplate(design, { name: "Pouch" });
+    const idDeck = await copyInto(design);
+    const copied = await copyTemplate(idDeck, pouch);
+    const idHand = await followingHand(idDeck, copied.idHandTemplate, [], []);
+    await editDesign(design, (tx) =>
+      tx.delete(tables.handTemplates).where(eq(tables.handTemplates.idHandTemplate, pouch)),
+    );
+
+    const update = await actions.sa_getDeckUpdate(idDeck);
+    expect(update?.items).toEqual([
+      expect.objectContaining({ key: `hand:${pouch}`, change: "removed", following: 1 }),
+    ]);
+    expect(
+      (
+        await actions.sa_updateDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion, [
+          `hand:${pouch}`,
+        ])
+      ).ok,
+    ).toBe(true);
+    expect(await copyTemplate(idDeck, pouch)).toBeUndefined();
+    expect((await handRow(idHand)).idHandTemplate).toBeNull();
+  });
+
+  it("Apply refuses a template name clash", async () => {
+    const design = await makeDesign();
+    const idDeck = await copyInto(design);
+    await db.insert(tables.handTemplates).values({ idDeck, name: "Spells" });
+    const spells = await addDesignTemplate(design, { name: "Spells" });
+
+    const update = await actions.sa_getDeckUpdate(idDeck);
+    const before = await deckRow(idDeck);
+    expect(
+      await actions.sa_updateDeckFromDesign(idDeck, update!.designVersion, update!.deckVersion, [
+        `hand:${spells}`,
+      ]),
+    ).toEqual({ ok: false, error: 'This deck already has a hand template called "Spells".' });
+    expect(await deckRow(idDeck)).toEqual(before);
+    expect(await copyTemplate(idDeck, spells)).toBeUndefined();
+  });
+
+  it("a removed template the storyteller keeps becomes the story's own", async () => {
+    const design = await makeDesign();
+    const pouch = await addDesignTemplate(design, { name: "Pouch" });
+    const idDeck = await copyInto(design);
+    const copied = await copyTemplate(idDeck, pouch);
+    await editDesign(design, (tx) =>
+      tx.delete(tables.handTemplates).where(eq(tables.handTemplates.idHandTemplate, pouch)),
+    );
+
+    const update = await actions.sa_getDeckUpdate(idDeck);
+    expect(
+      (
+        await actions.sa_updateDeckFromDesign(
+          idDeck,
+          update!.designVersion,
+          update!.deckVersion,
+          [],
+        )
+      ).ok,
+    ).toBe(true);
+    const [kept] = await db
+      .select()
+      .from(tables.handTemplates)
+      .where(eq(tables.handTemplates.idHandTemplate, copied.idHandTemplate));
+    expect(kept).toMatchObject({ name: "Pouch", idHandTemplateSource: null, sourceSnapshot: null });
+    expect((await actions.sa_getDeckUpdate(idDeck))?.items).toEqual([]);
   });
 });

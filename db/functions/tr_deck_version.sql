@@ -21,16 +21,19 @@ deck's own columns counts, save for its bookkeeping:
 deck_stock_version and source_snapshot count like the settings: only Update
 writes them, and Update is an edit.
 
-tr_deck_version_contents, on card_stocks, deck_cards and s_card_types (the
-cards and card types of a design or a story deck): an insert, a delete, or an
+tr_deck_version_contents, on card_stocks, deck_cards, s_card_types and
+hand_templates (the cards, card types and hand templates of a design or a
+story deck): an insert, a delete, or an
 update that changes more than bookkeeping raises the version of the deck the
 row is in, and of the deck it left when it moves. Bookkeeping here is
 updated_at, activity_log and id_updated_by_user, search_text (generated from
-the content) and added_in_version (set below); id_card_type_source and
-source_snapshot count, as on the deck. It is attached BEFORE INSERT, so that a
-design's new card or card type reads the version this save gives the design
-into added_in_version, and AFTER UPDATE OR DELETE, which see the row as
-written.
+the content) and added_in_version (set below); id_card_type_source,
+id_hand_template_source and source_snapshot count, as on the deck. It is
+attached BEFORE INSERT, so that a design's new card, card type or hand
+template reads the version this save gives the design into
+added_in_version, and AFTER UPDATE OR DELETE, which see the row as written.
+(The function's own comments name card types alone; the file is not wrapped
+again for them, since its DROP FUNCTION would meet the triggers on it.)
 
 Nothing on cards or hands counts: dealing, drawing, tapping and discarding
 never edit a deck.

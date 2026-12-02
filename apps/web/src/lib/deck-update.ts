@@ -21,14 +21,22 @@
 // So Apply leaves the copy's order alone, and only Take everything, which
 // makes the copy the design exactly, takes the design's.
 //
+// A deck's hand templates are compared as its card types are, each by the
+// design template it was copied from (id_hand_template_source); taking one
+// the storyteller's hands follow rewrites those hands (the actions do that),
+// and removing one lets them go, so a removal says how many follow it.
+//
 // Pure and browser-safe: the actions (components/decks/update-actions.ts)
 // read the states, ask these functions what to write, and write it; the
 // Update dialog only needs the types.
 
+import { HAND_LAYOUTS, LAYOUT_LABELS, type HandLayout } from "./hand-schemas";
+
 /** A part's content as a snapshot function builds it: snake_case keys, a card type by id. */
 export type Snapshot = Record<string, unknown>;
 
-export type UpdateGroup = "settings" | "cardType" | "newCard" | "changedCard" | "removedCard";
+export type UpdateGroup =
+  "settings" | "cardType" | "handTemplate" | "newCard" | "changedCard" | "removedCard";
 
 /**
  * Whether the part is new in the design, changed in it, or removed from it.
@@ -52,7 +60,7 @@ export type UpdateField = {
 
 /** One thing Update offers to take from the design, ticked or not by default. */
 export type UpdateItem = {
-  /** "settings", "type:<the design's card type id>" or "card:<the design's card id>". */
+  /** "settings", "type:<the design's card type id>", "hand:<the design's hand template id>" or "card:<the design's card id>". */
   key: string;
   group: UpdateGroup;
   change: UpdateChange;
@@ -72,6 +80,8 @@ export type UpdateItem = {
   fields: UpdateField[];
   /** How many dealt cards taking it returns: those of a removed card; 0 for everything else, whose dealt cards stay. */
   dealt: number;
+  /** How many hands stop following a removed hand template when it is taken; 0 for everything else. */
+  following: number;
 };
 
 /** One of the copy's card types: its id, its source in the design (null for the story's own), its content and its snapshot. */
@@ -85,15 +95,19 @@ export type CopyCardType = {
 /** One of the copy's cards, as a CopyCardType, with how many of it are dealt. */
 export type CopyCard = CopyCardType & { dealt: number };
 
+/** One of the copy's hand templates, as a CopyCardType, with how many hands follow it. */
+export type CopyHandTemplate = CopyCardType & { following: number };
+
 /** A story's copy of a design: the design version it was copied from or last updated to, and its parts. */
 export type CopyState = {
   deckStockVersion: number;
   settings: { content: Snapshot; snapshot: Snapshot | null };
   cardTypes: CopyCardType[];
   cards: CopyCard[];
+  handTemplates: CopyHandTemplate[];
 };
 
-/** A card type or card of a design, with the design version it was added in. */
+/** A card type, card or hand template of a design, with the design version it was added in. */
 export type DesignPart = { id: number; content: Snapshot; addedInVersion: number };
 
 export type DesignState = {
@@ -101,6 +115,7 @@ export type DesignState = {
   settings: Snapshot;
   cardTypes: DesignPart[];
   cards: DesignPart[];
+  handTemplates: DesignPart[];
 };
 
 /** What Take everything costs the storyteller, said before they confirm it. */
@@ -113,6 +128,8 @@ export type ReplaceLosses = {
   ownCards: number;
   /** Dealt cards of the cards that go, which return to the deck. */
   dealtReturned: number;
+  /** Hands following the hand templates that go (the story's own, and those the design removed), which stop following. */
+  handsLetGo: number;
 };
 
 /**
@@ -130,6 +147,9 @@ export type DeckChanges = {
   insertCards: number[];
   overwriteCards: number[];
   deleteCards: number[];
+  insertTemplates: number[];
+  overwriteTemplates: number[];
+  deleteTemplates: number[];
   takeCardOrder: boolean;
 };
 
@@ -150,6 +170,7 @@ const SETTINGS_FIELDS = [
   "stat_block_needs",
 ];
 const CARD_TYPE_FIELDS = ["type_title", "details", "tags"];
+const HAND_TEMPLATE_FIELDS = ["name", "id_hand_type", "slots", "starting_draw"];
 const CARD_FIELDS = [
   "title",
   "description",
@@ -202,7 +223,9 @@ function withoutOrder(card: Snapshot): Snapshot {
 /** The keys of `order` first, then any other key of the snapshots, sorted. */
 function fieldKeys(order: string[], snapshots: Snapshot[]): string[] {
   const known = new Set(order);
-  const others = new Set(snapshots.flatMap((one) => Object.keys(one)).filter((key) => !known.has(key)));
+  const others = new Set(
+    snapshots.flatMap((one) => Object.keys(one)).filter((key) => !known.has(key)),
+  );
   return [...order, ...[...others].sort()];
 }
 
@@ -215,6 +238,8 @@ type Context = {
   copyCardSources: Set<number>;
   designTypeById: Map<number, DesignPart>;
   designCardById: Map<number, DesignPart>;
+  copyTemplateBySource: Map<number, CopyHandTemplate>;
+  designTemplateById: Map<number, DesignPart>;
 };
 
 function context(copy: CopyState, design: DesignState): Context {
@@ -228,6 +253,10 @@ function context(copy: CopyState, design: DesignState): Context {
     copyCardSources: new Set(sourced(copy.cards).map((card) => card.sourceId)),
     designTypeById: new Map(design.cardTypes.map((type) => [type.id, type])),
     designCardById: new Map(design.cards.map((card) => [card.id, card])),
+    copyTemplateBySource: new Map(
+      sourced(copy.handTemplates).map((template) => [template.sourceId, template]),
+    ),
+    designTemplateById: new Map(design.handTemplates.map((template) => [template.id, template])),
   };
 }
 
@@ -275,7 +304,12 @@ function yourKeys(order: string[], then: Snapshot, yours: Snapshot): string[] {
   return fieldKeys(order, [then, yours]).filter((key) => !same(then[key], yours[key]));
 }
 
-const plainField = (key: string, then: Snapshot, now: Snapshot | null, yours: Snapshot): UpdateField => ({
+const plainField = (
+  key: string,
+  then: Snapshot,
+  now: Snapshot | null,
+  yours: Snapshot,
+): UpdateField => ({
   field: key,
   designThen: then[key] ?? null,
   designNow: now ? (now[key] ?? null) : null,
@@ -299,10 +333,41 @@ function cardField(
   };
 }
 
-/** What taking an item writes: the settings, or a card type or card by the design's id or the copy's. */
+/** A hand type id as the layout the hand form names it; the id itself for one no layout names. */
+function layoutLabel(value: unknown): unknown {
+  const layout = (Object.keys(HAND_LAYOUTS) as HandLayout[]).find(
+    (one) => HAND_LAYOUTS[one] === value,
+  );
+  return layout && layout in LAYOUT_LABELS
+    ? LAYOUT_LABELS[layout as keyof typeof LAYOUT_LABELS]
+    : (value ?? null);
+}
+
+/** A hand template's field; its hand type given as its layout, as the reader knows it. */
+function templateField(
+  key: string,
+  then: Snapshot,
+  now: Snapshot | null,
+  yours: Snapshot,
+): UpdateField {
+  if (key !== "id_hand_type") return plainField(key, then, now, yours);
+  return {
+    field: "layout",
+    designThen: layoutLabel(then.id_hand_type),
+    designNow: now ? layoutLabel(now.id_hand_type) : null,
+    yours: layoutLabel(yours.id_hand_type),
+  };
+}
+
+/** What taking an item writes: the settings, or a card type, card or hand template by the design's id or the copy's. */
 type Target =
   | { part: "settings" }
-  | { part: "type" | "card"; change: UpdateChange; designId: number; copyId: number | null };
+  | {
+      part: "type" | "card" | "template";
+      change: UpdateChange;
+      designId: number;
+      copyId: number | null;
+    };
 
 type Offer = { item: UpdateItem; target: Target };
 
@@ -327,6 +392,7 @@ function settingsOffer(ctx: Context): Offer | null {
         plainField(key, then, now, yours),
       ),
       dealt: 0,
+      following: 0,
     },
     target: { part: "settings" },
   };
@@ -348,6 +414,7 @@ function cardTypeOffers(ctx: Context): Offer[] {
       ticked: !byYou,
       changedByYou: byYou,
       dealt: 0,
+      following: 0,
     };
     if (!now) {
       offers.push({
@@ -394,8 +461,85 @@ function cardTypeOffers(ctx: Context): Offer[] {
         changedByYou: false,
         fields: [],
         dealt: 0,
+        following: 0,
       },
       target: { part: "type", change: "new", designId: now.id, copyId: null },
+    });
+  }
+  return offers;
+}
+
+function handTemplateOffers(ctx: Context): Offer[] {
+  const offers: Offer[] = [];
+  for (const template of ctx.copy.handTemplates) {
+    // The story's own templates are never offered.
+    if (template.sourceId === null) continue;
+    const now = ctx.designTemplateById.get(template.sourceId);
+    const then = template.snapshot ?? {};
+    const byYou = !template.snapshot || !same(template.content, template.snapshot);
+    const base = {
+      key: `hand:${template.sourceId}`,
+      group: "handTemplate" as const,
+      title: text(template.content.name) ?? "",
+      cardTypeTitle: null,
+      ticked: !byYou,
+      changedByYou: byYou,
+      dealt: 0,
+    };
+    if (!now) {
+      offers.push({
+        item: {
+          ...base,
+          change: "removed",
+          fields: byYou
+            ? yourKeys(HAND_TEMPLATE_FIELDS, then, template.content).map((key) =>
+                templateField(key, then, null, template.content),
+              )
+            : [],
+          following: template.following,
+        },
+        target: {
+          part: "template",
+          change: "removed",
+          designId: template.sourceId,
+          copyId: template.id,
+        },
+      });
+    } else if (!template.snapshot || !same(now.content, template.snapshot)) {
+      offers.push({
+        item: {
+          ...base,
+          change: "changed",
+          fields: changedKeys(HAND_TEMPLATE_FIELDS, then, now.content, template.content).map(
+            (key) => templateField(key, then, now.content, template.content),
+          ),
+          following: 0,
+        },
+        target: { part: "template", change: "changed", designId: now.id, copyId: template.id },
+      });
+    }
+    // Changed only by the storyteller, or not at all: nothing to offer.
+  }
+  for (const now of ctx.design.handTemplates) {
+    // As for card types: new after the copy's version, or deleted by the
+    // storyteller and not offered back.
+    if (ctx.copyTemplateBySource.has(now.id) || now.addedInVersion <= ctx.copy.deckStockVersion) {
+      continue;
+    }
+    offers.push({
+      item: {
+        key: `hand:${now.id}`,
+        group: "handTemplate",
+        change: "new",
+        title: text(now.content.name) ?? "",
+        cardTypeTitle: null,
+        ticked: true,
+        changedByYou: false,
+        fields: [],
+        dealt: 0,
+        following: 0,
+      },
+      target: { part: "template", change: "new", designId: now.id, copyId: null },
     });
   }
   return offers;
@@ -430,6 +574,7 @@ function cardOffers(ctx: Context): Offer[] {
               )
             : [],
           dealt: card.dealt,
+          following: 0,
         },
         target: { part: "card", change: "removed", designId: card.sourceId, copyId: card.id },
       });
@@ -443,6 +588,7 @@ function cardOffers(ctx: Context): Offer[] {
             cardField(ctx, key, then, now.content, card.content),
           ),
           dealt: 0,
+          following: 0,
         },
         target: { part: "card", change: "changed", designId: now.id, copyId: card.id },
       });
@@ -465,6 +611,7 @@ function cardOffers(ctx: Context): Offer[] {
         changedByYou: false,
         fields: [],
         dealt: 0,
+        following: 0,
       },
       target: { part: "card", change: "new", designId: now.id, copyId: null },
     });
@@ -486,7 +633,7 @@ function byCardTypeThenTitle(a: UpdateItem, b: UpdateItem): number {
   return byTitle(a, b);
 }
 
-/** Every offer, in the dialog's order: settings, card types, new cards, changed cards, removed cards. */
+/** Every offer, in the dialog's order: settings, card types, hand templates, new cards, changed cards, removed cards. */
 function offersOf(copy: CopyState, design: DesignState): Offer[] {
   const ctx = context(copy, design);
   const settings = settingsOffer(ctx);
@@ -497,6 +644,7 @@ function offersOf(copy: CopyState, design: DesignState): Offer[] {
   return [
     ...(settings ? [settings] : []),
     ...sorted(cardTypeOffers(ctx), byTitle),
+    ...sorted(handTemplateOffers(ctx), byTitle),
     ...sorted(inGroup("newCard"), byCardTypeThenTitle),
     ...sorted(inGroup("changedCard"), byTitle),
     ...sorted(inGroup("removedCard"), byTitle),
@@ -529,6 +677,9 @@ const noChanges = (): DeckChanges => ({
   insertCards: [],
   overwriteCards: [],
   deleteCards: [],
+  insertTemplates: [],
+  overwriteTemplates: [],
+  deleteTemplates: [],
   takeCardOrder: false,
 });
 
@@ -542,6 +693,9 @@ function inIdOrder(changes: DeckChanges): DeckChanges {
     insertCards: sorted(changes.insertCards),
     overwriteCards: sorted(changes.overwriteCards),
     deleteCards: sorted(changes.deleteCards),
+    insertTemplates: sorted(changes.insertTemplates),
+    overwriteTemplates: sorted(changes.overwriteTemplates),
+    deleteTemplates: sorted(changes.deleteTemplates),
     takeCardOrder: changes.takeCardOrder,
   };
 }
@@ -567,8 +721,22 @@ export function changesTaking(
     }
     const lists =
       target.part === "type"
-        ? { insert: changes.insertTypes, overwrite: changes.overwriteTypes, remove: changes.deleteTypes }
-        : { insert: changes.insertCards, overwrite: changes.overwriteCards, remove: changes.deleteCards };
+        ? {
+            insert: changes.insertTypes,
+            overwrite: changes.overwriteTypes,
+            remove: changes.deleteTypes,
+          }
+        : target.part === "template"
+          ? {
+              insert: changes.insertTemplates,
+              overwrite: changes.overwriteTemplates,
+              remove: changes.deleteTemplates,
+            }
+          : {
+              insert: changes.insertCards,
+              overwrite: changes.overwriteCards,
+              remove: changes.deleteCards,
+            };
     if (target.change === "new") lists.insert.push(target.designId);
     if (target.change === "changed") lists.overwrite.push(target.designId);
     if (target.change === "removed" && target.copyId !== null) lists.remove.push(target.copyId);
@@ -578,7 +746,7 @@ export function changesTaking(
 
 /**
  * What Take everything writes to make the copy the design again: settings,
- * card types and cards that differ are overwritten (what only the storyteller
+ * card types, hand templates and cards that differ are overwritten (what only the storyteller
  * changed included, and a card's place in the manual order, which Update
  * leaves alone), the design's parts the copy lacks are inserted (new ones,
  * and those the storyteller removed), and the copy's parts the design lacks
@@ -606,6 +774,15 @@ export function changesReplacing(copy: CopyState, design: DesignState): DeckChan
   for (const now of design.cards) {
     if (!ctx.copyCardSources.has(now.id)) changes.insertCards.push(now.id);
   }
+  for (const template of copy.handTemplates) {
+    const now =
+      template.sourceId === null ? undefined : ctx.designTemplateById.get(template.sourceId);
+    if (!now) changes.deleteTemplates.push(template.id);
+    else if (!same(template.content, now.content)) changes.overwriteTemplates.push(now.id);
+  }
+  for (const now of design.handTemplates) {
+    if (!ctx.copyTemplateBySource.has(now.id)) changes.insertTemplates.push(now.id);
+  }
   return inIdOrder(changes);
 }
 
@@ -617,7 +794,13 @@ export function changesReplacing(copy: CopyState, design: DesignState): DeckChan
  */
 export function deckReplaceLosses(copy: CopyState, design: DesignState): ReplaceLosses {
   const ctx = context(copy, design);
-  const losses: ReplaceLosses = { overwritten: 0, restored: 0, ownCards: 0, dealtReturned: 0 };
+  const losses: ReplaceLosses = {
+    overwritten: 0,
+    restored: 0,
+    ownCards: 0,
+    dealtReturned: 0,
+    handsLetGo: 0,
+  };
   for (const card of copy.cards) {
     if (card.sourceId === null) {
       losses.ownCards += 1;
@@ -638,6 +821,12 @@ export function deckReplaceLosses(copy: CopyState, design: DesignState): Replace
   losses.restored = design.cards.filter(
     (now) => !ctx.copyCardSources.has(now.id) && now.addedInVersion <= copy.deckStockVersion,
   ).length;
+  // The templates that go: the story's own, and those the design removed.
+  for (const template of copy.handTemplates) {
+    if (template.sourceId === null || !ctx.designTemplateById.has(template.sourceId)) {
+      losses.handsLetGo += template.following;
+    }
+  }
   return losses;
 }
 
@@ -670,6 +859,40 @@ export function clashingTypeTitle(
   for (const title of titles) {
     if (seen.has(title)) return text(title);
     seen.add(title);
+  }
+  return null;
+}
+
+/**
+ * A hand template name that two of the copy's templates would share once the
+ * changes are written, or null, as clashingTypeTitle finds for card types: a
+ * template of the storyteller's own may already carry the name of one the
+ * design adds or renames to (hand_templates_id_deck_name_key).
+ */
+export function clashingTemplateName(
+  copy: CopyState,
+  design: DesignState,
+  changes: DeckChanges,
+): string | null {
+  const ctx = context(copy, design);
+  const deleted = new Set(changes.deleteTemplates);
+  const overwritten = new Set(changes.overwriteTemplates);
+  const names: unknown[] = [];
+  for (const template of copy.handTemplates) {
+    if (deleted.has(template.id)) continue;
+    const taken =
+      template.sourceId !== null && overwritten.has(template.sourceId)
+        ? ctx.designTemplateById.get(template.sourceId)?.content
+        : undefined;
+    names.push((taken ?? template.content).name);
+  }
+  for (const id of changes.insertTemplates) {
+    names.push(ctx.designTemplateById.get(id)?.content.name);
+  }
+  const seen = new Set<unknown>();
+  for (const name of names) {
+    if (seen.has(name)) return text(name);
+    seen.add(name);
   }
   return null;
 }

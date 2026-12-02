@@ -4,12 +4,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
-import type {
-  Deck,
-  DeckUpdate,
-  ReplaceLosses,
-  UpdateItem,
-} from "./update-actions";
+import type { Deck, DeckUpdate, ReplaceLosses, UpdateItem } from "./update-actions";
 
 const item = (over: Partial<UpdateItem> & Pick<UpdateItem, "key">) => ({
   group: "changedCard" as const,
@@ -20,6 +15,7 @@ const item = (over: Partial<UpdateItem> & Pick<UpdateItem, "key">) => ({
   changedByYou: false,
   fields: [],
   dealt: 0,
+  following: 0,
   ...over,
 });
 
@@ -126,12 +122,11 @@ const LOSSES: ReplaceLosses = {
   restored: 2,
   ownCards: 0,
   dealtReturned: 3,
+  handsLetGo: 0,
 };
 
 let update: DeckUpdate | null;
-const sa_getDeckUpdate = mock.fn(
-  async (_idDeck: number): Promise<DeckUpdate | null> => update,
-);
+const sa_getDeckUpdate = mock.fn(async (_idDeck: number): Promise<DeckUpdate | null> => update);
 const updated = { idDeck: 30, name: "Cleric spells" } as Deck;
 const sa_updateDeckFromDesign = mock.fn(
   async (
@@ -142,19 +137,16 @@ const sa_updateDeckFromDesign = mock.fn(
   ): Promise<unknown> => ({ ok: true, deck: updated }),
 );
 const sa_replaceDeckFromDesign = mock.fn(
-  async (
-    _idDeck: number,
-    _designVersion: number,
-    _deckVersion: number,
-  ): Promise<unknown> => ({ ok: true, deck: updated }),
+  async (_idDeck: number, _designVersion: number, _deckVersion: number): Promise<unknown> => ({
+    ok: true,
+    deck: updated,
+  }),
 );
 
 let UpdateDeckDialog: typeof import("./update-deck-dialog").UpdateDeckDialog;
 
-const DESIGN_CHANGED =
-  "The design changed while you were looking; review it again.";
-const DECK_CHANGED =
-  "This deck changed while you were looking; review it again.";
+const DESIGN_CHANGED = "The design changed while you were looking; review it again.";
+const DECK_CHANGED = "This deck changed while you were looking; review it again.";
 
 describe("UpdateDeckDialog", () => {
   before(async () => {
@@ -175,11 +167,7 @@ describe("UpdateDeckDialog", () => {
       items: ITEMS,
       replaceLosses: LOSSES,
     };
-    for (const fn of [
-      sa_getDeckUpdate,
-      sa_updateDeckFromDesign,
-      sa_replaceDeckFromDesign,
-    ]) {
+    for (const fn of [sa_getDeckUpdate, sa_updateDeckFromDesign, sa_replaceDeckFromDesign]) {
       fn.mock.resetCalls();
     }
   });
@@ -197,8 +185,7 @@ describe("UpdateDeckDialog", () => {
     return { onDone };
   }
 
-  const opened = () =>
-    screen.findByRole("dialog", { name: "Update Cleric spells" });
+  const opened = () => screen.findByRole("dialog", { name: "Update Cleric spells" });
 
   /** The checkbox by its name, once the review has loaded. */
   const box = (name: string) => screen.findByRole("checkbox", { name });
@@ -215,9 +202,7 @@ describe("UpdateDeckDialog", () => {
     const dialog = await opened();
     await box("Take Light");
     expect(sa_getDeckUpdate.mock.calls[0].arguments).toEqual([30]);
-    expect(
-      within(dialog).getByText(/^What Basic D&D Spells v5 changed/),
-    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/^What Basic D&D Spells v5 changed/)).toBeInTheDocument();
     expect(
       within(dialog)
         .getAllByRole("heading", { level: 3 })
@@ -252,15 +237,64 @@ describe("UpdateDeckDialog", () => {
     const cleric = within(added).getByRole("group", { name: "Cleric" });
     const inCleric = within(cleric).getAllByRole("checkbox");
     expect(inCleric).toHaveLength(3);
-    ["Take all Cleric cards", "Take Light", "Take Remove Fear"].forEach(
-      (name, at) =>
-        expect(inCleric[at]).toBe(
-          within(cleric).getByRole("checkbox", { name }),
-        ),
+    ["Take all Cleric cards", "Take Light", "Take Remove Fear"].forEach((name, at) =>
+      expect(inCleric[at]).toBe(within(cleric).getByRole("checkbox", { name })),
     );
     expect(
       within(added).getByRole("checkbox", { name: "Take all Magic User cards" }),
     ).toBeChecked();
+  });
+
+  it("lists template items under Hand templates", async () => {
+    update = {
+      designVersion: 5,
+      deckVersion: 9,
+      items: [
+        ...ITEMS.slice(0, 3),
+        item({ key: "hand:-21", group: "handTemplate", change: "new", title: "Charms" }),
+        item({
+          key: "hand:-22",
+          group: "handTemplate",
+          change: "removed",
+          title: "Pouch",
+          ticked: false,
+          following: 2,
+        }),
+        ...ITEMS.slice(3),
+      ],
+      replaceLosses: { ...LOSSES, handsLetGo: 2 },
+    };
+    draw();
+    const dialog = await opened();
+    const templates = await within(dialog).findByRole("group", { name: "Hand templates" });
+    expect(
+      within(dialog)
+        .getAllByRole("heading", { level: 3 })
+        .map((heading) => heading.textContent),
+    ).toEqual([
+      "Deck settings",
+      "Card types",
+      "Hand templates",
+      "New in the design",
+      "Changed in the design",
+      "Removed from the design",
+    ]);
+    expect(
+      within(templates).getByRole("checkbox", { name: "Take hand template Charms" }),
+    ).toBeChecked();
+    expect(
+      within(templates).getByRole("checkbox", { name: "Remove hand template Pouch" }),
+    ).not.toBeChecked();
+
+    const user = userEvent.setup();
+    await user.click(
+      within(templates).getByRole("checkbox", { name: "Remove hand template Pouch" }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(sa_updateDeckFromDesign.mock.callCount()).toBe(1));
+    expect(sa_updateDeckFromDesign.mock.calls[0].arguments[3]).toEqual(
+      expect.arrayContaining(["hand:-21", "hand:-22"]),
+    );
   });
 
   it("flags what the storyteller changed as well, with the fields: the design then and now, and theirs", async () => {
@@ -269,9 +303,7 @@ describe("UpdateDeckDialog", () => {
     const cure = await itemOf("Take Cure Light Wounds");
     expect(cure.getByText("Changed by you as well")).toBeInTheDocument();
     expect(cure.getByText("Text")).toBeInTheDocument();
-    expect(
-      cure.getByText("The design: Heals 1d6. → Heals 1d6+1."),
-    ).toBeInTheDocument();
+    expect(cure.getByText("The design: Heals 1d6. → Heals 1d6+1.")).toBeInTheDocument();
     expect(cure.getByText("Yours: Heals 1d8.")).toBeInTheDocument();
     // A field only the storyteller changed, which taking the card undoes.
     expect(cure.getByText("The design: Cleric, unchanged")).toBeInTheDocument();
@@ -332,14 +364,7 @@ describe("UpdateDeckDialog", () => {
       30,
       5,
       9,
-      [
-        "type:-7",
-        "card:-41",
-        "card:-42",
-        "card:-10",
-        "card:-11",
-        "card:-12",
-      ],
+      ["type:-7", "card:-41", "card:-42", "card:-10", "card:-11", "card:-12"],
     ]);
     expect(onDone.mock.calls[0].arguments).toEqual([updated]);
     expect(sa_replaceDeckFromDesign.mock.callCount()).toBe(0);
@@ -357,7 +382,7 @@ describe("UpdateDeckDialog", () => {
     });
     expect(
       within(question).getByText(
-        "This deck's settings, card types and cards become the design's again.",
+        "This deck's settings, card types, hand templates and cards become the design's again.",
       ),
     ).toBeInTheDocument();
     expect(
@@ -373,9 +398,7 @@ describe("UpdateDeckDialog", () => {
 
     // Cancel goes back to the review, having taken nothing.
     await user.click(within(question).getByRole("button", { name: "Cancel" }));
-    expect(
-      screen.queryByRole("group", { name: /^Take everything from/ }),
-    ).toBeNull();
+    expect(screen.queryByRole("group", { name: /^Take everything from/ })).toBeNull();
     expect(sa_replaceDeckFromDesign.mock.callCount()).toBe(0);
     expect(onDone.mock.callCount()).toBe(0);
 
@@ -388,9 +411,7 @@ describe("UpdateDeckDialog", () => {
       ).getByRole("button", { name: "Take everything" }),
     );
     await waitFor(() => expect(onDone.mock.callCount()).toBe(1));
-    expect(sa_replaceDeckFromDesign.mock.calls[0].arguments).toEqual([
-      30, 5, 9,
-    ]);
+    expect(sa_replaceDeckFromDesign.mock.calls[0].arguments).toEqual([30, 5, 9]);
     expect(onDone.mock.calls[0].arguments).toEqual([updated]);
     expect(sa_updateDeckFromDesign.mock.callCount()).toBe(0);
   });
@@ -401,7 +422,7 @@ describe("UpdateDeckDialog", () => {
       designVersion: 5,
       deckVersion: 9,
       items: ITEMS,
-      replaceLosses: { overwritten: 0, restored: 0, ownCards: 0, dealtReturned: 0 },
+      replaceLosses: { overwritten: 0, restored: 0, ownCards: 0, dealtReturned: 0, handsLetGo: 0 },
     };
     draw();
     await opened();
@@ -446,15 +467,13 @@ describe("UpdateDeckDialog", () => {
     }));
     await user.click(screen.getByRole("button", { name: "Take everything" }));
     await user.click(
-      within(
-        screen.getByRole("group", { name: /^Take everything from/ }),
-      ).getByRole("button", { name: "Take everything" }),
+      within(screen.getByRole("group", { name: /^Take everything from/ })).getByRole("button", {
+        name: "Take everything",
+      }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(DECK_CHANGED);
     expect(onDone.mock.callCount()).toBe(0);
-    expect(
-      screen.getByRole("button", { name: "Review again" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review again" })).toBeInTheDocument();
   });
 
   it("says when the design has nothing new for the deck, and Apply then only marks it reviewed", async () => {
@@ -463,7 +482,7 @@ describe("UpdateDeckDialog", () => {
       designVersion: 5,
       deckVersion: 9,
       items: [],
-      replaceLosses: { overwritten: 0, restored: 0, ownCards: 0, dealtReturned: 0 },
+      replaceLosses: { overwritten: 0, restored: 0, ownCards: 0, dealtReturned: 0, handsLetGo: 0 },
     };
     const { onDone } = draw();
     const dialog = await opened();
@@ -474,12 +493,7 @@ describe("UpdateDeckDialog", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(onDone.mock.callCount()).toBe(1));
-    expect(sa_updateDeckFromDesign.mock.calls[0].arguments).toEqual([
-      30,
-      5,
-      9,
-      [],
-    ]);
+    expect(sa_updateDeckFromDesign.mock.calls[0].arguments).toEqual([30, 5, 9, []]);
   });
 
   it("says so when the design is gone, offering nothing to take", async () => {
@@ -490,9 +504,7 @@ describe("UpdateDeckDialog", () => {
       await within(dialog).findByText("That deck design no longer exists."),
     ).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Apply" })).toBeNull();
-    expect(
-      within(dialog).queryByRole("button", { name: "Take everything" }),
-    ).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Take everything" })).toBeNull();
   });
 
   it("says so when the review cannot be read, and reads it again on request", async () => {

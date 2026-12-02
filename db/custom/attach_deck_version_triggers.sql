@@ -1,6 +1,6 @@
 -- A deck's version and last edited date (functions/tr_deck_version.sql), for
 -- a design and a story's deck: a change to the deck's own columns, or to one
--- of its cards or card types, raises it once per transaction.
+-- of its cards, card types or hand templates, raises it once per transaction.
 -- Each trigger is dropped and created again, so the file can run any number
 -- of times.
 
@@ -49,4 +49,16 @@ CREATE TRIGGER tr_bi_s_card_types_version
 DROP TRIGGER IF EXISTS tr_aud_s_card_types_version ON s_card_types;
 CREATE TRIGGER tr_aud_s_card_types_version
     AFTER UPDATE OR DELETE ON s_card_types
+    FOR EACH ROW EXECUTE FUNCTION tr_deck_version_contents();
+
+-- Its hand templates, as its card types: a design's new template takes the
+-- version its insert gives the design as its added_in_version.
+DROP TRIGGER IF EXISTS tr_bi_hand_templates_version ON hand_templates;
+CREATE TRIGGER tr_bi_hand_templates_version
+    BEFORE INSERT ON hand_templates
+    FOR EACH ROW EXECUTE FUNCTION tr_deck_version_contents();
+
+DROP TRIGGER IF EXISTS tr_aud_hand_templates_version ON hand_templates;
+CREATE TRIGGER tr_aud_hand_templates_version
+    AFTER UPDATE OR DELETE ON hand_templates
     FOR EACH ROW EXECUTE FUNCTION tr_deck_version_contents();

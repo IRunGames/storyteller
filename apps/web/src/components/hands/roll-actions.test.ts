@@ -44,9 +44,7 @@ let lockedCard = 0;
 let discarded = 0;
 const scenes: number[] = [];
 
-function stat(
-  overrides: Partial<StatDefinition> & Pick<StatDefinition, "name">,
-): StatDefinition {
+function stat(overrides: Partial<StatDefinition> & Pick<StatDefinition, "name">): StatDefinition {
   return {
     label: "",
     description: "",
@@ -94,8 +92,7 @@ const template: StatBlockDefinition = {
   ],
 };
 
-const needs = (groups: string[]) =>
-  groups.map((group) => ({ idSystem, group }));
+const needs = (groups: string[]) => groups.map((group) => ({ idSystem, group }));
 
 /** A roll's notation, its chat words and whether the chat has it; or the refusal. */
 async function roll(idCard: number, index: number, from: RollFrom = {}) {
@@ -187,8 +184,7 @@ describeWithDb("card roll actions", { email: OWNER_EMAIL }, (suite) => {
         idElement: tables.elements.idElement,
         name: tables.elements.name,
       });
-    const el = (name: string) =>
-      elements.find((e) => e.name === name)!.idElement;
+    const el = (name: string) => elements.find((e) => e.name === name)!.idElement;
     roller = el("Fixture Roller");
     const bystander = el("Fixture Bystander");
 
@@ -216,8 +212,7 @@ describeWithDb("card roll actions", { email: OWNER_EMAIL }, (suite) => {
         idStoryScene: tables.storyScenes.idStoryScene,
         title: tables.storyScenes.sceneTitle,
       });
-    const scene = (title: string) =>
-      made.find((s) => s.title === title)!.idStoryScene;
+    const scene = (title: string) => made.find((s) => s.title === title)!.idStoryScene;
     scenes.push(...made.map((s) => s.idStoryScene));
     openScene = scene("Fixture rolls open");
 
@@ -261,9 +256,7 @@ describeWithDb("card roll actions", { email: OWNER_EMAIL }, (suite) => {
     goblin1 = link((l) => l.label === "Goblin 1");
     goblin2 = link((l) => l.label === "Goblin 2");
     bystanderLink = link((l) => l.idElement === bystander);
-    lockedLink = link(
-      (l) => l.idStoryScene === scene("Fixture rolls complete"),
-    );
+    lockedLink = link((l) => l.idStoryScene === scene("Fixture rolls complete"));
     theirLink = link((l) => l.idStoryScene === scene("Fixture rolls theirs"));
 
     const [madeDeck] = await db
@@ -332,33 +325,19 @@ describeWithDb("card roll actions", { email: OWNER_EMAIL }, (suite) => {
   after(async () => {
     if (!db) return;
     const storyIds = [myStory, theirStory];
-    await db
-      .delete(tables.cards)
-      .where(inArray(tables.cards.idStory, storyIds));
-    await db
-      .delete(tables.hands)
-      .where(inArray(tables.hands.idStory, storyIds));
+    await db.delete(tables.cards).where(inArray(tables.cards.idStory, storyIds));
+    await db.delete(tables.hands).where(inArray(tables.hands.idStory, storyIds));
     // The deck takes its deck card with it.
-    await db
-      .delete(tables.decks)
-      .where(inArray(tables.decks.idStory, storyIds));
+    await db.delete(tables.decks).where(inArray(tables.decks.idStory, storyIds));
     if (scenes.length) {
       await db
         .delete(tables.sceneElements)
         .where(inArray(tables.sceneElements.idStoryScene, scenes));
     }
-    await db
-      .delete(tables.storyScenes)
-      .where(inArray(tables.storyScenes.idStory, storyIds));
-    await db
-      .delete(tables.elements)
-      .where(inArray(tables.elements.idStory, storyIds));
-    await db
-      .delete(tables.stories)
-      .where(inArray(tables.stories.idStory, storyIds));
-    await db
-      .delete(tables.systems)
-      .where(eq(tables.systems.idSystem, idSystem));
+    await db.delete(tables.storyScenes).where(inArray(tables.storyScenes.idStory, storyIds));
+    await db.delete(tables.elements).where(inArray(tables.elements.idStory, storyIds));
+    await db.delete(tables.stories).where(inArray(tables.stories.idStory, storyIds));
+    await db.delete(tables.systems).where(eq(tables.systems.idSystem, idSystem));
   });
 
   const asOther = async <T>(work: () => Promise<T>) => {
@@ -379,15 +358,11 @@ describeWithDb("card roll actions", { email: OWNER_EMAIL }, (suite) => {
   });
 
   it("opened from a pill, an element's card reads that copy's live stats and speaks as its pill", async () => {
-    expect(
-      await roll(elementCard, 0, { idSceneElement: goblin1 }),
-    ).toMatchObject({
+    expect(await roll(elementCard, 0, { idSceneElement: goblin1 })).toMatchObject({
       notation: "2d6+5",
       label: "for Goblin 1: Fireball, Damage",
     });
-    expect(
-      await roll(elementCard, 0, { idSceneElement: goblin2 }),
-    ).toMatchObject({
+    expect(await roll(elementCard, 0, { idSceneElement: goblin2 })).toMatchObject({
       notation: "2d6+7",
       label: "for Goblin 2: Fireball, Damage",
     });
@@ -398,9 +373,7 @@ describeWithDb("card roll actions", { email: OWNER_EMAIL }, (suite) => {
       notation: "2d6+5",
       label: "for Goblin 1: Fireball, Damage",
     });
-    expect(
-      await roll(goblinCard, 0, { idSceneElement: goblin2 }),
-    ).toMatchObject({
+    expect(await roll(goblinCard, 0, { idSceneElement: goblin2 })).toMatchObject({
       notation: "2d6+5",
       label: "for Goblin 1: Fireball, Damage",
     });
@@ -537,9 +510,7 @@ describeWithDb("card roll actions", { email: OWNER_EMAIL }, (suite) => {
         .where(eq(tables.stories.idStory, myStory));
       await db
         .delete(tables.storySessions)
-        .where(
-          eq(tables.storySessions.idStorySession, session.idStorySession),
-        );
+        .where(eq(tables.storySessions.idStorySession, session.idStorySession));
       await db
         .update(tables.sceneElements)
         .set({ status: goblin.status })
@@ -560,51 +531,38 @@ describeWithDb("card roll actions", { email: OWNER_EMAIL }, (suite) => {
       ok: false,
       error: "There is nothing to roll.",
     });
-    expect(
-      await roll(elementCard, 0, { idSceneElement: theirLink }),
-    ).toEqual({ ok: false, error: NOT_YOURS });
-    expect(
-      await roll(elementCard, 0, { idSceneElement: bystanderLink }),
-    ).toEqual({ ok: false, error: NOT_YOURS });
+    expect(await roll(elementCard, 0, { idSceneElement: theirLink })).toEqual({
+      ok: false,
+      error: NOT_YOURS,
+    });
+    expect(await roll(elementCard, 0, { idSceneElement: bystanderLink })).toEqual({
+      ok: false,
+      error: NOT_YOURS,
+    });
     const complete = await actions.sa_rollCard(lockedCard, 0);
     expect(complete.ok).toBe(true);
     // The element's hand opened from the complete scene's pill rolls too.
-    expect(
-      await roll(elementCard, 0, { idSceneElement: lockedLink }),
-    ).toMatchObject({ notation: "2d6", posted: false });
+    expect(await roll(elementCard, 0, { idSceneElement: lockedLink })).toMatchObject({
+      notation: "2d6",
+      posted: false,
+    });
   });
 
   it("says which stat blocks a holder carries", async () => {
-    expect(await actions.sa_heldStatBlocks({ idElement: roller })).toEqual([
-      "stats",
-      "attack",
-    ]);
+    expect(await actions.sa_heldStatBlocks({ idElement: roller })).toEqual(["stats", "attack"]);
     expect(
-      await actions.sa_heldStatBlocks(
-        { idElement: roller },
-        { idSceneElement: goblin1 },
-      ),
+      await actions.sa_heldStatBlocks({ idElement: roller }, { idSceneElement: goblin1 }),
     ).toEqual(["stats"]);
-    expect(
-      await actions.sa_heldStatBlocks({ idSceneElement: goblin1 }),
-    ).toEqual(["stats"]);
-    expect(
-      await asOther(() => actions.sa_heldStatBlocks({ idElement: roller })),
-    ).toBeNull();
+    expect(await actions.sa_heldStatBlocks({ idSceneElement: goblin1 })).toEqual(["stats"]);
+    expect(await asOther(() => actions.sa_heldStatBlocks({ idElement: roller }))).toBeNull();
   });
 
   it("has no held stat blocks for a link that is not the element's, or a story with no template", async () => {
     expect(
-      await actions.sa_heldStatBlocks(
-        { idElement: roller },
-        { idSceneElement: theirLink },
-      ),
+      await actions.sa_heldStatBlocks({ idElement: roller }, { idSceneElement: theirLink }),
     ).toBeNull();
     expect(
-      await actions.sa_heldStatBlocks(
-        { idElement: roller },
-        { idSceneElement: bystanderLink },
-      ),
+      await actions.sa_heldStatBlocks({ idElement: roller }, { idSceneElement: bystanderLink }),
     ).toBeNull();
 
     await db
@@ -613,9 +571,7 @@ describeWithDb("card roll actions", { email: OWNER_EMAIL }, (suite) => {
       .where(eq(tables.systems.idSystem, idSystem));
     try {
       expect(await actions.sa_heldStatBlocks({ idElement: roller })).toEqual([]);
-      expect(
-        await actions.sa_heldStatBlocks({ idSceneElement: goblin1 }),
-      ).toEqual([]);
+      expect(await actions.sa_heldStatBlocks({ idSceneElement: goblin1 })).toEqual([]);
     } finally {
       await db
         .update(tables.systems)
@@ -635,9 +591,7 @@ describeWithDb("card roll actions", { email: OWNER_EMAIL }, (suite) => {
         .update(tables.elements)
         .set({ statBlocks: { [idSystem]: { ...kept[idSystem], attack: [] } } })
         .where(eq(tables.elements.idElement, roller));
-      expect(await actions.sa_heldStatBlocks({ idElement: roller })).toEqual([
-        "stats",
-      ]);
+      expect(await actions.sa_heldStatBlocks({ idElement: roller })).toEqual(["stats"]);
     } finally {
       await db
         .update(tables.elements)

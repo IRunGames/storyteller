@@ -1,12 +1,4 @@
-import {
-  and,
-  asc,
-  count,
-  eq,
-  getTableColumns,
-  inArray,
-  isNull,
-} from "drizzle-orm";
+import { and, asc, count, eq, getTableColumns, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import {
   deckCardColumns,
@@ -15,20 +7,9 @@ import {
   type DeckCardRow,
   type Tx,
 } from "@/db/decks";
-import {
-  cards,
-  deckCards,
-  decks,
-  hands,
-  sCardTypes,
-  sHandTypes,
-} from "@/db/schema";
+import { cards, deckCards, decks, handTemplates, hands, sCardTypes, sHandTypes } from "@/db/schema";
 import type { DeckOrder } from "@/lib/deck-schemas";
-import {
-  HAND_LAYOUTS,
-  type HandLayout,
-  type HandOwner,
-} from "@/lib/hand-schemas";
+import { HAND_LAYOUTS, type HandLayout, type HandOwner } from "@/lib/hand-schemas";
 import { readStatBlockNeeds } from "@/lib/card-rolls";
 import type { DrawableCard, HandDeck } from "@/lib/hands";
 
@@ -65,10 +46,12 @@ export type Hand = {
   cards: HandCard[];
   /** The home deck and every deck a card of the hand comes from: all of them the hand's story's. */
   decks: HandDeck[];
+  /** The hand template it follows, whose settings are its own (it cannot change them); null for an ordinary hand. */
+  template: { idHandTemplate: number; name: string } | null;
   canEdit: boolean;
 };
 
-type HandRow = typeof hands.$inferSelect & { layoutTitle: string };
+type HandRow = typeof hands.$inferSelect & { layoutTitle: string; templateName: string | null };
 
 const LAYOUT_TITLES = new Set<string>(Object.keys(HAND_LAYOUTS));
 
@@ -89,10 +72,7 @@ function toHandDeck(row: typeof decks.$inferSelect): HandDeck {
 }
 
 /** One of the story's own decks as a hand shows it; null for a deck that is not the story's, or none. */
-export async function readHandDeck(
-  idStory: number,
-  idDeck: number,
-): Promise<HandDeck | null> {
+export async function readHandDeck(idStory: number, idDeck: number): Promise<HandDeck | null> {
   const [row] = await db
     .select()
     .from(decks)
@@ -176,9 +156,7 @@ async function assemble(
         .from(decks)
         .where(inArray(decks.idDeck, [...deckIds]))
     : [];
-  const handDecks = new Map(
-    deckRows.map((deck) => [deck.idDeck, toHandDeck(deck)]),
-  );
+  const handDecks = new Map(deckRows.map((deck) => [deck.idDeck, toHandDeck(deck)]));
 
   return rows.map((row): Hand => {
     const own = cardRows.filter((card) => card.idHand === row.idHand);
@@ -192,17 +170,16 @@ async function assemble(
           ? { idElement: row.idElement }
           : { idSceneElement: row.idSceneElement! },
       name: row.name,
-      layout: (LAYOUT_TITLES.has(row.layoutTitle)
-        ? row.layoutTitle
-        : "grid") as HandLayout,
-      state:
-        row.handState === "open" || row.handState === "closed"
-          ? row.handState
-          : null,
+      layout: (LAYOUT_TITLES.has(row.layoutTitle) ? row.layoutTitle : "grid") as HandLayout,
+      state: row.handState === "open" || row.handState === "closed" ? row.handState : null,
       idDeck: row.idDeck,
       slots: row.slots,
       cards: own.map(({ idHand: _idHand, ...card }) => toHandCard(card)),
       decks: [...ids].flatMap((id) => handDecks.get(id) ?? []),
+      template:
+        row.idHandTemplate !== null && row.templateName !== null
+          ? { idHandTemplate: row.idHandTemplate, name: row.templateName }
+          : null,
       canEdit,
     };
   });
@@ -210,15 +187,17 @@ async function assemble(
 
 const handRows = (executor: Tx | typeof db) =>
   executor
-    .select({ ...getTableColumns(hands), layoutTitle: sHandTypes.typeTitle })
+    .select({
+      ...getTableColumns(hands),
+      layoutTitle: sHandTypes.typeTitle,
+      templateName: handTemplates.name,
+    })
     .from(hands)
-    .innerJoin(sHandTypes, eq(sHandTypes.idHandType, hands.idHandType));
+    .innerJoin(sHandTypes, eq(sHandTypes.idHandType, hands.idHandType))
+    .leftJoin(handTemplates, eq(handTemplates.idHandTemplate, hands.idHandTemplate));
 
 /** The hands of an element or a scene copy, by sort order and then oldest first. */
-export async function readHands(
-  owner: HandOwner,
-  canEdit: boolean,
-): Promise<Hand[]> {
+export async function readHands(owner: HandOwner, canEdit: boolean): Promise<Hand[]> {
   const rows = await handRows(db)
     .where(
       "idElement" in owner
@@ -235,9 +214,7 @@ export async function readHand(
   canEdit: boolean,
   executor: Tx | typeof db = db,
 ): Promise<Hand | null> {
-  const rows = await handRows(executor)
-    .where(eq(hands.idHand, idHand))
-    .limit(1);
+  const rows = await handRows(executor).where(eq(hands.idHand, idHand)).limit(1);
   return (await assemble(rows, canEdit, executor))[0] ?? null;
 }
 
@@ -290,10 +267,7 @@ export type DeckPiles = {
  * The piles of one of the story's decks; all three empty for a deck that is
  * not the story's. inDeck is null when any card of the deck has no limit.
  */
-export async function deckPiles(
-  idStory: number,
-  idDeck: number,
-): Promise<DeckPiles> {
+export async function deckPiles(idStory: number, idDeck: number): Promise<DeckPiles> {
   const left = await deckCardsLeft(idStory, idDeck);
   // count() of a column counts its non-null values: the cards in a hand.
   const [dealt] = await db
@@ -312,22 +286,13 @@ export async function deckPiles(
 }
 
 /** The discard pile of one of the story's decks: its dealt cards that sit in no hand, oldest first. */
-export async function deckDiscard(
-  idStory: number,
-  idDeck: number,
-): Promise<HandCard[]> {
+export async function deckDiscard(idStory: number, idDeck: number): Promise<HandCard[]> {
   const rows = await db
     .select(dealtCardColumns(idStory))
     .from(cards)
     .innerJoin(deckCards, eq(deckCards.idDeckCard, cards.idDeckCard))
     .leftJoin(sCardTypes, eq(sCardTypes.idCardType, deckCards.idCardType))
-    .where(
-      and(
-        eq(deckCards.idDeck, idDeck),
-        eq(cards.idStory, idStory),
-        isNull(cards.idHand),
-      ),
-    )
+    .where(and(eq(deckCards.idDeck, idDeck), eq(cards.idStory, idStory), isNull(cards.idHand)))
     .orderBy(asc(cards.idCard));
   return rows.map(toHandCard);
 }

@@ -7,13 +7,7 @@ import { renderWithProviders } from "@/test/render";
 import { toaster } from "@/components/ui/toaster";
 import type { NeedStats } from "@/lib/card-rolls";
 import type { DeckOrder, DeckOwner } from "@/lib/deck-schemas";
-import type {
-  CardType,
-  Deck,
-  DeckCardData,
-  DesignChoice,
-  StatBlockChoice,
-} from "./actions";
+import type { CardType, Deck, DeckCardData, DesignChoice, StatBlockChoice } from "./actions";
 import type { DeckUpdate } from "./update-actions";
 
 const DESIGNS: DeckOwner = { design: true };
@@ -87,9 +81,7 @@ const design = (over: Partial<DesignChoice> = {}): DesignChoice => ({
 type Loaded = { deck: Deck; cards: DeckCardData[]; cardTypes: CardType[] };
 let loaded: Record<number, Loaded> = {};
 
-const sa_getDeck = mock.fn(
-  async (_owner: DeckOwner, idDeck: number) => loaded[idDeck] ?? null,
-);
+const sa_getDeck = mock.fn(async (_owner: DeckOwner, idDeck: number) => loaded[idDeck] ?? null);
 const sa_saveDeck = mock.fn(async (_input: unknown): Promise<unknown> => ({
   ok: true,
   deck: deck(),
@@ -99,31 +91,23 @@ const sa_deleteDeck = mock.fn(async (_owner: DeckOwner, _id: number) => ({
 }));
 const sa_cardsOut = mock.fn(async (_owner: DeckOwner, _id: number) => 0);
 const sa_cardsOutOfCard = mock.fn(async (_owner: DeckOwner, _id: number) => 0);
-const sa_saveCard = mock.fn(
-  async (_owner: DeckOwner, _input: unknown): Promise<unknown> => ({
-    ok: true,
-    card: card(),
-  }),
-);
+const sa_saveCard = mock.fn(async (_owner: DeckOwner, _input: unknown): Promise<unknown> => ({
+  ok: true,
+  card: card(),
+}));
 const sa_deleteCard = mock.fn(async (_owner: DeckOwner, _id: number) => ({
   ok: true as const,
 }));
-const sa_moveCard = mock.fn(
-  async (_owner: DeckOwner, _id: number, _direction: -1 | 1) => ({
-    ok: true as const,
-  }),
-);
+const sa_moveCard = mock.fn(async (_owner: DeckOwner, _id: number, _direction: -1 | 1) => ({
+  ok: true as const,
+}));
 // Stands in for search_text: a card's title and tags, case ignored.
-const sa_searchCards = mock.fn(
-  async (_owner: DeckOwner, idDeck: number, needle: string) =>
-    (loaded[idDeck]?.cards ?? [])
-      .filter((one) =>
-        [one.title, ...one.tags]
-          .join(" ")
-          .toLowerCase()
-          .includes(needle.toLowerCase()),
-      )
-      .map((one) => one.id),
+const sa_searchCards = mock.fn(async (_owner: DeckOwner, idDeck: number, needle: string) =>
+  (loaded[idDeck]?.cards ?? [])
+    .filter((one) =>
+      [one.title, ...one.tags].join(" ").toLowerCase().includes(needle.toLowerCase()),
+    )
+    .map((one) => one.id),
 );
 const sa_addDeck = mock.fn(
   async (_idStory: number, _idDeckStock: number | null): Promise<unknown> => ({
@@ -143,35 +127,27 @@ const sa_shuffleDiscardIn = mock.fn(
     piles: { inDeck: 10, inHands: 2, discard: 0 },
   }),
 );
-const sa_resetDeck = mock.fn(
-  async (_idStory: number, _idDeck: number): Promise<unknown> => ({
-    ok: true,
-    piles: { inDeck: 12, inHands: 0, discard: 0 },
-  }),
-);
+const sa_resetDeck = mock.fn(async (_idStory: number, _idDeck: number): Promise<unknown> => ({
+  ok: true,
+  piles: { inDeck: 12, inHands: 0, discard: 0 },
+}));
 
 // The Card types section reads its deck's types itself.
 const sa_listCardTypes = mock.fn(
   async (_owner: DeckOwner, idDeck: number) => loaded[idDeck]?.cardTypes ?? [],
 );
-const sa_saveCardType = mock.fn(
-  async (_owner: DeckOwner, _input: unknown): Promise<unknown> => ({
-    ok: true,
-    cardType: cardType(),
-  }),
-);
-const sa_deleteCardType = mock.fn(
-  async (_owner: DeckOwner, _id: number): Promise<unknown> => ({
-    ok: true,
-    cardsCleared: 0,
-  }),
-);
+const sa_saveCardType = mock.fn(async (_owner: DeckOwner, _input: unknown): Promise<unknown> => ({
+  ok: true,
+  cardType: cardType(),
+}));
+const sa_deleteCardType = mock.fn(async (_owner: DeckOwner, _id: number): Promise<unknown> => ({
+  ok: true,
+  cardsCleared: 0,
+}));
 
 // Update, from a copy's "Copied from" line (the dialog has its own test).
 let deckUpdate: DeckUpdate | null = null;
-const sa_getDeckUpdate = mock.fn(
-  async (_idDeck: number): Promise<DeckUpdate | null> => deckUpdate,
-);
+const sa_getDeckUpdate = mock.fn(async (_idDeck: number): Promise<DeckUpdate | null> => deckUpdate);
 const sa_updateDeckFromDesign = mock.fn(
   async (
     _idDeck: number,
@@ -181,11 +157,10 @@ const sa_updateDeckFromDesign = mock.fn(
   ): Promise<unknown> => ({ ok: false, error: "Not set up." }),
 );
 const sa_replaceDeckFromDesign = mock.fn(
-  async (
-    _idDeck: number,
-    _designVersion: number,
-    _deckVersion: number,
-  ): Promise<unknown> => ({ ok: false, error: "Not set up." }),
+  async (_idDeck: number, _designVersion: number, _deckVersion: number): Promise<unknown> => ({
+    ok: false,
+    error: "Not set up.",
+  }),
 );
 
 // The Stat blocks needed picker's choices, which a test replaces.
@@ -204,8 +179,7 @@ const PALLADIUM: StatBlockChoice = {
 };
 let statBlockChoices: StatBlockChoice[] | null = [DND, PALLADIUM];
 const sa_listStatBlockChoices = mock.fn(
-  async (_owner: DeckOwner): Promise<StatBlockChoice[] | null> =>
-    statBlockChoices,
+  async (_owner: DeckOwner): Promise<StatBlockChoice[] | null> => statBlockChoices,
 );
 
 // The card dialog's rolls editor asks which stats the deck's needs offer.
@@ -238,6 +212,13 @@ describe("DeckEditor", () => {
     });
     mock.module("./card-type-actions", {
       namedExports: { sa_listCardTypes, sa_saveCardType, sa_deleteCardType },
+    });
+    mock.module("./hand-template-actions", {
+      namedExports: {
+        sa_listHandTemplates: async () => [],
+        sa_saveHandTemplate: async () => null,
+        sa_deleteHandTemplate: async () => null,
+      },
     });
     mock.module("./update-actions", {
       namedExports: {
@@ -289,22 +270,12 @@ describe("DeckEditor", () => {
 
   const cardTypes = [cardType()];
 
-  function show(
-    decks: Deck[],
-    cards: DeckCardData[],
-    extra: Partial<Loaded> = {},
-  ) {
-    for (const d of decks)
-      loaded[d.idDeck] = { deck: d, cards, cardTypes, ...extra };
+  function show(decks: Deck[], cards: DeckCardData[], extra: Partial<Loaded> = {}) {
+    for (const d of decks) loaded[d.idDeck] = { deck: d, cards, cardTypes, ...extra };
   }
 
-  const renderEditor = (
-    decks: Deck[],
-    props: Partial<Parameters<typeof DeckEditor>[0]> = {},
-  ) =>
-    renderWithProviders(
-      <DeckEditor owner={DESIGNS} decks={decks} {...props} />,
-    );
+  const renderEditor = (decks: Deck[], props: Partial<Parameters<typeof DeckEditor>[0]> = {}) =>
+    renderWithProviders(<DeckEditor owner={DESIGNS} decks={decks} {...props} />);
 
   /** The titles in the card table's first column, in row order. */
   async function titles() {
@@ -346,10 +317,7 @@ describe("DeckEditor", () => {
     expect(await titles()).toEqual(["Alpha", "Bravo"]);
     await userEvent
       .setup()
-      .selectOptions(
-        screen.getByRole("combobox", { name: "Filter by tag" }),
-        "ice",
-      );
+      .selectOptions(screen.getByRole("combobox", { name: "Filter by tag" }), "ice");
     expect(await titles()).toEqual(["Bravo"]);
   });
 
@@ -365,14 +333,9 @@ describe("DeckEditor", () => {
     await screen.findByRole("dialog", { name: "New card" });
     expect(screen.queryByLabelText("Copies")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Deck" }),
-      "Potions",
-    );
+    await user.selectOptions(screen.getByRole("combobox", { name: "Deck" }), "Potions");
     await user.click(await screen.findByRole("button", { name: "New card" }));
     await screen.findByRole("dialog", { name: "New card" });
     expect(screen.getByLabelText("Copies")).toBeInTheDocument();
@@ -406,25 +369,15 @@ describe("DeckEditor", () => {
     await screen.findByRole("dialog", { name: "New card" });
     expect(typeOptions()).toEqual(["None", "Cleric"]);
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Deck" }),
-      "Fighter moves",
-    );
-    await waitFor(() =>
-      expect(sa_getDeck.mock.calls.at(-1)?.arguments).toEqual([DESIGNS, 2]),
-    );
+    await user.selectOptions(screen.getByRole("combobox", { name: "Deck" }), "Fighter moves");
+    await waitFor(() => expect(sa_getDeck.mock.calls.at(-1)?.arguments).toEqual([DESIGNS, 2]));
     await user.click(await screen.findByRole("button", { name: "New card" }));
     await screen.findByRole("dialog", { name: "New card" });
     expect(typeOptions()).toEqual(["None", "Fighter", "Thief"]);
     await user.type(screen.getByLabelText("Title"), "Backstab");
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Card type" }),
-      "Thief",
-    );
+    await user.selectOptions(screen.getByRole("combobox", { name: "Card type" }), "Thief");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sa_saveCard.mock.callCount()).toBe(1));
     expect(sa_saveCard.mock.calls[0].arguments).toEqual([
@@ -441,33 +394,19 @@ describe("DeckEditor", () => {
     const user = userEvent.setup();
     const switchName = { name: "Spent cards return directly" };
 
-    await user.click(
-      await screen.findByRole("button", { name: "Edit Abilities" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Edit Abilities" }));
     await screen.findByRole("dialog", { name: "Edit deck" });
     expect(screen.queryByRole("switch", switchName)).not.toBeInTheDocument();
     // Choosing Supply in the form offers it too.
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Kind" }),
-      "Supply",
-    );
+    await user.selectOptions(screen.getByRole("combobox", { name: "Kind" }), "Supply");
     expect(screen.getByRole("switch", switchName)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     // Edit and delete are of the open deck alone.
-    expect(
-      screen.queryByRole("button", { name: "Edit Potions" }),
-    ).not.toBeInTheDocument();
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Deck" }),
-      "Potions",
-    );
-    await user.click(
-      await screen.findByRole("button", { name: "Edit Potions" }),
-    );
+    expect(screen.queryByRole("button", { name: "Edit Potions" })).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Deck" }), "Potions");
+    await user.click(await screen.findByRole("button", { name: "Edit Potions" }));
     await screen.findByRole("dialog", { name: "Edit deck" });
     expect(screen.getByRole("switch", switchName)).toBeInTheDocument();
   });
@@ -475,16 +414,15 @@ describe("DeckEditor", () => {
   it("saves a deck's settings under its owner", async () => {
     const d = deck({ idDeck: 4, name: "Spells" });
     show([d], []);
-    sa_saveDeck.mock.mockImplementationOnce(async () => ({
-      ok: true,
-      deck: { ...d, name: "Arcane spells" },
-    }));
+    // The server's deck after the save, as the editor reads it again.
+    sa_saveDeck.mock.mockImplementationOnce(async () => {
+      loaded[4] = { ...loaded[4], deck: { ...d, name: "Arcane spells" } };
+      return { ok: true, deck: loaded[4].deck };
+    });
     renderEditor([d]);
     const user = userEvent.setup();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Edit Spells" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Edit Spells" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit deck" });
     const name = within(dialog).getByLabelText("Name");
     await user.clear(name);
@@ -499,9 +437,7 @@ describe("DeckEditor", () => {
     });
     expect(sa_saveDeck.mock.calls[0].arguments[0]).not.toHaveProperty("moveTo");
     await waitFor(() =>
-      expect(screen.getByRole("combobox", { name: "Deck" })).toHaveDisplayValue(
-        "Arcane spells",
-      ),
+      expect(screen.getByRole("combobox", { name: "Deck" })).toHaveDisplayValue("Arcane spells"),
     );
   });
 
@@ -526,9 +462,7 @@ describe("DeckEditor", () => {
     await user.type(screen.getByLabelText("Copies"), "2");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(
-      await screen.findByText("Copies cannot go below the 4 dealt."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Copies cannot go below the 4 dealt.")).toBeInTheDocument();
     expect(screen.getByLabelText("Copies")).toBeInvalid();
     expect(sa_saveCard.mock.calls[0].arguments).toEqual([
       STORY,
@@ -561,9 +495,7 @@ describe("DeckEditor", () => {
     const user = await openNewSupplyCard();
     await user.type(screen.getByLabelText("Copies"), "abc");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(
-      await screen.findByText("Enter a whole number, or leave it blank."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Enter a whole number, or leave it blank.")).toBeInTheDocument();
     expect(screen.getByLabelText("Copies")).toBeInvalid();
     expect(sa_saveCard.mock.callCount()).toBe(0);
   });
@@ -585,26 +517,16 @@ describe("DeckEditor", () => {
 
     const box = screen.getByRole("searchbox", { name: "Filter cards" });
     await user.type(box, "light");
-    await waitFor(async () =>
-      expect(await titles()).toEqual(["Cure Light Wounds", "Light"]),
-    );
-    expect(sa_searchCards.mock.calls.at(-1)?.arguments).toEqual([
-      STORY,
-      3,
-      "light",
-    ]);
+    await waitFor(async () => expect(await titles()).toEqual(["Cure Light Wounds", "Light"]));
+    expect(sa_searchCards.mock.calls.at(-1)?.arguments).toEqual([STORY, 3, "light"]);
 
     await user.clear(box);
     await user.type(box, "REVERSIBLE");
-    await waitFor(async () =>
-      expect(await titles()).toEqual(["Cure Light Wounds"]),
-    );
+    await waitFor(async () => expect(await titles()).toEqual(["Cure Light Wounds"]));
 
     await user.clear(box);
     await user.type(box, "nothing like it");
-    expect(
-      await screen.findByText("No card matches the filter."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("No card matches the filter.")).toBeInTheDocument();
 
     // A cleared box shows the whole deck again without asking.
     const asked = sa_searchCards.mock.callCount();
@@ -618,22 +540,14 @@ describe("DeckEditor", () => {
     const second = deck({ idDeck: 2, name: "Second" });
     show([first, second], []);
     const { unmount } = renderEditor([first, second], { initialDeckId: 2 });
-    expect(screen.getByRole("combobox", { name: "Deck" })).toHaveDisplayValue(
-      "Second",
-    );
-    await waitFor(() =>
-      expect(sa_getDeck.mock.calls.at(-1)?.arguments).toEqual([DESIGNS, 2]),
-    );
+    expect(screen.getByRole("combobox", { name: "Deck" })).toHaveDisplayValue("Second");
+    await waitFor(() => expect(sa_getDeck.mock.calls.at(-1)?.arguments).toEqual([DESIGNS, 2]));
     unmount();
 
     renderEditor([first, second], { initialDeckId: 99 });
-    expect(screen.getByRole("combobox", { name: "Deck" })).toHaveDisplayValue(
-      "First",
-    );
+    expect(screen.getByRole("combobox", { name: "Deck" })).toHaveDisplayValue("First");
     // Let its load land inside the test.
-    await waitFor(() =>
-      expect(sa_getDeck.mock.calls.at(-1)?.arguments).toEqual([DESIGNS, 1]),
-    );
+    await waitFor(() => expect(sa_getDeck.mock.calls.at(-1)?.arguments).toEqual([DESIGNS, 1]));
     expect(await screen.findByText("This deck has no cards yet.")).toBeVisible();
   });
 
@@ -643,9 +557,7 @@ describe("DeckEditor", () => {
     renderEditor([d]);
     const user = userEvent.setup();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Delete Basic D&D Spells" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Delete Basic D&D Spells" }));
     const question = await screen.findByRole("dialog", {
       name: "Delete Basic D&D Spells?",
     });
@@ -653,12 +565,8 @@ describe("DeckEditor", () => {
       "Basic D&D Spells and all of its cards will be deleted. Stories that copied it keep their copies. This cannot be undone.",
     );
     await user.click(within(question).getByRole("button", { name: "Delete" }));
-    await waitFor(() =>
-      expect(sa_deleteDeck.mock.calls.at(-1)?.arguments).toEqual([DESIGNS, 6]),
-    );
-    await waitFor(() =>
-      expect(screen.queryByRole("combobox", { name: "Deck" })).toBeNull(),
-    );
+    await waitFor(() => expect(sa_deleteDeck.mock.calls.at(-1)?.arguments).toEqual([DESIGNS, 6]));
+    await waitFor(() => expect(screen.queryByRole("combobox", { name: "Deck" })).toBeNull());
     expect(screen.getByText("No decks yet.")).toBeInTheDocument();
   });
 
@@ -678,25 +586,14 @@ describe("DeckEditor", () => {
     const user = userEvent.setup();
 
     await titles();
-    expect(
-      screen.getAllByRole("button", { name: /^Move .* up$/ }),
-    ).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /^Move .* up$/ })).toHaveLength(2);
     await user.click(screen.getByRole("button", { name: "Move Bravo up" }));
-    await waitFor(() =>
-      expect(sa_moveCard.mock.calls[0]?.arguments).toEqual([DESIGNS, 2, -1]),
-    );
+    await waitFor(() => expect(sa_moveCard.mock.calls[0]?.arguments).toEqual([DESIGNS, 2, -1]));
 
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Deck" }),
-      "Titled",
-    );
-    await waitFor(() =>
-      expect(sa_getDeck.mock.calls.at(-1)?.arguments).toEqual([DESIGNS, 2]),
-    );
+    await user.selectOptions(screen.getByRole("combobox", { name: "Deck" }), "Titled");
+    await waitFor(() => expect(sa_getDeck.mock.calls.at(-1)?.arguments).toEqual([DESIGNS, 2]));
     await titles();
-    expect(
-      screen.queryByRole("button", { name: /^Move / }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Move / })).not.toBeInTheDocument();
   });
 
   it("a new design starts as Sort by tags, no list, Title ascending, and saves that untouched", async () => {
@@ -707,16 +604,10 @@ describe("DeckEditor", () => {
 
     expect(screen.getByRole("switch", { name: "Sort by tags" })).toBeChecked();
     expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
-    expect(screen.getByRole("combobox", { name: "Sort by" })).toHaveValue(
-      "title",
-    );
-    expect(screen.getByRole("combobox", { name: "Direction" })).toHaveValue(
-      "asc",
-    );
+    expect(screen.getByRole("combobox", { name: "Sort by" })).toHaveValue("title");
+    expect(screen.getByRole("combobox", { name: "Direction" })).toHaveValue("asc");
     // A deck that is not saved yet has no card types to keep.
-    expect(
-      screen.getByText("Card types can be added once the deck is saved."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Card types can be added once the deck is saved.")).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Name"), "Fresh");
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -729,10 +620,7 @@ describe("DeckEditor", () => {
       sortColumn: "title",
       sortDescending: false,
     });
-    expect(sa_saveDeck.mock.calls[0].arguments[0]).not.toHaveProperty(
-      "idDeck",
-      expect.anything(),
-    );
+    expect(sa_saveDeck.mock.calls[0].arguments[0]).not.toHaveProperty("idDeck", expect.anything());
   });
 
   it("a new design stays open once saved, so its card types can be added", async () => {
@@ -753,22 +641,15 @@ describe("DeckEditor", () => {
       name: "Card types",
     });
     await waitFor(() =>
-      expect(sa_listCardTypes.mock.calls.at(-1)?.arguments).toEqual([
-        DESIGNS,
-        8,
-      ]),
+      expect(sa_listCardTypes.mock.calls.at(-1)?.arguments).toEqual([DESIGNS, 8]),
     );
-    expect(
-      await within(types).findByText("This deck has no card types yet."),
-    ).toBeInTheDocument();
-    expect(
-      within(dialog).getByRole("button", { name: "Close" }),
-    ).toBeInTheDocument();
+    expect(await within(types).findByText("This deck has no card types yet.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument();
     // The new deck is open behind it (hidden from the reader while the
     // dialog is open).
-    expect(
-      screen.getByRole("combobox", { name: "Deck", hidden: true }),
-    ).toHaveDisplayValue("Fresh");
+    expect(screen.getByRole("combobox", { name: "Deck", hidden: true })).toHaveDisplayValue(
+      "Fresh",
+    );
 
     // A second Save changes the deck it made rather than making another.
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -789,20 +670,13 @@ describe("DeckEditor", () => {
     }));
     renderEditor([d]);
     const user = userEvent.setup();
-    await user.click(
-      await screen.findByRole("button", { name: "Edit Abilities" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Edit Abilities" }));
     await screen.findByRole("dialog", { name: "Edit deck" });
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Kind" }),
-      "Supply",
-    );
+    await user.selectOptions(screen.getByRole("combobox", { name: "Kind" }), "Supply");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(
-      await screen.findByText(
-        "Return every card of this deck before changing its kind.",
-      ),
+      await screen.findByText("Return every card of this deck before changing its kind."),
     ).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Kind" })).toBeInvalid();
   });
@@ -830,20 +704,10 @@ describe("DeckEditor", () => {
     await titles();
     const button = (name: string) => screen.getByRole("button", { name });
 
-    for (const name of [
-      "Move Alpha up",
-      "Move Bravo down",
-      "Move Charlie up",
-      "Move Delta down",
-    ]) {
+    for (const name of ["Move Alpha up", "Move Bravo down", "Move Charlie up", "Move Delta down"]) {
       expect(button(name)).toHaveAttribute("aria-disabled", "true");
     }
-    for (const name of [
-      "Move Alpha down",
-      "Move Bravo up",
-      "Move Charlie down",
-      "Move Delta up",
-    ]) {
+    for (const name of ["Move Alpha down", "Move Bravo up", "Move Charlie down", "Move Delta up"]) {
       expect(button(name)).not.toHaveAttribute("aria-disabled", "true");
     }
 
@@ -862,9 +726,7 @@ describe("DeckEditor", () => {
       });
       show([d], []);
       renderEditor([d]);
-      expect(await screen.findByText(/^v5 · edited/)).toHaveTextContent(
-        "v5 · edited Nov 30, 2026",
-      );
+      expect(await screen.findByText(/^v5 · edited/)).toHaveTextContent("v5 · edited Nov 30, 2026");
     });
 
     /** The open deck as the server has it after one more save, a day later. */
@@ -888,9 +750,7 @@ describe("DeckEditor", () => {
       });
       renderEditor([d], { owner: STORY });
       const user = userEvent.setup();
-      expect(await screen.findByText(/^v3 · edited/)).toHaveTextContent(
-        "v3 · edited Nov 30, 2026",
-      );
+      expect(await screen.findByText(/^v3 · edited/)).toHaveTextContent("v3 · edited Nov 30, 2026");
 
       await user.click(screen.getByRole("button", { name: "Edit Alpha" }));
       const dialog = await screen.findByRole("dialog", { name: "Edit card" });
@@ -899,18 +759,13 @@ describe("DeckEditor", () => {
       await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
       await waitFor(() => expect(sa_saveCard.mock.callCount()).toBe(1));
-      expect(await screen.findByText(/^v4 · edited/)).toHaveTextContent(
-        "v4 · edited Dec 1, 2026",
-      );
+      expect(await screen.findByText(/^v4 · edited/)).toHaveTextContent("v4 · edited Dec 1, 2026");
       expect(sa_getDeck.mock.calls.at(-1)?.arguments).toEqual([STORY, 1]);
     });
 
     it("follows a card deleted: the deck's version moves with it", async () => {
       const d = deck({ owner: STORY, version: 3 });
-      show(
-        [d],
-        [card({ id: 1, title: "Alpha" }), card({ id: 2, title: "Bravo" })],
-      );
+      show([d], [card({ id: 1, title: "Alpha" }), card({ id: 2, title: "Bravo" })]);
       sa_deleteCard.mock.mockImplementationOnce(async () => {
         savedOnce(1);
         loaded[1] = {
@@ -927,16 +782,10 @@ describe("DeckEditor", () => {
       const question = await screen.findByRole("dialog", {
         name: "Delete Bravo?",
       });
-      await user.click(
-        within(question).getByRole("button", { name: "Delete" }),
-      );
+      await user.click(within(question).getByRole("button", { name: "Delete" }));
 
-      await waitFor(() =>
-        expect(sa_deleteCard.mock.calls.at(-1)?.arguments).toEqual([STORY, 2]),
-      );
-      expect(await screen.findByText(/^v4 · edited/)).toHaveTextContent(
-        "v4 · edited Dec 1, 2026",
-      );
+      await waitFor(() => expect(sa_deleteCard.mock.calls.at(-1)?.arguments).toEqual([STORY, 2]));
+      expect(await screen.findByText(/^v4 · edited/)).toHaveTextContent("v4 · edited Dec 1, 2026");
       expect(await titles()).toEqual(["Alpha"]);
     });
 
@@ -954,9 +803,7 @@ describe("DeckEditor", () => {
       show([copy], []);
       renderEditor([copy], { owner: STORY });
       expect(
-        await screen.findByText(
-          "Copied from Basic D&D Spells v3 · the design is now v5",
-        ),
+        await screen.findByText("Copied from Basic D&D Spells v3 · the design is now v5"),
       ).toBeInTheDocument();
     });
 
@@ -972,9 +819,7 @@ describe("DeckEditor", () => {
       });
       show([copy], []);
       renderEditor([copy], { owner: STORY });
-      expect(
-        await screen.findByText("Copied from Basic D&D Spells v3"),
-      ).toBeInTheDocument();
+      expect(await screen.findByText("Copied from Basic D&D Spells v3")).toBeInTheDocument();
       expect(screen.queryByText(/the design is now/)).toBeNull();
     });
 
@@ -990,9 +835,7 @@ describe("DeckEditor", () => {
       });
       show([copy], []);
       renderEditor([copy], { owner: STORY });
-      expect(
-        await screen.findByText("Copied from a deleted design"),
-      ).toBeInTheDocument();
+      expect(await screen.findByText("Copied from a deleted design")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^Update/ })).toBeNull();
     });
 
@@ -1024,6 +867,7 @@ describe("DeckEditor", () => {
             changedByYou: false,
             fields: [],
             dealt: 0,
+            following: 0,
           },
         ],
         replaceLosses: {
@@ -1031,6 +875,7 @@ describe("DeckEditor", () => {
           restored: 0,
           ownCards: 0,
           dealtReturned: 0,
+          handsLetGo: 0,
         },
       };
       // The server's deck after the update: Light taken, one save more, at the design's version.
@@ -1049,9 +894,7 @@ describe("DeckEditor", () => {
       renderEditor([copy], { owner: STORY });
       const user = userEvent.setup();
 
-      await user.click(
-        await screen.findByRole("button", { name: "Update Cleric spells" }),
-      );
+      await user.click(await screen.findByRole("button", { name: "Update Cleric spells" }));
       const dialog = await screen.findByRole("dialog", {
         name: "Update Cleric spells",
       });
@@ -1060,22 +903,11 @@ describe("DeckEditor", () => {
       await user.click(within(dialog).getByRole("button", { name: "Apply" }));
 
       await waitFor(() =>
-        expect(
-          screen.queryByRole("dialog", { name: "Update Cleric spells" }),
-        ).toBeNull(),
+        expect(screen.queryByRole("dialog", { name: "Update Cleric spells" })).toBeNull(),
       );
-      expect(sa_updateDeckFromDesign.mock.calls[0].arguments).toEqual([
-        1,
-        5,
-        4,
-        ["card:-41"],
-      ]);
-      expect(
-        await screen.findByText("Copied from Basic D&D Spells v5"),
-      ).toBeInTheDocument();
-      expect(
-        screen.queryByRole("button", { name: "Update Cleric spells" }),
-      ).toBeNull();
+      expect(sa_updateDeckFromDesign.mock.calls[0].arguments).toEqual([1, 5, 4, ["card:-41"]]);
+      expect(await screen.findByText("Copied from Basic D&D Spells v5")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Update Cleric spells" })).toBeNull();
       expect(await titles()).toEqual(["Alpha", "Light"]);
       expect(sa_getDeck.mock.calls.at(-1)?.arguments).toEqual([STORY, 1]);
     });
@@ -1103,9 +935,16 @@ describe("DeckEditor", () => {
             changedByYou: false,
             fields: [],
             dealt: 0,
+            following: 0,
           },
         ],
-        replaceLosses: { overwritten: 0, restored: 0, ownCards: 0, dealtReturned: 0 },
+        replaceLosses: {
+          overwritten: 0,
+          restored: 0,
+          ownCards: 0,
+          dealtReturned: 0,
+          handsLetGo: 0,
+        },
       };
       piles = { inDeck: 7, inHands: 2, discard: 3 };
       sa_updateDeckFromDesign.mock.mockImplementationOnce(async () => {
@@ -1144,9 +983,7 @@ describe("DeckEditor", () => {
       show([copy], []);
       renderEditor([copy], { owner: STORY });
       await screen.findByText("Copied from Basic D&D Spells v5");
-      expect(
-        screen.queryByRole("button", { name: "Update Cleric spells" }),
-      ).toBeNull();
+      expect(screen.queryByRole("button", { name: "Update Cleric spells" })).toBeNull();
     });
 
     it("a blank deck and a design say nothing of a source", async () => {
@@ -1167,9 +1004,7 @@ describe("DeckEditor", () => {
       expect(await screen.findByText("In Basic D&D's set")).toBeInTheDocument();
       expect(screen.getByText("In Rules Cyclopedia's set")).toBeInTheDocument();
 
-      await userEvent
-        .setup()
-        .selectOptions(screen.getByRole("combobox", { name: "Deck" }), "Loot");
+      await userEvent.setup().selectOptions(screen.getByRole("combobox", { name: "Deck" }), "Loot");
       await waitFor(() => expect(screen.queryByText(/'s set$/)).toBeNull());
     });
   });
@@ -1190,9 +1025,7 @@ describe("DeckEditor", () => {
       expect(screen.queryByText(/In hands/)).toBeNull();
       expect(sa_getDeckPiles.mock.calls).toHaveLength(0);
 
-      await user.click(
-        screen.getByRole("button", { name: "Edit Basic D&D Spells" }),
-      );
+      await user.click(screen.getByRole("button", { name: "Edit Basic D&D Spells" }));
       const dialog = await screen.findByRole("dialog", { name: "Edit deck" });
       const types = within(dialog).getByRole("group", { name: "Card types" });
       expect(await within(types).findByText("Cleric")).toBeInTheDocument();
@@ -1217,19 +1050,13 @@ describe("DeckEditor", () => {
       renderEditor([d], { owner: STORY });
       const user = userEvent.setup();
 
-      await user.click(
-        await screen.findByRole("button", { name: "Edit House spells" }),
-      );
+      await user.click(await screen.findByRole("button", { name: "Edit House spells" }));
       const dialog = await screen.findByRole("dialog", { name: "Edit deck" });
       const types = within(dialog).getByRole("group", { name: "Card types" });
       await within(types).findByText("This deck has no card types yet.");
-      await user.click(
-        within(types).getByRole("button", { name: "New card type" }),
-      );
+      await user.click(within(types).getByRole("button", { name: "New card type" }));
       await user.type(within(types).getByLabelText("Title"), "Night elf");
-      await user.click(
-        within(types).getByRole("button", { name: "Save card type" }),
-      );
+      await user.click(within(types).getByRole("button", { name: "Save card type" }));
       await waitFor(() =>
         expect(sa_saveCardType.mock.calls[0]?.arguments).toEqual([
           STORY,
@@ -1238,9 +1065,7 @@ describe("DeckEditor", () => {
       );
       expect(await within(types).findByText("Night elf")).toBeInTheDocument();
       await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
-      await waitFor(() =>
-        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-      );
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
       await user.click(screen.getByRole("button", { name: "New card" }));
       await screen.findByRole("dialog", { name: "New card" });
@@ -1279,15 +1104,11 @@ describe("DeckEditor", () => {
       expect(screen.getByText("Discard pile: 3")).toBeVisible();
       expect(sa_getDeckPiles.mock.calls[0].arguments).toEqual([4, 1]);
 
-      await userEvent
-        .setup()
-        .click(screen.getByRole("button", { name: "Shuffle discard in" }));
+      await userEvent.setup().click(screen.getByRole("button", { name: "Shuffle discard in" }));
       expect(await screen.findByText("Discard pile: 0")).toBeVisible();
       expect(screen.getByText("In deck: 10")).toBeVisible();
       expect(sa_shuffleDiscardIn.mock.calls[0].arguments).toEqual([4, 1]);
-      expect(
-        screen.getByRole("button", { name: "Shuffle discard in" }),
-      ).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Shuffle discard in" })).toBeDisabled();
     });
 
     it("an unlimited deck says so, and an empty discard pile cannot be shuffled in", async () => {
@@ -1296,9 +1117,7 @@ describe("DeckEditor", () => {
       show([d], []);
       renderEditor([d], { owner: STORY });
       expect(await screen.findByText("In deck: unlimited")).toBeVisible();
-      expect(
-        screen.getByRole("button", { name: "Shuffle discard in" }),
-      ).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Shuffle discard in" })).toBeDisabled();
     });
 
     it("resetting the deck asks first, then shows the new piles", async () => {
@@ -1306,9 +1125,7 @@ describe("DeckEditor", () => {
       show([d], []);
       renderEditor([d], { owner: STORY });
       const user = userEvent.setup();
-      await user.click(
-        await screen.findByRole("button", { name: "Reset deck" }),
-      );
+      await user.click(await screen.findByRole("button", { name: "Reset deck" }));
       expect(
         await screen.findByText(
           "Every card of this deck goes back, from every hand in this story too, except hands in completed scenes.",
@@ -1316,9 +1133,7 @@ describe("DeckEditor", () => {
       ).toBeVisible();
       expect(sa_resetDeck.mock.calls).toHaveLength(0);
       await user.click(screen.getByRole("button", { name: "Reset" }));
-      await waitFor(() =>
-        expect(sa_resetDeck.mock.calls[0].arguments).toEqual([4, 1]),
-      );
+      await waitFor(() => expect(sa_resetDeck.mock.calls[0].arguments).toEqual([4, 1]));
       expect(await screen.findByText("In deck: 12")).toBeVisible();
     });
 
@@ -1332,12 +1147,8 @@ describe("DeckEditor", () => {
       renderEditor([d], { owner: STORY });
       await userEvent
         .setup()
-        .click(
-          await screen.findByRole("button", { name: "Shuffle discard in" }),
-        );
-      expect(
-        await screen.findByText("That deck is not in play in this story."),
-      ).toBeVisible();
+        .click(await screen.findByRole("button", { name: "Shuffle discard in" }));
+      expect(await screen.findByText("That deck is not in play in this story.")).toBeVisible();
     });
 
     it("the delete warning asks again each time the pointer arrives", async () => {
@@ -1357,9 +1168,7 @@ describe("DeckEditor", () => {
       await user.hover(trash);
       await waitFor(() => expect(sa_cardsOut.mock.calls).toHaveLength(2));
       await user.click(trash);
-      expect(
-        await screen.findByText(/5 cards of this deck are out in this story/),
-      ).toBeVisible();
+      expect(await screen.findByText(/5 cards of this deck are out in this story/)).toBeVisible();
       sa_cardsOut.mock.mockImplementation(async () => 0);
     });
 
@@ -1370,17 +1179,13 @@ describe("DeckEditor", () => {
         owner: STORY,
         addDeck: choices,
       });
-      expect(
-        screen.getByRole("button", { name: "Add a deck" }),
-      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Add a deck" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "New deck" })).toBeNull();
       unmount();
 
       show([deck()], []);
       renderEditor([deck()]);
-      expect(
-        screen.getByRole("button", { name: "New deck" }),
-      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "New deck" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Add a deck" })).toBeNull();
       // Let its load land inside the test.
       expect(await screen.findByText("This deck has no cards yet.")).toBeVisible();
@@ -1415,26 +1220,19 @@ describe("DeckEditor", () => {
           .getAllByRole("button")
           .map((button) => button.textContent)
           .filter((text) => text?.includes("·")),
-      ).toEqual([
-        "Basic D&D Spells · v3 · 201 cards",
-        "Arcane relics · v1 · 12 cards",
-      ]);
+      ).toEqual(["Basic D&D Spells · v3 · 201 cards", "Arcane relics · v1 · 12 cards"]);
       await user.click(
         within(dialog).getByRole("button", {
           name: "Basic D&D Spells · v3 · 201 cards",
         }),
       );
 
+      await waitFor(() => expect(sa_addDeck.mock.calls[0]?.arguments).toEqual([4, -1]));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
       await waitFor(() =>
-        expect(sa_addDeck.mock.calls[0]?.arguments).toEqual([4, -1]),
-      );
-      await waitFor(() =>
-        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-      );
-      await waitFor(() =>
-        expect(
-          screen.getByRole("combobox", { name: "Deck" }),
-        ).toHaveDisplayValue("Basic D&D Spells"),
+        expect(screen.getByRole("combobox", { name: "Deck" })).toHaveDisplayValue(
+          "Basic D&D Spells",
+        ),
       );
       expect(await titles()).toEqual(["Bless"]);
       expect(
@@ -1456,16 +1254,10 @@ describe("DeckEditor", () => {
 
       await user.click(screen.getByRole("button", { name: "Add a deck" }));
       const dialog = await screen.findByRole("dialog", { name: "Add a deck" });
-      await user.click(
-        within(dialog).getByRole("button", { name: /^Blank deck/ }),
-      );
+      await user.click(within(dialog).getByRole("button", { name: /^Blank deck/ }));
+      await waitFor(() => expect(sa_addDeck.mock.calls[0]?.arguments).toEqual([4, null]));
       await waitFor(() =>
-        expect(sa_addDeck.mock.calls[0]?.arguments).toEqual([4, null]),
-      );
-      await waitFor(() =>
-        expect(
-          screen.getByRole("combobox", { name: "Deck" }),
-        ).toHaveDisplayValue("New deck"),
+        expect(screen.getByRole("combobox", { name: "Deck" })).toHaveDisplayValue("New deck"),
       );
     });
   });
@@ -1485,9 +1277,7 @@ describe("DeckEditor", () => {
       show([d], []);
       renderEditor([d], props);
       const user = userEvent.setup();
-      await user.click(
-        await screen.findByRole("button", { name: `Edit ${d.name}` }),
-      );
+      await user.click(await screen.findByRole("button", { name: `Edit ${d.name}` }));
       const dialog = await screen.findByRole("dialog", { name: "Edit deck" });
       return { user, dialog };
     }
@@ -1495,9 +1285,7 @@ describe("DeckEditor", () => {
     it("a design picks the stat blocks it needs, a system and then one of its stat blocks", async () => {
       const { user, dialog } = await openNew();
 
-      expect(
-        await within(dialog).findByText("Stat blocks needed"),
-      ).toBeVisible();
+      expect(await within(dialog).findByText("Stat blocks needed")).toBeVisible();
       await user.selectOptions(
         await within(dialog).findByRole("combobox", { name: "System" }),
         // By value: user-event matches an option's text as HTML, where & is &amp;.
@@ -1507,24 +1295,16 @@ describe("DeckEditor", () => {
         within(dialog).getByRole("combobox", { name: "Stat block" }),
         "stats",
       );
-      await user.click(
-        within(dialog).getByRole("button", { name: "Add stat block" }),
-      );
+      await user.click(within(dialog).getByRole("button", { name: "Add stat block" }));
 
-      expect(
-        within(dialog).getByText("Dungeons & Dragons (Basic) · stats"),
-      ).toBeVisible();
+      expect(within(dialog).getByText("Dungeons & Dragons (Basic) · stats")).toBeVisible();
       expect(
         within(dialog).getByRole("button", {
           name: "Remove Dungeons & Dragons (Basic) · stats",
         }),
       ).toBeVisible();
-      expect(
-        within(dialog).queryByRole("option", { name: "Stats (stats)" }),
-      ).toBeNull();
-      expect(
-        within(dialog).getByRole("option", { name: "Attack (attack)" }),
-      ).toBeInTheDocument();
+      expect(within(dialog).queryByRole("option", { name: "Stats (stats)" })).toBeNull();
+      expect(within(dialog).getByRole("option", { name: "Attack (attack)" })).toBeInTheDocument();
 
       await user.type(within(dialog).getByLabelText("Name"), "Fresh");
       await user.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -1549,9 +1329,7 @@ describe("DeckEditor", () => {
           within(dialog).getByRole("combobox", { name: "Stat block" }),
           group,
         );
-        await user.click(
-          within(dialog).getByRole("button", { name: "Add stat block" }),
-        );
+        await user.click(within(dialog).getByRole("button", { name: "Add stat block" }));
       }
       const select = within(dialog).getByRole("combobox", { name: "System" });
       expect(select).toHaveValue("");
@@ -1568,7 +1346,13 @@ describe("DeckEditor", () => {
       // A stat block whose template gives it no label of its own reads as
       // its name (sa_listStatBlockChoices fills the label with it).
       statBlockChoices = [
-        { ...DND, groups: [{ name: "stats", label: "Stats" }, { name: "attack", label: "attack" }] },
+        {
+          ...DND,
+          groups: [
+            { name: "stats", label: "Stats" },
+            { name: "attack", label: "attack" },
+          ],
+        },
       ];
       const { dialog } = await openEdit(deck({ owner: STORY }), {
         owner: STORY,
@@ -1577,9 +1361,7 @@ describe("DeckEditor", () => {
       const select = await within(dialog).findByRole("combobox", {
         name: "Stat block",
       });
-      expect(
-        within(dialog).queryByRole("combobox", { name: "System" }),
-      ).toBeNull();
+      expect(within(dialog).queryByRole("combobox", { name: "System" })).toBeNull();
       expect(
         within(select)
           .getAllByRole("option")
@@ -1610,9 +1392,7 @@ describe("DeckEditor", () => {
           name: "Remove Dungeons & Dragons (Basic) · attack",
         }),
       );
-      expect(
-        within(dialog).queryByText("Dungeons & Dragons (Basic) · attack"),
-      ).toBeNull();
+      expect(within(dialog).queryByText("Dungeons & Dragons (Basic) · attack")).toBeNull();
       await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
       await waitFor(() => expect(sa_saveDeck.mock.callCount()).toBe(1));
@@ -1624,23 +1404,17 @@ describe("DeckEditor", () => {
 
     it("a need whose system is gone keeps its label", async () => {
       const d = deck({
-        statBlockNeeds: [
-          { idSystem: -999, group: "stats", label: "A deleted system · stats" },
-        ],
+        statBlockNeeds: [{ idSystem: -999, group: "stats", label: "A deleted system · stats" }],
       });
       const { dialog } = await openEdit(d);
-      expect(
-        within(dialog).getByText("A deleted system · stats"),
-      ).toBeVisible();
+      expect(within(dialog).getByText("A deleted system · stats")).toBeVisible();
     });
 
     it("with nothing to pick, the form says so", async () => {
       statBlockChoices = [];
       const first = await openNew();
       expect(await within(first.dialog).findByText(NEEDS_NOTE)).toBeVisible();
-      expect(
-        within(first.dialog).queryByRole("button", { name: "Add stat block" }),
-      ).toBeNull();
+      expect(within(first.dialog).queryByRole("button", { name: "Add stat block" })).toBeNull();
     });
 
     it("a story's deck with no template says so", async () => {
@@ -1657,8 +1431,7 @@ describe("DeckEditor", () => {
       sa_saveDeck.mock.mockImplementationOnce(async () => ({
         ok: false,
         errors: {
-          "statBlockNeeds.1.group":
-            "This deck already needs a stat block named stats.",
+          "statBlockNeeds.1.group": "This deck already needs a stat block named stats.",
         },
       }));
       const d = deck({
@@ -1669,9 +1442,7 @@ describe("DeckEditor", () => {
       const { user, dialog } = await openEdit(d);
       await user.click(within(dialog).getByRole("button", { name: "Save" }));
       expect(
-        await within(dialog).findByText(
-          "This deck already needs a stat block named stats.",
-        ),
+        await within(dialog).findByText("This deck already needs a stat block named stats."),
       ).toBeVisible();
     });
 
@@ -1680,20 +1451,14 @@ describe("DeckEditor", () => {
         throw new Error("down");
       });
       const d = deck({
-        statBlockNeeds: [
-          { idSystem: -5, group: "attributes", label: "Palladium · attributes" },
-        ],
+        statBlockNeeds: [{ idSystem: -5, group: "attributes", label: "Palladium · attributes" }],
       });
       const { dialog } = await openEdit(d);
       expect(
-        await within(dialog).findByText(
-          "The stat blocks to pick from could not be loaded.",
-        ),
+        await within(dialog).findByText("The stat blocks to pick from could not be loaded."),
       ).toBeVisible();
       expect(within(dialog).queryByText(NEEDS_NOTE)).toBeNull();
-      expect(
-        within(dialog).queryByRole("button", { name: "Add stat block" }),
-      ).toBeNull();
+      expect(within(dialog).queryByRole("button", { name: "Add stat block" })).toBeNull();
       expect(
         within(dialog).getByRole("button", {
           name: "Remove Palladium · attributes",

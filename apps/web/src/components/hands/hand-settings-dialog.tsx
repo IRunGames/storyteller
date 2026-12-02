@@ -3,19 +3,7 @@
 import { useEffect, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import {
-  Button,
-  Dialog,
-  Field,
-  HStack,
-  Input,
-  NativeSelect,
-  Portal,
-  Stack,
-  Text,
-} from "@chakra-ui/react";
-import { ChevronDown, ChevronUp, Plus, X } from "lucide-react";
-import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
+import { Button, Dialog, Field, Input, NativeSelect, Portal, Stack, Text } from "@chakra-ui/react";
 import { FormError } from "@/components/forms/form-error";
 import { sa_listDecks } from "@/components/decks/actions";
 import { toaster } from "@/components/ui/toaster";
@@ -25,11 +13,11 @@ import {
   handFieldsSchema,
   LAYOUT_LABELS,
   OFFERED_LAYOUTS,
-  slotsSchema,
   type HandFields,
   type HandOwner,
 } from "@/lib/hand-schemas";
 import { sa_saveHand } from "./actions";
+import { SlotsField } from "./slots-field";
 
 const FIELDS = ["name", "layout", "idDeck", "slots"] as const;
 
@@ -42,14 +30,13 @@ type Props = {
   onClose: () => void;
 };
 
-/** A hand's name, home deck (one of the story's decks, or none) and layout. */
-export function HandSettingsDialog({
-  idStory,
-  owner,
-  hand,
-  onSaved,
-  onClose,
-}: Props) {
+/**
+ * A hand's name, home deck (one of the story's decks, or none) and layout. A
+ * hand made from a hand template takes all of them from the template, so for
+ * it they are shown and not changed: the dialog says which template it
+ * follows, where they are changed, and offers no Save.
+ */
+export function HandSettingsDialog({ idStory, owner, hand, onSaved, onClose }: Props) {
   const [decks, setDecks] = useState<{ idDeck: number; name: string }[]>(
     () => hand?.decks.map(({ idDeck, name }) => ({ idDeck, name })) ?? [],
   );
@@ -66,8 +53,7 @@ export function HandSettingsDialog({
           // shows a home deck it cannot name; saving it is then refused.
           const keep = known.filter(
             (deck) =>
-              deck.idDeck === hand?.idDeck &&
-              !listed.some((one) => one.idDeck === deck.idDeck),
+              deck.idDeck === hand?.idDeck && !listed.some((one) => one.idDeck === deck.idDeck),
           );
           return [...listed, ...keep];
         });
@@ -88,16 +74,14 @@ export function HandSettingsDialog({
     resolver: zodResolver(handFieldsSchema),
     defaultValues: {
       name: hand?.name ?? "",
-      layout:
-        hand?.layout === undefined || !isOffered(hand.layout)
-          ? "grid"
-          : hand.layout,
+      layout: hand?.layout === undefined || !isOffered(hand.layout) ? "grid" : hand.layout,
       idDeck: hand?.idDeck ?? null,
       slots: hand?.slots ?? [],
     },
   });
 
   const layout = useWatch({ control, name: "layout" });
+  const follows = hand?.template ?? null;
 
   async function save(values: HandFields) {
     try {
@@ -126,36 +110,36 @@ export function HandSettingsDialog({
           <Dialog.Content>
             <form onSubmit={handleSubmit(save)} noValidate>
               <Dialog.Header>
-                <Dialog.Title>
-                  {hand ? "Hand settings" : "New hand"}
-                </Dialog.Title>
+                <Dialog.Title>{hand ? "Hand settings" : "New hand"}</Dialog.Title>
               </Dialog.Header>
               <Dialog.Body>
                 <Stack gap="4">
                   <FormError message={errors.root?.message} size="sm" />
-                  <Field.Root invalid={!!errors.name}>
+                  {follows && (
+                    <Text textStyle="sm" color="fg.muted">
+                      This hand follows the {follows.name} hand template of its deck. Its name,
+                      layout, deck and slots are the template&apos;s; change them on the deck.
+                    </Text>
+                  )}
+                  <Field.Root invalid={!!errors.name} disabled={!!follows}>
                     <Field.Label>Name</Field.Label>
-                    <Input autoComplete="off" autoFocus {...register("name")} />
+                    <Input autoComplete="off" autoFocus={!follows} {...register("name")} />
                     <Field.ErrorText>{errors.name?.message}</Field.ErrorText>
                   </Field.Root>
                   <Controller
                     control={control}
                     name="idDeck"
                     render={({ field }) => (
-                      <Field.Root invalid={!!errors.idDeck}>
+                      <Field.Root invalid={!!errors.idDeck} disabled={!!follows}>
                         <Field.Label>Home deck</Field.Label>
                         <NativeSelect.Root>
                           <NativeSelect.Field
                             name={field.name}
-                            value={
-                              field.value === null ? "" : String(field.value)
-                            }
+                            value={field.value === null ? "" : String(field.value)}
                             onBlur={field.onBlur}
                             onChange={(event) =>
                               field.onChange(
-                                event.target.value === ""
-                                  ? null
-                                  : Number(event.target.value),
+                                event.target.value === "" ? null : Number(event.target.value),
                               )
                             }
                           >
@@ -168,16 +152,12 @@ export function HandSettingsDialog({
                           </NativeSelect.Field>
                           <NativeSelect.Indicator />
                         </NativeSelect.Root>
-                        <Field.HelperText>
-                          The deck Draw takes from.
-                        </Field.HelperText>
-                        <Field.ErrorText>
-                          {errors.idDeck?.message}
-                        </Field.ErrorText>
+                        <Field.HelperText>The deck Draw takes from.</Field.HelperText>
+                        <Field.ErrorText>{errors.idDeck?.message}</Field.ErrorText>
                       </Field.Root>
                     )}
                   />
-                  <Field.Root invalid={!!errors.layout}>
+                  <Field.Root invalid={!!errors.layout} disabled={!!follows}>
                     <Field.Label>Layout</Field.Label>
                     <NativeSelect.Root>
                       <NativeSelect.Field {...register("layout")}>
@@ -191,7 +171,15 @@ export function HandSettingsDialog({
                     </NativeSelect.Root>
                     <Field.ErrorText>{errors.layout?.message}</Field.ErrorText>
                   </Field.Root>
-                  {layout === "character" && (
+                  {layout === "character" && follows && (
+                    <Stack gap="1">
+                      <Text textStyle="sm" fontWeight="medium">
+                        Slots
+                      </Text>
+                      <Text textStyle="sm">{hand?.slots.join(", ") || "None"}</Text>
+                    </Stack>
+                  )}
+                  {layout === "character" && !follows && (
                     <Controller
                       control={control}
                       name="slots"
@@ -208,17 +196,15 @@ export function HandSettingsDialog({
               </Dialog.Body>
               <Dialog.Footer>
                 <Dialog.ActionTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={isSubmitting}
-                  >
-                    Cancel
+                  <Button type="button" variant="outline" disabled={isSubmitting}>
+                    {follows ? "Close" : "Cancel"}
                   </Button>
                 </Dialog.ActionTrigger>
-                <Button type="submit" loading={isSubmitting}>
-                  Save
-                </Button>
+                {!follows && (
+                  <Button type="submit" loading={isSubmitting}>
+                    Save
+                  </Button>
+                )}
               </Dialog.Footer>
             </form>
           </Dialog.Content>
@@ -230,95 +216,4 @@ export function HandSettingsDialog({
 
 function isOffered(layout: string): layout is (typeof OFFERED_LAYOUTS)[number] {
   return (OFFERED_LAYOUTS as readonly string[]).includes(layout);
-}
-
-/** An Equipment hand's slots: an ordered list with move, remove and add. */
-function SlotsField({
-  value,
-  onChange,
-  error,
-}: {
-  value: string[];
-  onChange: (slots: string[]) => void;
-  error?: string;
-}) {
-  const [draft, setDraft] = useState("");
-  const [draftError, setDraftError] = useState<string | null>(null);
-
-  function add() {
-    if (draft.trim() === "") return;
-    const checked = slotsSchema.safeParse([...value, draft]);
-    if (!checked.success) {
-      setDraftError(checked.error.issues[0].message);
-      return;
-    }
-    setDraftError(null);
-    setDraft("");
-    onChange(checked.data);
-  }
-
-  function move(at: number, by: -1 | 1) {
-    const next = [...value];
-    [next[at], next[at + by]] = [next[at + by], next[at]];
-    onChange(next);
-  }
-
-  return (
-    <Field.Root invalid={!!error || !!draftError}>
-      <Field.Label>Slots</Field.Label>
-      <Stack gap="1" w="full">
-        {value.map((slot, at) => (
-          <HStack key={slot} gap="1">
-            <Text flex="1">{slot}</Text>
-            <IconButtonWithTooltip
-              label={`Move ${slot} up`}
-              size="2xs"
-              portalled={false}
-              disabled={at === 0}
-              onClick={() => move(at, -1)}
-            >
-              <ChevronUp />
-            </IconButtonWithTooltip>
-            <IconButtonWithTooltip
-              label={`Move ${slot} down`}
-              size="2xs"
-              portalled={false}
-              disabled={at === value.length - 1}
-              onClick={() => move(at, 1)}
-            >
-              <ChevronDown />
-            </IconButtonWithTooltip>
-            <IconButtonWithTooltip
-              label={`Remove ${slot}`}
-              size="2xs"
-              portalled={false}
-              onClick={() => onChange(value.filter((other) => other !== slot))}
-            >
-              <X />
-            </IconButtonWithTooltip>
-          </HStack>
-        ))}
-      </Stack>
-      <HStack gap="1" w="full">
-        <Input
-          aria-label="Add a slot"
-          autoComplete="off"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter") return;
-            event.preventDefault();
-            add();
-          }}
-        />
-        <IconButtonWithTooltip label="Add slot" portalled={false} onClick={add}>
-          <Plus />
-        </IconButtonWithTooltip>
-      </HStack>
-      <Field.HelperText>
-        Leave empty to start with the default slots.
-      </Field.HelperText>
-      <Field.ErrorText>{error ?? draftError}</Field.ErrorText>
-    </Field.Root>
-  );
 }
