@@ -16,6 +16,7 @@ describe("fieldLabel", () => {
     expect(fieldLabel("settings", "spent_returns_directly")).toBe("Spent cards return directly");
     expect(fieldLabel("settings", "sort_column")).toBe("Sort by");
     expect(fieldLabel("settings", "sort_descending")).toBe("Direction");
+    expect(fieldLabel("settings", "group_by")).toBe("Groups");
     expect(fieldLabel("cardType", "type_title")).toBe("Title");
     expect(fieldLabel("changedCard", "description")).toBe("Text");
     expect(fieldLabel("removedCard", "card_type")).toBe("Card type");
@@ -56,6 +57,9 @@ describe("fieldValue", () => {
     expect(fieldValue("kind", "SUPPLY")).toBe("Supply");
     expect(fieldValue("kind", "TAPPABLE")).toBe("Tappable");
     expect(fieldValue("sort_column", "sort_order")).toBe("Manual order");
+    expect(fieldValue("sort_column", "property:spell_level")).toBe("Spell level (property)");
+    expect(fieldValue("group_by", ["card_type", "property:level"])).toBe("Card type › Level");
+    expect(fieldValue("group_by", [])).toBe("None");
     expect(fieldValue("sort_descending", true)).toBe("Descending");
     expect(fieldValue("sort_descending", false)).toBe("Ascending");
     expect(fieldValue("is_selectable", false)).toBe("No");

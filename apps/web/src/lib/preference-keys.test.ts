@@ -27,6 +27,8 @@ describe("preference keys", () => {
       run: keys.tablePanelPreferenceKeys("run"),
       play: keys.tablePanelPreferenceKeys("play"),
       prepBoard: keys.prepBoardPreferenceKey(42),
+      designView: keys.deckViewPreferenceKey({ design: true }, 7),
+      storyDeckView: keys.deckViewPreferenceKey({ idStory: 3 }, 9),
     }).toEqual({
       THEME_KEY: "theme",
       ADMIN_SYSTEMS_SHOW_EMPTY: "admin.systems.showEmpty",
@@ -63,6 +65,8 @@ describe("preference keys", () => {
         diagnostics: "play.showDiagnostics",
       },
       prepBoard: "prep.board.42",
+      designView: "deck.view.design.7",
+      storyDeckView: "deck.view.story.9",
     });
   });
 
@@ -85,6 +89,7 @@ describe("preference keys", () => {
         "STORIES_VIEW_KEY",
         "TABLE_SHOW_CHAT_BOX",
         "THEME_KEY",
+        "deckViewPreferenceKey",
         "prepBoardPreferenceKey",
         "tablePanelPreferenceKeys",
       ].sort(),

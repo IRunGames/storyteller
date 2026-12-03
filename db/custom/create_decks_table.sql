@@ -12,9 +12,10 @@
 -- then, which Update compares against; NULL when made from nothing.
 --
 -- The rest are a design's own columns, with the same types, defaults and
--- CHECK: name, description, kind, the card-sort settings, and the deck's own
--- version (its saves, from 1) and edited_at (when the last one was made),
--- which a later migration's trigger keeps.
+-- CHECK: name, description, kind, the card order (group_by, sort_column,
+-- sort_descending; deck_group_by_valid.sql), and the deck's own version (its
+-- saves, from 1) and edited_at (when the last one was made), which a later
+-- migration's trigger keeps.
 --
 -- `kind` is NOT declared here. _p_update_tables_kinds() builds it, and the
 -- decks_kind enum behind it, from the kind_values declared below.
@@ -26,16 +27,17 @@ CREATE TABLE IF NOT EXISTS decks (
     name                   text        NOT NULL,
     description            text,
     spent_returns_directly boolean     NOT NULL DEFAULT false,
-    sort_by_tags           boolean     NOT NULL DEFAULT true,
-    sort_tags              text[]      NOT NULL DEFAULT '{}',
+    group_by               text[]      NOT NULL DEFAULT '{}',
     sort_column            varchar     NOT NULL DEFAULT 'title',
     sort_descending        boolean     NOT NULL DEFAULT false,
     version                integer     NOT NULL DEFAULT 1,
     edited_at              timestamptz NOT NULL DEFAULT now(),
     source_snapshot        jsonb,
+    CONSTRAINT decks_group_by CHECK (deck_group_by_valid(group_by)),
     CONSTRAINT decks_sort_column
         CHECK (sort_column IN ('title', 'sort_order', 'kind', 'card_type',
-                               'copies', 'counter_max', 'created_at')),
+                               'copies', 'counter_max', 'created_at')
+            OR sort_column ~ '^property:\S(.{0,58}\S)?$'),
     CONSTRAINT decks_version_positive CHECK (version > 0)
 );
 

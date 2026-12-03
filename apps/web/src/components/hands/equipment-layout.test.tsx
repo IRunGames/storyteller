@@ -15,8 +15,7 @@ const home: HandDeck = {
   spentReturnsDirectly: false,
   statBlockNeeds: [],
   order: {
-    sortByTags: false,
-    sortTags: [],
+    groupBy: [],
     sortColumn: "title" as const,
     sortDescending: false,
   },

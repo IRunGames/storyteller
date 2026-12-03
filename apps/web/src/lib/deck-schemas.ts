@@ -9,8 +9,9 @@ import { idSchema } from "./schemas";
 // and a story's deck (decks, its cards deck_cards) are made of the same
 // fields, so one set of schemas serves both. The constants mirror the
 // database: DECK_KINDS and CARD_KINDS the kind enums of both owners' tables,
-// and SORT_COLUMNS the CHECK on their sort_column, so a value passing here is
-// one either table keeps.
+// and SORT_COLUMNS the CHECK on their sort_column (which also takes a
+// property, as group_by does), so a value passing here is one either table
+// keeps.
 
 /** What a deck is: a Standard deck is drawn from, a Supply is spent from. */
 export const DECK_KINDS = ["STANDARD", "SUPPLY"] as const;
@@ -43,6 +44,43 @@ export const SORT_LABELS: Record<SortColumn, string> = {
   created_at: "Created",
 };
 
+/** Each card kind as the forms and headings name it. */
+export const CARD_KIND_LABELS: Record<CardKind, string> = {
+  STATIC: "Static",
+  SPENDABLE: "Spendable",
+  TAPPABLE: "Tappable",
+};
+
+/** The built-in fields a deck may group its cards by, besides a property. */
+export const GROUP_FIELDS = ["card_type", "kind"] as const;
+
+/** How many groupings a deck may have: deck_group_by_valid's limit. */
+export const MAX_GROUPINGS = 3;
+
+/** A card's property as a grouping or sort field: `property:` and a top-level key. */
+export type PropertyField = `property:${string}`;
+export type GroupField = (typeof GROUP_FIELDS)[number] | PropertyField;
+export type SortField = SortColumn | PropertyField;
+
+export const PROPERTY_PREFIX = "property:";
+
+/** The key a property field names, or null for a built-in field. */
+export function propertyKey(field: string): string | null {
+  return field.startsWith(PROPERTY_PREFIX) ? field.slice(PROPERTY_PREFIX.length) : null;
+}
+
+// A key of 1 to 60 characters that neither starts nor ends with a space, as
+// deck_group_by_valid and the sort_column CHECKs hold it.
+const PROPERTY_FIELD = /^property:\S(?:.{0,58}\S)?$/;
+
+export const propertyFieldSchema = z.custom<PropertyField>(
+  (field) => typeof field === "string" && PROPERTY_FIELD.test(field),
+  { message: "A property is named by its key, 1 to 60 characters." },
+);
+
+export const groupFieldSchema = z.union([z.enum(GROUP_FIELDS), propertyFieldSchema]);
+export const sortFieldSchema = z.union([z.enum(SORT_COLUMNS), propertyFieldSchema]);
+
 /**
  * Whose decks an editor shows: the deck designs, which belong to the
  * application and are kept by its administrators, or one story's decks,
@@ -63,7 +101,7 @@ export function sameDeckOwner(a: DeckOwner, b: DeckOwner): boolean {
   return "idStory" in b && a.idStory === b.idStory;
 }
 
-/** A tag on a card or in a deck's sort list: trimmed, never empty. */
+/** A tag on a card or a card type, which the lists filter by: trimmed, never empty. */
 export const tagSchema = z.string().trim().min(1).max(40);
 
 /** A card's tags: each a tagSchema tag, a repeated one kept once where it first appears (case-sensitive). */
@@ -72,14 +110,23 @@ const cardTagsSchema = z
   .max(30)
   .transform((tags) => [...new Set(tags)]);
 
-/** How a deck orders its cards; see sortCards in lib/decks.ts. */
+/**
+ * How a deck orders its cards: under its groupings in turn, then by the sort
+ * field in its direction; see sortCards in lib/decks.ts.
+ */
 export const deckOrderSchema = z.object({
-  sortByTags: z.boolean(),
-  sortTags: z.array(tagSchema).max(50),
-  sortColumn: z.enum(SORT_COLUMNS),
+  groupBy: z
+    .array(groupFieldSchema)
+    .max(MAX_GROUPINGS, `Group by at most ${MAX_GROUPINGS} fields.`)
+    .refine((fields) => new Set(fields).size === fields.length, "Group by each field once."),
+  sortColumn: sortFieldSchema,
   sortDescending: z.boolean(),
 });
-export type DeckOrder = z.infer<typeof deckOrderSchema>;
+export type DeckOrder = {
+  groupBy: GroupField[];
+  sortColumn: SortField;
+  sortDescending: boolean;
+};
 
 export const deckFieldsSchema = deckOrderSchema.extend({
   name: z.string().trim().min(1, "Give the deck a name.").max(200),

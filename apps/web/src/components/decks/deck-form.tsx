@@ -19,23 +19,15 @@ import {
   Text,
   Textarea,
 } from "@chakra-ui/react";
-import { ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
-import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
 import { FormError } from "@/components/forms/form-error";
 import { toaster } from "@/components/ui/toaster";
-import {
-  deckFieldsSchema,
-  SORT_COLUMNS,
-  SORT_LABELS,
-  tagSchema,
-  type DeckFields,
-  type DeckOwner,
-} from "@/lib/deck-schemas";
+import { deckFieldsSchema, type DeckFields, type DeckOwner } from "@/lib/deck-schemas";
 import type { ShownNeed } from "@/lib/card-rolls";
 import { applyActionErrors } from "@/lib/forms";
 import { sa_listStatBlockChoices, sa_saveDeck, type Deck, type StatBlockChoice } from "./actions";
 import { CardTypesSection } from "./card-types-section";
 import { HandTemplatesSection } from "./hand-templates-section";
+import { GroupingsField, SortFieldSelect, type ListErrors } from "./order-fields";
 import { StatBlockNeedsField } from "./stat-block-needs-field";
 
 const FIELDS = [
@@ -43,15 +35,16 @@ const FIELDS = [
   "description",
   "kind",
   "spentReturnsDirectly",
-  "sortByTags",
-  "sortTags",
+  "groupBy",
   "sortColumn",
   "sortDescending",
 ] as const;
 
-/** A refusal's key that names a field of the form, a need's own key (statBlockNeeds.1.group) included. */
+/** A refusal's key that names a field of the form, a need's or a grouping's own key (statBlockNeeds.1.group, groupBy.0) included. */
 const isFormField = (key: string) =>
-  (FIELDS as readonly string[]).includes(key) || key.startsWith("statBlockNeeds");
+  (FIELDS as readonly string[]).includes(key) ||
+  key.startsWith("statBlockNeeds") ||
+  key.startsWith("groupBy.");
 
 /** The first message a refusal of one need left, under a path like statBlockNeeds.1.group. */
 function firstNeedMessage(errors: unknown): string | undefined {
@@ -64,7 +57,7 @@ function firstNeedMessage(errors: unknown): string | undefined {
   return undefined;
 }
 
-/** The form's fields for a deck, or a new deck's: Sort by tags, no list, Title ascending. */
+/** The form's fields for a deck, or a new deck's: no groupings, Title ascending. */
 function formValues(deck?: Deck): DeckFields {
   return {
     name: deck?.name ?? "",
@@ -73,8 +66,7 @@ function formValues(deck?: Deck): DeckFields {
     spentReturnsDirectly: deck?.spentReturnsDirectly ?? false,
     statBlockNeeds: deck?.statBlockNeeds ?? [],
     ...(deck?.order ?? {
-      sortByTags: true,
-      sortTags: [],
+      groupBy: [],
       sortColumn: "title",
       sortDescending: false,
     }),
@@ -86,8 +78,8 @@ type Props = {
   owner: DeckOwner;
   /** The deck being changed; absent for a new one. */
   deck?: Deck;
-  /** The tags the deck's cards carry, offered when adding a sort tag. */
-  knownTags: string[];
+  /** The keys the deck's cards' properties have, offered when grouping or sorting by a property. */
+  propertyKeys: string[];
   onSaved: (deck: Deck) => void;
   /** A card type or hand template of the deck was added, changed or deleted, which its cards and version follow. */
   onCardTypesChanged?: () => void;
@@ -102,7 +94,7 @@ type Props = {
 
 /**
  * The dialog for a deck's own settings: name, kind, text, and how its cards
- * are ordered (Sort cards), and under them the deck's card types
+ * are grouped and ordered (Group and sort cards), and under them the deck's card types
  * (CardTypesSection) and its hand templates (HandTemplatesSection), which
  * are saved as they change rather than with Save.
  * It is mounted when opened and unmounted when closed, so each opening
@@ -123,7 +115,7 @@ type Props = {
 export function DeckForm({
   owner,
   deck,
-  knownTags,
+  propertyKeys,
   onSaved,
   onCardTypesChanged,
   variant = "dialog",
@@ -161,7 +153,6 @@ export function DeckForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const kind = useWatch({ control, name: "kind" });
-  const sortByTags = useWatch({ control, name: "sortByTags" });
 
   async function save(values: DeckFields) {
     try {
@@ -249,53 +240,32 @@ export function DeckForm({
 
         <Stack gap="3" role="group" aria-labelledby="deck-sort-heading">
           <Text id="deck-sort-heading" fontWeight="semibold">
-            Sort cards
+            Group and sort cards
           </Text>
           <Controller
             control={control}
-            name="sortByTags"
+            name="groupBy"
             render={({ field }) => (
-              <Switch.Root
-                name={field.name}
-                checked={field.value}
-                onCheckedChange={(details) => field.onChange(details.checked)}
-              >
-                <Switch.HiddenInput role="switch" onBlur={field.onBlur} ref={field.ref} />
-                <Switch.Control>
-                  <Switch.Thumb />
-                </Switch.Control>
-                <Switch.Label>Sort by tags</Switch.Label>
-              </Switch.Root>
+              <GroupingsField
+                value={field.value}
+                onChange={(groupBy) => field.onChange(groupBy as DeckFields["groupBy"])}
+                propertyKeys={propertyKeys}
+                errors={errors.groupBy as ListErrors}
+              />
             )}
           />
-          {sortByTags && (
-            <Controller
-              control={control}
-              name="sortTags"
-              render={({ field }) => (
-                <SortTagsField
-                  value={field.value}
-                  onChange={field.onChange}
-                  suggestions={knownTags}
-                  error={errors.sortTags?.message}
-                />
-              )}
-            />
-          )}
-          <Field.Root invalid={!!errors.sortColumn}>
-            <Field.Label>Sort by</Field.Label>
-            <NativeSelect.Root>
-              <NativeSelect.Field {...register("sortColumn")}>
-                {SORT_COLUMNS.map((column) => (
-                  <option key={column} value={column}>
-                    {SORT_LABELS[column]}
-                  </option>
-                ))}
-              </NativeSelect.Field>
-              <NativeSelect.Indicator />
-            </NativeSelect.Root>
-            <Field.ErrorText>{errors.sortColumn?.message}</Field.ErrorText>
-          </Field.Root>
+          <Controller
+            control={control}
+            name="sortColumn"
+            render={({ field }) => (
+              <SortFieldSelect
+                value={field.value}
+                onChange={(sortColumn) => field.onChange(sortColumn as DeckFields["sortColumn"])}
+                propertyKeys={propertyKeys}
+                error={errors.sortColumn?.message}
+              />
+            )}
+          />
           <Controller
             control={control}
             name="sortDescending"
@@ -424,111 +394,5 @@ export function DeckForm({
         </Dialog.Positioner>
       </Portal>
     </Dialog.Root>
-  );
-}
-
-/**
- * The ordered list of tags a deck sorts by: chips in the order cards are
- * grouped, each movable left or right and removable, and an input to add one,
- * typed or picked from the deck's own tags. Enter adds rather than submitting
- * the form around it.
- */
-function SortTagsField({
-  value,
-  onChange,
-  suggestions,
-  error,
-}: {
-  value: string[];
-  onChange: (tags: string[]) => void;
-  suggestions: string[];
-  error?: string;
-}) {
-  const [draft, setDraft] = useState("");
-  const [draftError, setDraftError] = useState<string | null>(null);
-
-  function add() {
-    if (draft.trim() === "") return;
-    const tag = tagSchema.safeParse(draft);
-    if (!tag.success) {
-      setDraftError("A tag is 1 to 40 characters.");
-      return;
-    }
-    setDraftError(null);
-    setDraft("");
-    if (!value.includes(tag.data)) onChange([...value, tag.data]);
-  }
-
-  function move(at: number, by: -1 | 1) {
-    const next = [...value];
-    [next[at], next[at + by]] = [next[at + by], next[at]];
-    onChange(next);
-  }
-
-  return (
-    <Field.Root invalid={!!error || !!draftError}>
-      <Field.Label>Sort tags</Field.Label>
-      <HStack gap="1" wrap="wrap">
-        {value.map((tag, at) => (
-          <HStack key={tag} gap="0" borderWidth="1px" rounded="full" px="1">
-            <IconButtonWithTooltip
-              label={`Move ${tag} left`}
-              size="2xs"
-              portalled={false}
-              disabled={at === 0}
-              onClick={() => move(at, -1)}
-            >
-              <ChevronLeft />
-            </IconButtonWithTooltip>
-            <Text textStyle="sm">{tag}</Text>
-            <IconButtonWithTooltip
-              label={`Move ${tag} right`}
-              size="2xs"
-              portalled={false}
-              disabled={at === value.length - 1}
-              onClick={() => move(at, 1)}
-            >
-              <ChevronRight />
-            </IconButtonWithTooltip>
-            <IconButtonWithTooltip
-              label={`Remove ${tag}`}
-              size="2xs"
-              portalled={false}
-              onClick={() => onChange(value.filter((other) => other !== tag))}
-            >
-              <X />
-            </IconButtonWithTooltip>
-          </HStack>
-        ))}
-      </HStack>
-      <HStack gap="1" w="full">
-        <Input
-          aria-label="Add a sort tag"
-          list="deck-sort-tag-suggestions"
-          autoComplete="off"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter") return;
-            event.preventDefault();
-            add();
-          }}
-        />
-        <datalist id="deck-sort-tag-suggestions">
-          {suggestions
-            .filter((tag) => !value.includes(tag))
-            .map((tag) => (
-              <option key={tag} value={tag} />
-            ))}
-        </datalist>
-        <IconButtonWithTooltip label="Add sort tag" portalled={false} onClick={add}>
-          <Plus />
-        </IconButtonWithTooltip>
-      </HStack>
-      <Field.HelperText>
-        Cards with the first tag come first. Cards with none of them come last.
-      </Field.HelperText>
-      <Field.ErrorText>{error ?? draftError}</Field.ErrorText>
-    </Field.Root>
   );
 }

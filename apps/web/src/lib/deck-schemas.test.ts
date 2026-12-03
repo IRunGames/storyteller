@@ -29,8 +29,7 @@ const validDeck = {
   description: "",
   kind: "STANDARD",
   spentReturnsDirectly: false,
-  sortByTags: true,
-  sortTags: [],
+  groupBy: [],
   sortColumn: "title",
   sortDescending: false,
   statBlockNeeds: [],
@@ -39,13 +38,8 @@ const validDeck = {
 describe("deck schemas", () => {
   it("a face image must be http(s)", () => {
     expect(cardFieldsSchema.safeParse(validCard).success).toBe(true);
-    for (const faceImageUrl of [
-      "javascript:alert(1)",
-      "data:image/png;base64,AA",
-    ]) {
-      expect(
-        cardFieldsSchema.safeParse({ ...validCard, faceImageUrl }).success,
-      ).toBe(false);
+    for (const faceImageUrl of ["javascript:alert(1)", "data:image/png;base64,AA"]) {
+      expect(cardFieldsSchema.safeParse({ ...validCard, faceImageUrl }).success).toBe(false);
     }
     expect(
       cardFieldsSchema.safeParse({
@@ -84,14 +78,32 @@ describe("deck schemas", () => {
 
   it("sort column must be one of SORT_COLUMNS", () => {
     for (const sortColumn of SORT_COLUMNS) {
-      expect(
-        deckFieldsSchema.safeParse({ ...validDeck, sortColumn }).success,
-      ).toBe(true);
+      expect(deckFieldsSchema.safeParse({ ...validDeck, sortColumn }).success).toBe(true);
     }
-    expect(
-      deckFieldsSchema.safeParse({ ...validDeck, sortColumn: "id_deck" })
-        .success,
-    ).toBe(false);
+    expect(deckFieldsSchema.safeParse({ ...validDeck, sortColumn: "id_deck" }).success).toBe(false);
+  });
+
+  it("sorts by a property named by a key of 1 to 60 characters", () => {
+    const sorts = (sortColumn: string) =>
+      deckFieldsSchema.safeParse({ ...validDeck, sortColumn }).success;
+    expect(sorts("property:level")).toBe(true);
+    expect(sorts("property:spell school")).toBe(true);
+    expect(sorts(`property:${"x".repeat(60)}`)).toBe(true);
+    expect(sorts(`property:${"x".repeat(61)}`)).toBe(false);
+    expect(sorts("property:")).toBe(false);
+    expect(sorts("property: level")).toBe(false);
+    expect(sorts("property:level ")).toBe(false);
+  });
+
+  it("groups by card type, kind or a property, at most three and none twice", () => {
+    const groups = (groupBy: string[]) =>
+      deckFieldsSchema.safeParse({ ...validDeck, groupBy }).success;
+    expect(groups([])).toBe(true);
+    expect(groups(["card_type", "property:level", "kind"])).toBe(true);
+    expect(groups(["title"])).toBe(false);
+    expect(groups(["property:"])).toBe(false);
+    expect(groups(["kind", "card_type", "property:a", "property:b"])).toBe(false);
+    expect(groups(["kind", "kind"])).toBe(false);
   });
 });
 
@@ -101,14 +113,12 @@ describe("a deck's stat block needs", () => {
       { idSystem: 3, group: "stats" },
       { idSystem: 4, group: "attack" },
     ];
-    expect(
-      deckFieldsSchema.parse({ ...validDeck, statBlockNeeds: needs })
-        .statBlockNeeds,
-    ).toEqual(needs);
-    expect(
-      deckFieldsSchema.safeParse({ ...validDeck, statBlockNeeds: undefined })
-        .success,
-    ).toBe(false);
+    expect(deckFieldsSchema.parse({ ...validDeck, statBlockNeeds: needs }).statBlockNeeds).toEqual(
+      needs,
+    );
+    expect(deckFieldsSchema.safeParse({ ...validDeck, statBlockNeeds: undefined }).success).toBe(
+      false,
+    );
     const twice = deckFieldsSchema.safeParse({
       ...validDeck,
       statBlockNeeds: [needs[0], { idSystem: 4, group: "stats" }],
@@ -203,15 +213,12 @@ describe("cardFormSchema", () => {
     }
     const huge = JSON.stringify({ text: "x".repeat(10_001) });
     expect(
-      cardFormSchema.safeParse({ ...form, properties: huge }).error?.issues[0]
-        .message,
+      cardFormSchema.safeParse({ ...form, properties: huge }).error?.issues[0].message,
     ).toMatch(/under 10,000 characters/);
   });
 
   it("reads whole numbers", () => {
-    expect(
-      cardFormSchema.parse({ ...form, copies: "4", idCardType: "9" }),
-    ).toMatchObject({
+    expect(cardFormSchema.parse({ ...form, copies: "4", idCardType: "9" })).toMatchObject({
       copies: 4,
       idCardType: 9,
     });
@@ -224,10 +231,7 @@ describe("cardFormSchema", () => {
       counterMax: "1.5",
     });
     const messages = Object.fromEntries(
-      result.error?.issues.map((issue) => [
-        issue.path.join("."),
-        issue.message,
-      ]) ?? [],
+      result.error?.issues.map((issue) => [issue.path.join("."), issue.message]) ?? [],
     );
     expect(messages).toEqual({
       copies: "Enter a whole number, or leave it blank.",
@@ -236,10 +240,7 @@ describe("cardFormSchema", () => {
   });
 
   it("keeps a repeated tag once", () => {
-    expect(cardFormSchema.parse({ ...form, tags: "a, b, a ,a" }).tags).toEqual([
-      "a",
-      "b",
-    ]);
+    expect(cardFormSchema.parse({ ...form, tags: "a, b, a ,a" }).tags).toEqual(["a", "b"]);
   });
 
   it("puts a bad tag on the tags field itself", () => {
@@ -247,8 +248,6 @@ describe("cardFormSchema", () => {
       ...form,
       tags: `ok, ${"x".repeat(41)}`,
     });
-    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual([
-      "tags",
-    ]);
+    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["tags"]);
   });
 });

@@ -135,6 +135,23 @@ export type DeckCardRow = Omit<DeckCardData, "description" | "createdAt" | "roll
   rolls: unknown;
 };
 
+/**
+ * A deck row's card order. The database's CHECKs (deck_group_by_valid and the
+ * sort_column CHECK) keep the stored values to what DeckOrder names, so they
+ * are only narrowed here.
+ */
+export function toDeckOrder(row: {
+  groupBy: string[];
+  sortColumn: string;
+  sortDescending: boolean;
+}): DeckOrder {
+  return {
+    groupBy: row.groupBy as DeckOrder["groupBy"],
+    sortColumn: row.sortColumn as DeckOrder["sortColumn"],
+    sortDescending: row.sortDescending,
+  };
+}
+
 export function toDeckCardData(row: DeckCardRow): DeckCardData {
   return {
     ...row,
@@ -241,8 +258,7 @@ export async function readDecks(owner: DeckOwner, ids?: number[]): Promise<Deck[
       description: t.deck.description,
       kind: t.deck.kind,
       spentReturnsDirectly: t.deck.spentReturnsDirectly,
-      sortByTags: t.deck.sortByTags,
-      sortTags: t.deck.sortTags,
+      groupBy: t.deck.groupBy,
       sortColumn: t.deck.sortColumn,
       sortDescending: t.deck.sortDescending,
       statBlockNeeds: t.deck.statBlockNeeds,
@@ -266,12 +282,7 @@ export async function readDecks(owner: DeckOwner, ids?: number[]): Promise<Deck[
     description: row.description ?? "",
     kind: row.kind,
     spentReturnsDirectly: row.spentReturnsDirectly,
-    order: {
-      sortByTags: row.sortByTags,
-      sortTags: row.sortTags,
-      sortColumn: row.sortColumn as DeckOrder["sortColumn"],
-      sortDescending: row.sortDescending,
-    },
+    order: toDeckOrder(row),
     statBlockNeeds: needsOf.get(row.idDeck)!.map((need) => shownNeed(need, systemLabels)),
     version: row.version,
     editedAt: row.editedAt,
@@ -374,6 +385,23 @@ export async function readDeckCards(
   return rows.map(toDeckCardData);
 }
 
+/**
+ * Each card of a deck's search text (title, text, tags and property values,
+ * as the database builds it), by the card's id: what Pick searches in the
+ * browser, since a player cannot use the editor's search.
+ */
+export async function readCardSearchTexts(
+  owner: DeckOwner,
+  idDeck: number,
+): Promise<Map<number, string>> {
+  const t = deckTables(owner);
+  const rows = await db
+    .select({ id: t.cardId, text: t.card.searchText })
+    .from(t.card)
+    .where(eq(t.cardDeckId, idDeck));
+  return new Map(rows.map((row) => [row.id, row.text ?? ""]));
+}
+
 /** A deck's card types by title, each with the number of the deck's cards carrying it. */
 export async function readCardTypes(owner: DeckOwner, idDeck: number): Promise<CardType[]> {
   const t = deckTables(owner);
@@ -426,8 +454,7 @@ export async function lockDeckForEdit(
   const [row] = await tx
     .select({
       kind: t.deck.kind,
-      sortByTags: t.deck.sortByTags,
-      sortTags: t.deck.sortTags,
+      groupBy: t.deck.groupBy,
       sortColumn: t.deck.sortColumn,
       sortDescending: t.deck.sortDescending,
     })
@@ -435,11 +462,7 @@ export async function lockDeckForEdit(
     .where(and(eq(t.deckId, idDeck), t.ofOwner))
     .for("update");
   if (!row) return null;
-  const { kind, sortColumn, ...order } = row;
-  return {
-    kind,
-    order: { ...order, sortColumn: sortColumn as DeckOrder["sortColumn"] },
-  };
+  return { kind: row.kind, order: toDeckOrder(row) };
 }
 
 /**

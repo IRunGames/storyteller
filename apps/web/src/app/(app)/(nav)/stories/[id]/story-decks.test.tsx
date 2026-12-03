@@ -19,7 +19,7 @@ const deck = (over: Partial<Deck> = {}): Deck => ({
   description: "",
   kind: "STANDARD",
   spentReturnsDirectly: false,
-  order: { sortByTags: false, sortTags: [], sortColumn: "title", sortDescending: false },
+  order: { groupBy: [], sortColumn: "title", sortDescending: false },
   statBlockNeeds: [],
   version: 1,
   editedAt: new Date("2026-11-30T12:00:00Z"),

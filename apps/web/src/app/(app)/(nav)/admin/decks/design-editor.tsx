@@ -11,7 +11,7 @@ import { DeckCards } from "@/components/decks/deck-cards";
 import { DeckForm } from "@/components/decks/deck-form";
 import { DeckVersion } from "@/components/decks/deck-version";
 import type { DeckOwner } from "@/lib/deck-schemas";
-import { cardTags } from "@/lib/decks";
+import { propertyKeys } from "@/lib/decks";
 
 const DESIGNS: DeckOwner = { design: true };
 
@@ -29,14 +29,14 @@ type Props = {
  * beside its card types); and its cards in a card under that (DeckCards),
  * read again whenever the details or the card types are saved, which its
  * version, its card order and its cards' type titles follow. Each reading
- * of the cards brings the deck's version and the tags its sort tags are
- * offered from. A new design has no cards to show until it is saved, and
+ * of the cards brings the deck's version and the property keys its
+ * groupings and sort field are offered from. A new design has no cards to show until it is saved, and
  * its first save goes to its own page, which has them.
  */
 export function DesignEditor({ deck: initial, inSets }: Props) {
   const router = useRouter();
   const [deck, setDeck] = useState(initial);
-  const [tags, setTags] = useState<string[]>([]);
+  const [keys, setKeys] = useState<string[]>([]);
   // Raised to have the cards read again (DeckCards).
   const [refresh, setRefresh] = useState(0);
 
@@ -90,7 +90,7 @@ export function DesignEditor({ deck: initial, inSets }: Props) {
         variant="card"
         owner={DESIGNS}
         deck={deck ?? undefined}
-        knownTags={tags}
+        propertyKeys={keys}
         onSaved={saved}
         onCardTypesChanged={() => setRefresh((n) => n + 1)}
       />
@@ -108,7 +108,7 @@ export function DesignEditor({ deck: initial, inSets }: Props) {
               deckLines={false}
               onLoaded={(loaded) => {
                 setDeck(loaded.deck);
-                setTags(cardTags(loaded.cards));
+                setKeys(propertyKeys(loaded.cards));
               }}
             />
           ) : (

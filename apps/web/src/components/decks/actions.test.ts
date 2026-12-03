@@ -10,7 +10,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { needLabel } from "@/lib/card-rolls";
 import { SCENE_LOCKED_STATUS } from "@/lib/status";
 import type { StatBlockDefinition, StatDefinition } from "@/lib/stat-blocks";
-import type { DeckOwner } from "@/lib/deck-schemas";
+import type { DeckOrder, DeckOwner } from "@/lib/deck-schemas";
 import { describeWithDb, type Db, type DbSuite, type Tables } from "@/test/db-suite";
 
 const ADMIN_EMAIL = "decks-admin@example.test";
@@ -38,10 +38,9 @@ let idStory = 0;
 let idOtherStory = 0;
 const designs: number[] = [];
 
-const order = {
-  sortByTags: true,
-  sortTags: [] as string[],
-  sortColumn: "title" as const,
+const order: DeckOrder = {
+  groupBy: [],
+  sortColumn: "title",
   sortDescending: false,
 };
 
@@ -546,8 +545,7 @@ describeWithDb("deck actions", {}, (harness) => {
       name: "New deck",
       kind: "STANDARD",
       order: {
-        sortByTags: true,
-        sortTags: [],
+        groupBy: [],
         sortColumn: "title",
         sortDescending: false,
       },
@@ -765,13 +763,10 @@ describeWithDb("deck actions", {}, (harness) => {
 
   it("cards come back in the deck's card order", async () => {
     suite.caller = teller;
-    const deck = await storyDeck("Ordered", {
-      sortByTags: true,
-      sortTags: ["magic"],
-    });
-    await card({ idStory }, deck.idDeck, "Zap", { tags: ["magic"] });
+    const deck = await storyDeck("Ordered", { groupBy: ["property:school"] });
+    await card({ idStory }, deck.idDeck, "Zap", { properties: { school: "magic" } });
     await card({ idStory }, deck.idDeck, "Apple");
-    await card({ idStory }, deck.idDeck, "Bolt", { tags: ["magic"] });
+    await card({ idStory }, deck.idDeck, "Bolt", { properties: { school: "magic" } });
     const got = await actions.sa_getDeck({ idStory }, deck.idDeck);
     expect(got?.cards.map((c) => c.title)).toEqual(["Bolt", "Zap", "Apple"]);
     expect(got?.deck.cardCount).toBe(3);
@@ -1132,8 +1127,7 @@ describeWithDb("deck actions", {}, (harness) => {
   it("Manual order moves a card up and down", async () => {
     suite.caller = teller;
     const deck = await storyDeck("Manual", {
-      sortByTags: false,
-      sortColumn: "sort_order" as never,
+      sortColumn: "sort_order",
     });
     const mine = { idStory };
     const a = await card(mine, deck.idDeck, "A");
@@ -1159,8 +1153,7 @@ describeWithDb("deck actions", {}, (harness) => {
 
     // A design's cards move the same way.
     const made = await design("Manual design", {
-      sortByTags: false,
-      sortColumn: "sort_order" as never,
+      sortColumn: "sort_order",
     });
     suite.caller = admin;
     const first = await card(DESIGN, made.idDeck, "First");
@@ -1175,8 +1168,7 @@ describeWithDb("deck actions", {}, (harness) => {
   it("saving a card leaves its sort order alone, even from a stale form", async () => {
     suite.caller = teller;
     const deck = await storyDeck("Numbering", {
-      sortByTags: false,
-      sortColumn: "sort_order" as never,
+      sortColumn: "sort_order",
     });
     const mine = { idStory };
     const a = await card(mine, deck.idDeck, "A");
@@ -1206,17 +1198,16 @@ describeWithDb("deck actions", {}, (harness) => {
     ]);
   });
 
-  it("Manual order follows the order shown: tag groups and descending", async () => {
+  it("Manual order follows the order shown: groups and descending", async () => {
     suite.caller = teller;
     const mine = { idStory };
-    const tagged = await storyDeck("Manual tags", {
-      sortByTags: true,
-      sortTags: ["x"],
-      sortColumn: "sort_order" as never,
+    const tagged = await storyDeck("Manual groups", {
+      groupBy: ["property:school"],
+      sortColumn: "sort_order",
     });
-    const a = await card(mine, tagged.idDeck, "A", { tags: ["x"] });
+    const a = await card(mine, tagged.idDeck, "A", { properties: { school: "x" } });
     await card(mine, tagged.idDeck, "B");
-    const c = await card(mine, tagged.idDeck, "C", { tags: ["x"] });
+    const c = await card(mine, tagged.idDeck, "C", { properties: { school: "x" } });
     const titles = async (idDeck: number) =>
       (await actions.sa_getDeck(mine, idDeck))?.cards.map((x) => x.title);
     expect(await titles(tagged.idDeck)).toEqual(["A", "C", "B"]);
@@ -1225,8 +1216,7 @@ describeWithDb("deck actions", {}, (harness) => {
     expect(a.id).toBeGreaterThan(0);
 
     const reversed = await storyDeck("Manual descending", {
-      sortByTags: false,
-      sortColumn: "sort_order" as never,
+      sortColumn: "sort_order",
       sortDescending: true,
     });
     await card(mine, reversed.idDeck, "A");
@@ -1238,6 +1228,48 @@ describeWithDb("deck actions", {}, (harness) => {
     expect(await titles(reversed.idDeck)).toEqual(["B", "A", "C"]);
     expect(await actions.sa_moveCard(mine, middle.id, 1)).toEqual({ ok: true });
     expect(await titles(reversed.idDeck)).toEqual(["A", "B", "C"]);
+  });
+
+  it("Manual order moves along the flat list when the editor is ungrouped", async () => {
+    suite.caller = teller;
+    const mine = { idStory };
+    const deck = await storyDeck("Manual ungrouped", {
+      groupBy: ["property:school"],
+      sortColumn: "sort_order",
+    });
+    // Grouped: Fire, Wind (school a), Ice (b). Flat, by id: Fire, Ice, Wind.
+    await card(mine, deck.idDeck, "Fire", { properties: { school: "a" } });
+    await card(mine, deck.idDeck, "Ice", { properties: { school: "b" } });
+    const wind = await card(mine, deck.idDeck, "Wind", { properties: { school: "a" } });
+    expect(await actions.sa_moveCard(mine, wind.id, -1, false)).toEqual({ ok: true });
+    const numbered = (await readDeckCardsOf(mine, deck.idDeck))
+      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+      .map((one) => one.title);
+    // Ungrouped, the card above Wind was Ice, not Fire.
+    expect(numbered).toEqual(["Fire", "Wind", "Ice"]);
+  });
+
+  it("saves a deck's groupings and a property sort, and refuses a fourth grouping", async () => {
+    suite.caller = teller;
+    const deck = await storyDeck("Grouped", {
+      groupBy: ["card_type", "property:level"],
+      sortColumn: "property:range",
+      sortDescending: true,
+    });
+    expect((await read({ idStory }, deck.idDeck))?.order).toEqual({
+      groupBy: ["card_type", "property:level"],
+      sortColumn: "property:range",
+      sortDescending: true,
+    });
+    const refused = await actions.sa_saveDeck({
+      owner: { idStory },
+      idDeck: deck.idDeck,
+      ...deckFields("Grouped", {
+        groupBy: ["card_type", "kind", "property:a", "property:b"],
+      }),
+    });
+    expect(refused.ok).toBe(false);
+    expect(refused.ok ? null : Object.keys(refused.errors)).toEqual(["groupBy"]);
   });
 
   it("a card of another's deck cannot be changed through one's own", async () => {

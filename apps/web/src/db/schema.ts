@@ -804,8 +804,10 @@ export const deckDesigns = pgTable("deck_designs", {
   description: text("description"),
   kind: deckDesignsKind("kind").notNull().default("STANDARD"),
   spentReturnsDirectly: boolean("spent_returns_directly").notNull().default(false),
-  sortByTags: boolean("sort_by_tags").notNull().default(true),
-  sortTags: text("sort_tags")
+  // The groupings its cards are shown under, in order: card_type, kind or
+  // property:<key>, at most three (deck_group_by_valid). sortColumn is a
+  // built-in field or property:<key>; the order itself is lib/decks.ts's.
+  groupBy: text("group_by")
     .array()
     .notNull()
     .default(sql`'{}'`),
@@ -856,12 +858,13 @@ export const cardDesigns = pgTable("card_designs", {
     .array()
     .notNull()
     .default(sql`'{}'`),
-  // title, description and tags joined for the deck editor's filter, built by
-  // the database from the search_fields recipe on the card_designs row of
-  // _tables (db/migrations/..._add_card_stocks_search_text.sql). Generated,
-  // so an insert or update never names it.
+  // title, description, tags and the values in properties (not their keys,
+  // nor web addresses) joined for the deck editor's filter and Pick's search,
+  // built by the database from the search_fields recipe on the card_designs
+  // row of _tables (db/migrations/..._update_card_designs_search.sql). Generated, so an
+  // insert or update never names it.
   searchText: text("search_text").generatedAlwaysAs(
-    sql`immutable_concat_ws(' ', title, description, immutable_array_to_string(tags, ' '))`,
+    sql`immutable_concat_ws(' ', title, description, immutable_array_to_string(tags, ' '), immutable_jsonb_search_text(properties))`,
   ),
   addedInVersion: integer("added_in_version").notNull().default(1),
   activityLog: jsonb("activity_log")
@@ -903,8 +906,10 @@ export const decks = pgTable("decks", {
   description: text("description"),
   kind: decksKind("kind").notNull().default("STANDARD"),
   spentReturnsDirectly: boolean("spent_returns_directly").notNull().default(false),
-  sortByTags: boolean("sort_by_tags").notNull().default(true),
-  sortTags: text("sort_tags")
+  // The groupings its cards are shown under, in order: card_type, kind or
+  // property:<key>, at most three (deck_group_by_valid). sortColumn is a
+  // built-in field or property:<key>; the order itself is lib/decks.ts's.
+  groupBy: text("group_by")
     .array()
     .notNull()
     .default(sql`'{}'`),
@@ -960,9 +965,10 @@ export const deckCards = pgTable("deck_cards", {
     .array()
     .notNull()
     .default(sql`'{}'`),
-  // As cardDesigns.searchText, from the deck_cards row of _tables.
+  // As cardDesigns.searchText, from the deck_cards row of _tables (its
+  // columns in the table's own order).
   searchText: text("search_text").generatedAlwaysAs(
-    sql`immutable_concat_ws(' ', title, description, immutable_array_to_string(tags, ' '))`,
+    sql`immutable_concat_ws(' ', title, description, immutable_jsonb_search_text(properties), immutable_array_to_string(tags, ' '))`,
   ),
   sourceSnapshot: jsonb("source_snapshot").$type<Record<string, unknown>>(),
   activityLog: jsonb("activity_log")

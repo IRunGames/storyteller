@@ -663,8 +663,7 @@ describe("StoryDetails", () => {
       kind: "STANDARD" as const,
       spentReturnsDirectly: false,
       order: {
-        sortByTags: false,
-        sortTags: [],
+        groupBy: [],
         sortColumn: "title" as const,
         sortDescending: false,
       },

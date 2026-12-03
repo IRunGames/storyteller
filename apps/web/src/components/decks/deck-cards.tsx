@@ -16,8 +16,8 @@ import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-too
 import { FormError } from "@/components/forms/form-error";
 import { useDebouncedSearch } from "@/hooks/use-debounced-search";
 import { useLatest } from "@/hooks/use-latest";
-import type { DeckOwner } from "@/lib/deck-schemas";
-import { cardTags, sameSortGroup, sortCards } from "@/lib/decks";
+import { CARD_KIND_LABELS, type DeckOwner } from "@/lib/deck-schemas";
+import { cardTags, groupCards, hideValues, sameSortGroup, sortCards } from "@/lib/decks";
 import { SEARCH_DELAY_MS } from "@/lib/search";
 import {
   sa_cardsOutOfCard,
@@ -30,20 +30,16 @@ import {
   type DeckSource,
 } from "./actions";
 import { CardDialog } from "./card-dialog";
+import { CardListControls } from "./card-list-controls";
 import { CardFace } from "./card-face";
 import { DeckPilesBar } from "./deck-piles";
 import { DeckSourceLine, DeckVersion } from "./deck-version";
 import { DeleteWithWarning } from "./delete-with-warning";
 import { UpdateDeckDialog } from "./update-deck-dialog";
+import { useDeckView } from "./use-deck-view";
 
 /** A deck as sa_getDeck reads it: the deck, its cards in its order, and its card types. */
 export type LoadedDeck = NonNullable<Awaited<ReturnType<typeof sa_getDeck>>>;
-
-const KIND_LABELS = {
-  STATIC: "Static",
-  SPENDABLE: "Spendable",
-  TAPPABLE: "Tappable",
-} as const;
 
 /** Whether a copy's design is still there and has been saved since the copy took from it. */
 const moved = (source: DeckSource) =>
@@ -78,11 +74,13 @@ type Props = {
 };
 
 /**
- * One deck's cards, for both owners: a filter box, a tag filter and New card
- * at the end of a toolbar line, the deck's lines (its version, where a
+ * One deck's cards, for both owners: a filter box, the deck's Filter and
+ * Ungroup (CardListControls, for a deck with groupings), a tag filter and New
+ * card at the end of a toolbar line, the deck's lines (its version, where a
  * story's copy came from with Update once its design has moved on, the sets
  * a design is in, its description), its piles for a story's deck, and its
- * cards as a table in the deck's own order. A card is added, changed,
+ * cards as a table in the deck's own order, each group under a heading row
+ * of its own (ungrouped, one list by the sort field alone). A card is added, changed,
  * deleted and, when the deck is in Manual order, moved up or down. The deck
  * is loaded here, since a deck in a list holds no cards, and read again
  * after a move, since the server renumbers, after a card is saved or
@@ -108,6 +106,8 @@ export function DeckCards({
     () => (idStory === null ? { design: true } : { idStory }),
     [idStory],
   );
+  // Ungrouped or not, and the values switched off: the person's view of the deck.
+  const view = useDeckView(deckOwner, idDeck);
   const [data, setData] = useState<LoadedDeck | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [moveError, setMoveError] = useState<string | null>(null);
@@ -223,13 +223,26 @@ export function DeckCards({
   );
   const matching = needle !== "" && found?.idDeck === idDeck ? found.ids : null;
 
+  // The deck's cards in the order on screen: the deck's own, grouped, or the
+  // sort field alone once ungrouped. Moves find a card's neighbour here.
+  const ordered = useMemo(
+    () =>
+      current ? sortCards(current.cards, current.deck.order, { grouped: !view.ungrouped }) : [],
+    [current, view.ungrouped],
+  );
   const shown = current
-    ? current.cards.filter(
-        (card) =>
-          (!activeFilter || card.tags.includes(activeFilter)) &&
-          (!matching || matching.has(card.id)),
+    ? hideValues(
+        ordered.filter(
+          (card) =>
+            (!activeFilter || card.tags.includes(activeFilter)) &&
+            (!matching || matching.has(card.id)),
+        ),
+        current.deck.order,
+        view.hidden,
       )
     : [];
+  const grouped = !!current && !view.ungrouped && current.deck.order.groupBy.length > 0;
+  const groups = current && grouped ? groupCards(shown, current.deck.order) : [];
 
   /**
    * The Update dialog is done: a deck it changed is read again, its cards,
@@ -259,7 +272,7 @@ export function DeckCards({
   async function move(card: DeckCardData, direction: -1 | 1) {
     setMoveError(null);
     try {
-      const result = await sa_moveCard(deckOwner, card.id, direction);
+      const result = await sa_moveCard(deckOwner, card.id, direction, !view.ungrouped);
       if (!result.ok) {
         setMoveError(result.error);
         return;
@@ -276,25 +289,85 @@ export function DeckCards({
 
   /**
    * What an up or down button needs: aria-disabled (not disabled, so the
-   * tooltip saying why still opens) at either end of the deck and at the edge
-   * of a tag group, where the server would swap numbers but the card would
-   * stay in its group and nothing would move on screen. A press on a button in
-   * that state does nothing, since aria-disabled stops no click by itself.
+   * tooltip saying why still opens) at either end of the deck and, grouped,
+   * at the edge of a group, where the server would swap numbers but the card
+   * would stay in its group and nothing would move on screen. A press on a
+   * button in that state does nothing, since aria-disabled stops no click by
+   * itself.
    */
   function moveProps(card: DeckCardData, direction: -1 | 1) {
-    const cards = current?.cards ?? [];
-    const neighbour = cards[cards.indexOf(card) + direction];
+    const neighbour = ordered[ordered.indexOf(card) + direction];
     const atGroupEdge =
-      !!neighbour && !!current && !sameSortGroup(card, neighbour, current.deck.order);
+      !!neighbour &&
+      !!current &&
+      !view.ungrouped &&
+      !sameSortGroup(card, neighbour, current.deck.order);
     const stuck = !neighbour || atGroupEdge;
     return {
       "aria-disabled": stuck || undefined,
-      tooltip: atGroupEdge ? `${card.title} is at the edge of its tag group.` : undefined,
+      tooltip: atGroupEdge ? `${card.title} is at the edge of its group.` : undefined,
       onClick: () => {
         if (!stuck) void move(card, direction);
       },
     };
   }
+
+  // One card's row of the table: its fields, and for an editor its buttons.
+  const cardRow = (card: DeckCardData) => (
+    <Table.Row key={card.id}>
+      <Table.Cell>{card.title}</Table.Cell>
+      <Table.Cell>{CARD_KIND_LABELS[card.kind]}</Table.Cell>
+      <Table.Cell>{card.cardTypeTitle ?? ""}</Table.Cell>
+      <Table.Cell>{card.tags.join(", ")}</Table.Cell>
+      {isSupply && <Table.Cell>{card.copies ?? "Unlimited"}</Table.Cell>}
+      <Table.Cell>{card.counterMax ?? ""}</Table.Cell>
+      <Table.Cell>
+        <CardFace card={card} size="sm" />
+      </Table.Cell>
+      {canEdit && (
+        <Table.Cell>
+          <HStack gap="0">
+            {manual && (
+              <>
+                <IconButtonWithTooltip label={`Move ${card.title} up`} {...moveProps(card, -1)}>
+                  <ChevronUp />
+                </IconButtonWithTooltip>
+                <IconButtonWithTooltip label={`Move ${card.title} down`} {...moveProps(card, 1)}>
+                  <ChevronDown />
+                </IconButtonWithTooltip>
+              </>
+            )}
+            <IconButtonWithTooltip
+              label={`Edit ${card.title}`}
+              onClick={() => setCardDialog({ card })}
+            >
+              <Pencil />
+            </IconButtonWithTooltip>
+            <DeleteWithWarning
+              noun="card"
+              thing={card.title}
+              label={`Delete ${card.title}`}
+              countOut={() => sa_cardsOutOfCard(deckOwner, card.id)}
+              onDelete={() => sa_deleteCard(deckOwner, card.id)}
+              onDeleted={() => {
+                setData((was) =>
+                  was
+                    ? {
+                        ...was,
+                        cards: was.cards.filter((one) => one.id !== card.id),
+                      }
+                    : was,
+                );
+                void reload(card.idDeck);
+              }}
+            />
+          </HStack>
+        </Table.Cell>
+      )}
+    </Table.Row>
+  );
+  // The table's columns, for a group's heading row to span.
+  const columns = 6 + (isSupply ? 1 : 0) + (canEdit ? 1 : 0);
 
   return (
     <Stack gap="3">
@@ -319,6 +392,7 @@ export function DeckCards({
                 />
               </InputGroup>
             )}
+            <CardListControls order={current.deck.order} cards={current.cards} view={view} />
             {tags.length > 0 && (
               <NativeSelect.Root size="sm" w="auto">
                 <NativeSelect.Field
@@ -413,67 +487,20 @@ export function DeckCards({
                     )}
                   </Table.Row>
                 </Table.Header>
-                <Table.Body>
-                  {shown.map((card) => (
-                    <Table.Row key={card.id}>
-                      <Table.Cell>{card.title}</Table.Cell>
-                      <Table.Cell>{KIND_LABELS[card.kind]}</Table.Cell>
-                      <Table.Cell>{card.cardTypeTitle ?? ""}</Table.Cell>
-                      <Table.Cell>{card.tags.join(", ")}</Table.Cell>
-                      {isSupply && <Table.Cell>{card.copies ?? "Unlimited"}</Table.Cell>}
-                      <Table.Cell>{card.counterMax ?? ""}</Table.Cell>
-                      <Table.Cell>
-                        <CardFace card={card} size="sm" />
-                      </Table.Cell>
-                      {canEdit && (
-                        <Table.Cell>
-                          <HStack gap="0">
-                            {manual && (
-                              <>
-                                <IconButtonWithTooltip
-                                  label={`Move ${card.title} up`}
-                                  {...moveProps(card, -1)}
-                                >
-                                  <ChevronUp />
-                                </IconButtonWithTooltip>
-                                <IconButtonWithTooltip
-                                  label={`Move ${card.title} down`}
-                                  {...moveProps(card, 1)}
-                                >
-                                  <ChevronDown />
-                                </IconButtonWithTooltip>
-                              </>
-                            )}
-                            <IconButtonWithTooltip
-                              label={`Edit ${card.title}`}
-                              onClick={() => setCardDialog({ card })}
-                            >
-                              <Pencil />
-                            </IconButtonWithTooltip>
-                            <DeleteWithWarning
-                              noun="card"
-                              thing={card.title}
-                              label={`Delete ${card.title}`}
-                              countOut={() => sa_cardsOutOfCard(deckOwner, card.id)}
-                              onDelete={() => sa_deleteCard(deckOwner, card.id)}
-                              onDeleted={() => {
-                                setData((was) =>
-                                  was
-                                    ? {
-                                        ...was,
-                                        cards: was.cards.filter((one) => one.id !== card.id),
-                                      }
-                                    : was,
-                                );
-                                void reload(card.idDeck);
-                              }}
-                            />
-                          </HStack>
-                        </Table.Cell>
-                      )}
-                    </Table.Row>
-                  ))}
-                </Table.Body>
+                {grouped ? (
+                  groups.map((group) => (
+                    <Table.Body key={group.key} aria-label={group.heading}>
+                      <Table.Row>
+                        <Table.ColumnHeader colSpan={columns} scope="colgroup" bg="bg.muted">
+                          {group.heading}
+                        </Table.ColumnHeader>
+                      </Table.Row>
+                      {group.cards.map(cardRow)}
+                    </Table.Body>
+                  ))
+                ) : (
+                  <Table.Body>{shown.map(cardRow)}</Table.Body>
+                )}
               </Table.Root>
             </Table.ScrollArea>
             {shown.length === 0 && (

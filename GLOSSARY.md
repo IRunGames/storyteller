@@ -431,13 +431,21 @@ engineering skills consume this file.
   (`is_selectable`).
 - **Copies**: how many of a card a deck holds. One for a Standard deck; a number
   or blank (without limit) for a Supply.
-- **Card order**: how a deck lists its cards, set on the deck: its Sort tags, then
-  its Sort by column, ascending or descending, then the id. Each card appears
-  once.
-- **Sort tags**: the deck's ordered list of tags. A card sorts under the first of
-  them it carries, in the list's order; cards carrying none come after, by their
-  own tags, and untagged last. With no list, cards sort by their tags
-  alphabetically. Sort by tags switches the whole step off.
+- **Card order**: how a deck lists its cards, set on the deck: under its
+  groupings in turn, then by its Sort by field, ascending or descending, then the
+  id. Each card appears once. Sort by is a column of the card or one of its
+  properties (`property:<key>`).
+- **Grouping**: a field a deck's cards are grouped by (`group_by`): the card
+  type, the kind, or a property such as `level`; up to three, in order. Each run
+  of cards with the same values shows under a heading such as "Cleric › Level
+  1", in the deck editor, Pick and hands. A property's numbers come first by
+  size (a number typed as text counts as one), then its text, then cards with
+  no value ("No level"). Ungroup, in the deck editor and Pick, lists the cards by
+  Sort by alone; the Filter there switches a grouping's values off. Both are
+  remembered per person and per deck. (Sort tags, a list of tags cards were
+  ranked by, were replaced by groupings on 2026-12-02.)
+- **Tag**: a word on a card (or a card type). Tags filter: the tag filter of the
+  deck editor and Pick, and Draw's tag. They no longer order cards.
 - **Manual order**: the sort column that follows `sort_order`, the position a card
   is given by the up and down arrows in the deck's card table. Only a deck set to
   it shows the arrows.
@@ -480,7 +488,9 @@ engineering skills consume this file.
   deck, weighted by copies left (a card without a limit weighs as one copy),
   optionally only cards carrying a chosen tag.
 - **Pick**: deal chosen cards (a quantity each for a Supply) from a list in the
-  deck's card order, with a tag filter; the deck's discard pile is offered too.
+  deck's card order, with a search, a tag filter, Filter and Ungroup; a card
+  chosen and then hidden by them is still dealt. The deck's discard pile is
+  offered too.
 - **Spend**: use up a Spendable card, sending it to the discard pile. Discard does
   the same for any card. A Supply set to Spent cards return directly puts the card
   straight back in the supply instead.

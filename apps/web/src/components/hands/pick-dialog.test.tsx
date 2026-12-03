@@ -1,18 +1,18 @@
 import { before, beforeEach, describe, it, mock } from "node:test";
 import { expect } from "expect";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
 
 import { renderWithProviders } from "@/test/render";
 import type { Hand, HandCard } from "./actions";
 import type { HandDeck } from "@/lib/hands";
 import type { Deck, DeckCardData } from "@/components/decks/actions";
-import type { DeckOwner } from "@/lib/deck-schemas";
+import type { DeckOrder, DeckOwner } from "@/lib/deck-schemas";
 
-const order = {
-  sortByTags: false,
-  sortTags: [],
-  sortColumn: "title" as const,
+const order: DeckOrder = {
+  groupBy: [],
+  sortColumn: "title",
   sortDescending: false,
 };
 const home: HandDeck = {
@@ -72,10 +72,20 @@ const discarded: HandCard = {
 const sa_getPickList = mock.fn(async (_id: number, _idDeck: number): Promise<unknown> => ({
   deck: home,
   deckCards: [
-    { deckCard: deckCard({ id: 5, title: "Fireball" }), left: 4 },
     {
-      deckCard: deckCard({ id: 6, title: "Shield", tags: ["ward"] }),
+      deckCard: deckCard({ id: 5, title: "Fireball", properties: { school: "Evocation" } }),
+      left: 4,
+      searchText: "Fireball Evocation",
+    },
+    {
+      deckCard: deckCard({
+        id: 6,
+        title: "Shield",
+        tags: ["ward"],
+        properties: { school: "Abjuration" },
+      }),
       left: 0,
+      searchText: "Shield ward Abjuration",
     },
   ],
   discard: [discarded],
@@ -89,6 +99,12 @@ const sa_listDecks = mock.fn(
 );
 
 let PickDialog: typeof import("./pick-dialog").PickDialog;
+let UserPreferencesProvider: typeof import("@/components/preferences/user-preferences-provider").UserPreferencesProvider;
+const sa_setUserPreference = mock.fn(async (_input: unknown) => ({ ok: true as const }));
+
+/** Pick as a hand opens it, under the user's preferences (its Filter and Ungroup keep there). */
+const renderPick = (ui: ReactElement) =>
+  renderWithProviders(<UserPreferencesProvider preferences={{}}>{ui}</UserPreferencesProvider>);
 
 describe("PickDialog", () => {
   before(async () => {
@@ -98,6 +114,11 @@ describe("PickDialog", () => {
     mock.module("@/components/decks/actions", {
       namedExports: { sa_listDecks },
     });
+    mock.module("@/components/preferences/actions", {
+      namedExports: { sa_setUserPreference },
+    });
+    ({ UserPreferencesProvider } =
+      await import("@/components/preferences/user-preferences-provider"));
     ({ PickDialog } = await import("./pick-dialog"));
   });
 
@@ -106,7 +127,7 @@ describe("PickDialog", () => {
   it("sends one pick with the quantity and the discarded card, and disables a card with none left", async () => {
     const onPicked = mock.fn((_h: Hand) => {});
     const onClose = mock.fn(() => {});
-    renderWithProviders(<PickDialog hand={hand} onPicked={onPicked} onClose={onClose} />);
+    renderPick(<PickDialog hand={hand} onPicked={onPicked} onClose={onClose} />);
     const quantity = await screen.findByLabelText("Quantity of Fireball");
     expect(screen.getByText("4 left")).toBeDefined();
     await userEvent.clear(quantity);
@@ -139,20 +160,86 @@ describe("PickDialog", () => {
       ],
       discard: [],
     }));
-    renderWithProviders(<PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />);
+    renderPick(<PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />);
     const box = await screen.findByRole("checkbox", { name: /Shield/ });
     expect(box).toBeDisabled();
   });
 
   it("filters the cards by tag", async () => {
-    renderWithProviders(<PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />);
+    renderPick(<PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />);
     await screen.findByLabelText("Quantity of Fireball");
     await userEvent.selectOptions(screen.getByLabelText("Tag"), "ward");
     expect(screen.queryByLabelText("Quantity of Fireball")).toBeNull();
   });
 
+  it("searches the cards' text, their properties included, ignoring case", async () => {
+    renderPick(<PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />);
+    await screen.findByLabelText("Quantity of Fireball");
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search cards" }), "ABJUR");
+    expect(screen.queryByLabelText("Quantity of Fireball")).toBeNull();
+    expect(screen.getByLabelText("Quantity of Shield")).toBeInTheDocument();
+  });
+
+  it("deals a card chosen and then hidden by the search, and counts what is chosen", async () => {
+    renderPick(<PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />);
+    const quantity = await screen.findByLabelText("Quantity of Fireball");
+    await userEvent.clear(quantity);
+    await userEvent.type(quantity, "2");
+    await userEvent.click(screen.getByRole("checkbox", { name: /Used/ }));
+    expect(screen.getByRole("status")).toHaveTextContent(/3/);
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search cards" }), "shield");
+    expect(screen.queryByLabelText("Quantity of Fireball")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Pick" }));
+    await waitFor(() =>
+      expect(sa_pickCards.mock.calls[0]?.arguments[1]).toMatchObject({
+        deckCards: [{ idDeckCard: 5, quantity: 2 }],
+        fromDiscard: [77],
+      }),
+    );
+  });
+
+  it("shows the deck's groups under headings, with Filter and Ungroup", async () => {
+    sa_getPickList.mock.mockImplementation(async () => ({
+      deck: { ...home, order: { ...order, groupBy: ["property:school"] } },
+      deckCards: [
+        {
+          deckCard: deckCard({ id: 5, title: "Fireball", properties: { school: "Evocation" } }),
+          left: 4,
+          searchText: "Fireball Evocation",
+        },
+        {
+          deckCard: deckCard({ id: 6, title: "Shield", properties: { school: "Abjuration" } }),
+          left: 3,
+          searchText: "Shield Abjuration",
+        },
+      ],
+      discard: [],
+    }));
+    try {
+      renderPick(<PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />);
+      const cards = await screen.findByRole("group", { name: "Cards in the deck" });
+      const headed = () =>
+        within(cards)
+          .queryAllByRole("group")
+          .map((group) => group.getAttribute("aria-label"));
+      expect(headed()).toEqual(["Abjuration", "Evocation"]);
+
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: /^Filter/ }));
+      await user.click(await screen.findByRole("checkbox", { name: /^Abjuration/ }));
+      await waitFor(() => expect(headed()).toEqual(["Evocation"]));
+      expect(screen.queryByLabelText("Quantity of Shield")).toBeNull();
+
+      await user.click(screen.getByRole("button", { name: "Ungroup" }));
+      await waitFor(() => expect(headed()).toEqual([]));
+      expect(screen.getByLabelText("Quantity of Fireball")).toBeInTheDocument();
+    } finally {
+      sa_getPickList.mock.restore();
+    }
+  });
+
   it("lists the hand's decks first, then the story's others", async () => {
-    renderWithProviders(<PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />);
+    renderPick(<PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />);
     await screen.findByLabelText("Quantity of Fireball");
     expect(sa_listDecks.mock.calls.at(-1)?.arguments).toEqual([{ idStory: 3 }]);
     const options = screen
@@ -167,7 +254,7 @@ describe("PickDialog", () => {
       ok: false,
       error: "Not enough left.",
     }));
-    renderWithProviders(<PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />);
+    renderPick(<PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />);
     await userEvent.click(await screen.findByRole("checkbox", { name: /Used/ }));
     await userEvent.click(screen.getByRole("button", { name: "Pick" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Not enough left.");
@@ -178,7 +265,7 @@ describe("PickDialog", () => {
 
     it("says so when the story has no deck", async () => {
       sa_listDecks.mock.mockImplementationOnce(async () => []);
-      renderWithProviders(<PickDialog hand={bare} onPicked={() => {}} onClose={() => {}} />);
+      renderPick(<PickDialog hand={bare} onPicked={() => {}} onClose={() => {}} />);
       await screen.findByText("This story has no decks yet.");
       expect(screen.queryByText("Loading the deck...")).toBeNull();
     });
@@ -187,7 +274,7 @@ describe("PickDialog", () => {
       sa_listDecks.mock.mockImplementationOnce(async () => {
         throw new Error("down");
       });
-      renderWithProviders(<PickDialog hand={bare} onPicked={() => {}} onClose={() => {}} />);
+      renderPick(<PickDialog hand={bare} onPicked={() => {}} onClose={() => {}} />);
       await screen.findByText("The decks could not be listed. Try again.");
       expect(screen.queryByText("Loading the deck...")).toBeNull();
     });

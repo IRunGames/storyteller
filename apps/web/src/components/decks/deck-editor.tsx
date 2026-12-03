@@ -5,7 +5,7 @@ import { Button, NativeSelect, Text } from "@chakra-ui/react";
 import { Pencil, Plus } from "lucide-react";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
 import type { DeckOwner } from "@/lib/deck-schemas";
-import { cardTags } from "@/lib/decks";
+import { propertyKeys } from "@/lib/decks";
 import { sa_cardsOut, sa_deleteDeck, type Deck } from "./actions";
 import { AddDeckDialog, type DeckChoices } from "./add-deck-dialog";
 import { DeckCards, type LoadedDeck } from "./deck-cards";
@@ -66,7 +66,7 @@ export function DeckEditor({
       initialDecks[0]?.idDeck ??
       null,
   );
-  // The open deck as last read, for the tags its form suggests.
+  // The open deck as last read, for the property keys its form suggests.
   const [loaded, setLoaded] = useState<LoadedDeck | null>(null);
   // Raised to have the open deck read again (DeckCards).
   const [refresh, setRefresh] = useState(0);
@@ -182,9 +182,9 @@ export function DeckEditor({
           key={deckForm.deck?.idDeck ?? "new"}
           owner={deckOwner}
           deck={deckForm.deck}
-          knownTags={
+          propertyKeys={
             deckForm.deck && loaded?.deck.idDeck === deckForm.deck.idDeck
-              ? cardTags(loaded.cards)
+              ? propertyKeys(loaded.cards)
               : []
           }
           onSaved={deckSaved}

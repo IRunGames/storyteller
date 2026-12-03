@@ -5,6 +5,8 @@
 // made, and every user loses theirs without a word, so a constant may be
 // renamed but its value never changed. preference-keys.test.ts pins them.
 
+import type { DeckOwner } from "./deck-schemas";
+
 /** The theme the user chose (lib/themes.ts), which the provider hands to next-themes. */
 export const THEME_KEY = "theme";
 
@@ -114,4 +116,15 @@ export const ANNOTATION_PREFERENCE_KEYS = {
  */
 export function prepBoardPreferenceKey(idStory: number): string {
   return `prep.board.${idStory}`;
+}
+
+/**
+ * The preference that holds how one person views one deck's cards in the
+ * deck editor and Pick (useDeckView): whether it is ungrouped, and which of
+ * its groupings' values are switched off. One key per deck, since the values
+ * are that deck's; a design's and a story deck's ids are of different
+ * tables, so each owner has its own prefix.
+ */
+export function deckViewPreferenceKey(owner: DeckOwner, idDeck: number): string {
+  return `deck.view.${"design" in owner ? "design" : "story"}.${idDeck}`;
 }

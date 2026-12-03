@@ -20,7 +20,7 @@ const deck = (over: Partial<Deck> = {}): Deck => ({
   kind: "STANDARD",
   spentReturnsDirectly: false,
   statBlockNeeds: [],
-  order: { sortByTags: false, sortTags: [], sortColumn: "title", sortDescending: false },
+  order: { groupBy: [], sortColumn: "title", sortDescending: false },
   version: 3,
   editedAt: new Date("2026-11-30T12:00:00Z"),
   source: null,
@@ -66,6 +66,7 @@ const noop = async () => null;
 
 let router: MockRouter;
 let DesignEditor: typeof import("./design-editor").DesignEditor;
+let UserPreferencesProvider: typeof import("@/components/preferences/user-preferences-provider").UserPreferencesProvider;
 
 describe("DesignEditor", () => {
   before(async () => {
@@ -112,6 +113,12 @@ describe("DesignEditor", () => {
     mock.module("@/components/uploads/holder-pictures", {
       namedExports: { HolderPictures: () => <p>Pictures stub</p> },
     });
+    // The card list keeps its view among the user's preferences.
+    mock.module("@/components/preferences/actions", {
+      namedExports: { sa_setUserPreference: async () => ({ ok: true }) },
+    });
+    ({ UserPreferencesProvider } =
+      await import("@/components/preferences/user-preferences-provider"));
     ({ DesignEditor } = await import("./design-editor"));
   });
 
@@ -126,10 +133,10 @@ describe("DesignEditor", () => {
 
   const renderEditor = (props: Parameters<typeof DesignEditor>[0]) =>
     renderWithProviders(
-      <>
+      <UserPreferencesProvider preferences={{}}>
         <DesignEditor {...props} />
         <Toaster />
-      </>,
+      </UserPreferencesProvider>,
     );
 
   it("shows the design's details in a card at the top and its cards below", async () => {

@@ -9,18 +9,24 @@ import {
   Heading,
   HStack,
   Input,
+  InputGroup,
   NativeSelect,
   Portal,
   Stack,
   Text,
 } from "@chakra-ui/react";
+import { Search } from "lucide-react";
 import { FormError } from "@/components/forms/form-error";
+import { CardListControls } from "@/components/decks/card-list-controls";
+import { useDeckView } from "@/components/decks/use-deck-view";
+import { groupCards, hideValues, sortCards } from "@/lib/decks";
 import { sa_listDecks } from "@/components/decks/actions";
 import type { Hand } from "./actions";
 import { pickSchema } from "@/lib/hand-schemas";
 import { sa_getPickList, sa_pickCards } from "./actions";
 
 type PickList = NonNullable<Awaited<ReturnType<typeof sa_getPickList>>>;
+type PickEntry = PickList["deckCards"][number];
 
 type Props = {
   hand: Hand;
@@ -31,32 +37,35 @@ type Props = {
 /**
  * Choose cards by hand from one of the story's decks: a Supply's cards by
  * quantity, a Standard deck's by checkbox (none left, none to take), and
- * cards from the discard pile as checkboxes. One Pick sends it all in one
- * action. The hand's own decks come first, then the story's others.
+ * cards from the discard pile as checkboxes. The deck's cards show under its
+ * group headings, with a search over their text and properties, the deck's
+ * Filter and Ungroup (CardListControls) and a tag filter; none of them
+ * changes what is chosen, and the footer counts it. One Pick sends it all in
+ * one action. The hand's own decks come first, then the story's others.
  */
 export function PickDialog({ hand, onPicked, onClose }: Props) {
   const homeFirst = useMemo(
     () =>
       [...hand.decks].sort(
-        (a, b) =>
-          Number(b.idDeck === hand.idDeck) - Number(a.idDeck === hand.idDeck),
+        (a, b) => Number(b.idDeck === hand.idDeck) - Number(a.idDeck === hand.idDeck),
       ),
     [hand.decks, hand.idDeck],
   );
   const [others, setOthers] = useState<{ idDeck: number; name: string }[]>([]);
-  const [idDeck, setIdDeck] = useState<number | null>(
-    homeFirst[0]?.idDeck ?? null,
-  );
+  const [idDeck, setIdDeck] = useState<number | null>(homeFirst[0]?.idDeck ?? null);
   const [loaded, setLoaded] = useState<{
     idDeck: number;
     list: PickList | null;
   } | null>(null);
   // Whether the story's decks have been listed yet, so a hand with no deck
   // and nothing to choose says so rather than waiting for a deck to load.
-  const [listing, setListing] = useState<"pending" | "done" | "failed">(
-    "pending",
-  );
+  const [listing, setListing] = useState<"pending" | "done" | "failed">("pending");
   const [tag, setTag] = useState("");
+  // Pick's search: what the cards' search text must contain, case ignored.
+  const [query, setQuery] = useState("");
+  // Ungrouped or not, and the values switched off: the person's view of the
+  // deck, shared with the deck editor (Pick's decks are the story's own).
+  const view = useDeckView({ idStory: hand.idStory }, idDeck);
   const [quantities, setQuantities] = useState<Record<number, string>>({});
   const [taken, setTaken] = useState<Set<number>>(new Set());
   const [fromDiscard, setFromDiscard] = useState<Set<number>>(new Set());
@@ -99,20 +108,48 @@ export function PickDialog({ hand, onPicked, onClose }: Props) {
   const isSupply = list?.deck.kind === "SUPPLY";
   const tags = useMemo(
     () =>
-      [
-        ...new Set(
-          list?.deckCards.flatMap((entry) => entry.deckCard.tags) ?? [],
-        ),
-      ].sort((a, b) => a.localeCompare(b)),
+      [...new Set(list?.deckCards.flatMap((entry) => entry.deckCard.tags) ?? [])].sort((a, b) =>
+        a.localeCompare(b),
+      ),
     [list],
   );
-  const shown = (list?.deckCards ?? []).filter(
-    (entry) => tag === "" || entry.deckCard.tags.includes(tag),
-  );
+  // The deck's cards on screen: by the tag and the search, less the values
+  // switched off, grouped under headings unless ungrouped. Filters change
+  // what is shown, never what is chosen: a card given a quantity or a tick
+  // stays chosen while hidden, and Pick deals it.
+  const entryOf = new Map((list?.deckCards ?? []).map((entry) => [entry.deckCard.id, entry]));
+  const needle = query.trim().toLowerCase();
+  const order = list?.deck.order;
+  const visible = order
+    ? hideValues(
+        sortCards(
+          (list?.deckCards ?? [])
+            .filter(
+              (entry) =>
+                (tag === "" || entry.deckCard.tags.includes(tag)) &&
+                (needle === "" || entry.searchText.toLowerCase().includes(needle)),
+            )
+            .map((entry) => entry.deckCard),
+          order,
+          { grouped: !view.ungrouped },
+        ),
+        order,
+        view.hidden,
+      )
+    : [];
+  const grouped = !!order && !view.ungrouped && order.groupBy.length > 0;
+  const groups = order && grouped ? groupCards(visible, order) : [];
+  // Every card chosen, shown or not: a Supply's quantities, a Standard
+  // deck's ticks and the cards from the discard pile.
+  const chosen =
+    (isSupply
+      ? Object.values(quantities).reduce((sum, text) => sum + Math.max(0, Number(text) || 0), 0)
+      : taken.size) + fromDiscard.size;
 
   function chooseDeck(next: number) {
     setIdDeck(next);
     setTag("");
+    setQuery("");
     setQuantities({});
     setTaken(new Set());
     setFromDiscard(new Set());
@@ -171,6 +208,59 @@ export function PickDialog({ hand, onPicked, onClose }: Props) {
     }
   }
 
+  /** One deck card's line: its quantity (a Supply) or its checkbox, and how many are left. */
+  function entryRow({ deckCard, left }: PickEntry) {
+    const none = left !== null && left <= 0;
+    const leftText = left === null ? "Unlimited" : `${left} left`;
+    return (
+      <HStack key={deckCard.id} justify="space-between" gap="3">
+        {isSupply ? (
+          <>
+            <Text>{deckCard.title}</Text>
+            <HStack gap="2">
+              <Text textStyle="sm" color="fg.muted">
+                {leftText}
+              </Text>
+              <Input
+                type="number"
+                size="sm"
+                w="20"
+                min={0}
+                max={Math.min(left ?? 20, 20)}
+                disabled={none}
+                aria-label={`Quantity of ${deckCard.title}`}
+                value={quantities[deckCard.id] ?? "0"}
+                onChange={(event) =>
+                  setQuantities({
+                    ...quantities,
+                    [deckCard.id]: event.target.value,
+                  })
+                }
+              />
+            </HStack>
+          </>
+        ) : (
+          <>
+            <Checkbox.Root
+              disabled={none}
+              checked={taken.has(deckCard.id)}
+              onCheckedChange={(details) =>
+                toggle(taken, deckCard.id, details.checked === true, setTaken)
+              }
+            >
+              <Checkbox.HiddenInput />
+              <Checkbox.Control />
+              <Checkbox.Label>{deckCard.title}</Checkbox.Label>
+            </Checkbox.Root>
+            <Text textStyle="sm" color="fg.muted">
+              {leftText}
+            </Text>
+          </>
+        )}
+      </HStack>
+    );
+  }
+
   return (
     <Dialog.Root
       open
@@ -192,9 +282,7 @@ export function PickDialog({ hand, onPicked, onClose }: Props) {
                   <NativeSelect.Root>
                     <NativeSelect.Field
                       value={idDeck ?? ""}
-                      onChange={(event) =>
-                        chooseDeck(Number(event.target.value))
-                      }
+                      onChange={(event) => chooseDeck(Number(event.target.value))}
                     >
                       {[...homeFirst, ...others].map((deck) => (
                         <option key={deck.idDeck} value={deck.idDeck}>
@@ -212,18 +300,30 @@ export function PickDialog({ hand, onPicked, onClose }: Props) {
                   <Text color="fg.muted">This story has no decks yet.</Text>
                 )}
                 {idDeck === null && listing === "failed" && (
-                  <Text color="fg.muted">
-                    The decks could not be listed. Try again.
-                  </Text>
+                  <Text color="fg.muted">The decks could not be listed. Try again.</Text>
                 )}
-                {idDeck !== null && !ready && (
-                  <Text color="fg.muted">Loading the deck...</Text>
-                )}
-                {ready && !list && (
-                  <Text color="fg.muted">That deck could not be read.</Text>
-                )}
+                {idDeck !== null && !ready && <Text color="fg.muted">Loading the deck...</Text>}
+                {ready && !list && <Text color="fg.muted">That deck could not be read.</Text>}
                 {list && (
                   <>
+                    <HStack gap="2" wrap="wrap" justify="flex-end">
+                      <InputGroup startElement={<Search size={14} />} w="56">
+                        <Input
+                          type="search"
+                          size="sm"
+                          aria-label="Search cards"
+                          placeholder="Search cards"
+                          value={query}
+                          onChange={(event) => setQuery(event.target.value)}
+                        />
+                      </InputGroup>
+                      <CardListControls
+                        order={list.deck.order}
+                        cards={list.deckCards.map((entry) => entry.deckCard)}
+                        view={view}
+                        portalled={false}
+                      />
+                    </HStack>
                     <Field.Root>
                       <Field.Label>Tag</Field.Label>
                       <NativeSelect.Root>
@@ -242,79 +342,20 @@ export function PickDialog({ hand, onPicked, onClose }: Props) {
                       </NativeSelect.Root>
                     </Field.Root>
                     <Stack gap="2" role="group" aria-label="Cards in the deck">
-                      {shown.length === 0 && (
-                        <Text color="fg.muted">No cards to pick.</Text>
-                      )}
-                      {shown.map(({ deckCard, left }) => {
-                        const none = left !== null && left <= 0;
-                        const leftText =
-                          left === null ? "Unlimited" : `${left} left`;
-                        return (
-                          <HStack
-                            key={deckCard.id}
-                            justify="space-between"
-                            gap="3"
-                          >
-                            {isSupply ? (
-                              <>
-                                <Text>{deckCard.title}</Text>
-                                <HStack gap="2">
-                                  <Text textStyle="sm" color="fg.muted">
-                                    {leftText}
-                                  </Text>
-                                  <Input
-                                    type="number"
-                                    size="sm"
-                                    w="20"
-                                    min={0}
-                                    max={Math.min(left ?? 20, 20)}
-                                    disabled={none}
-                                    aria-label={`Quantity of ${deckCard.title}`}
-                                    value={quantities[deckCard.id] ?? "0"}
-                                    onChange={(event) =>
-                                      setQuantities({
-                                        ...quantities,
-                                        [deckCard.id]: event.target.value,
-                                      })
-                                    }
-                                  />
-                                </HStack>
-                              </>
-                            ) : (
-                              <>
-                                <Checkbox.Root
-                                  disabled={none}
-                                  checked={taken.has(deckCard.id)}
-                                  onCheckedChange={(details) =>
-                                    toggle(
-                                      taken,
-                                      deckCard.id,
-                                      details.checked === true,
-                                      setTaken,
-                                    )
-                                  }
-                                >
-                                  <Checkbox.HiddenInput />
-                                  <Checkbox.Control />
-                                  <Checkbox.Label>
-                                    {deckCard.title}
-                                  </Checkbox.Label>
-                                </Checkbox.Root>
-                                <Text textStyle="sm" color="fg.muted">
-                                  {leftText}
-                                </Text>
-                              </>
-                            )}
-                          </HStack>
-                        );
-                      })}
+                      {visible.length === 0 && <Text color="fg.muted">No cards to pick.</Text>}
+                      {grouped
+                        ? groups.map((group) => (
+                            <Stack key={group.key} gap="2" role="group" aria-label={group.heading}>
+                              <Heading as="h4" size="xs" color="fg.muted">
+                                {group.heading}
+                              </Heading>
+                              {group.cards.map((card) => entryRow(entryOf.get(card.id)!))}
+                            </Stack>
+                          ))
+                        : visible.map((card) => entryRow(entryOf.get(card.id)!))}
                     </Stack>
                     {list.discard.length > 0 && (
-                      <Stack
-                        gap="2"
-                        role="group"
-                        aria-labelledby="pick-discard"
-                      >
+                      <Stack gap="2" role="group" aria-labelledby="pick-discard">
                         <Heading as="h4" size="sm" id="pick-discard">
                           Discard pile
                         </Heading>
@@ -343,17 +384,17 @@ export function PickDialog({ hand, onPicked, onClose }: Props) {
               </Stack>
             </Dialog.Body>
             <Dialog.Footer>
+              {list && (
+                <Text role="status" textStyle="sm" color="fg.muted" me="auto">
+                  {chosen} {chosen === 1 ? "card" : "cards"} chosen
+                </Text>
+              )}
               <Dialog.ActionTrigger asChild>
                 <Button type="button" variant="outline" disabled={busy}>
                   Cancel
                 </Button>
               </Dialog.ActionTrigger>
-              <Button
-                type="button"
-                loading={busy}
-                disabled={!list}
-                onClick={pick}
-              >
+              <Button type="button" loading={busy} disabled={!list} onClick={pick}>
                 Pick
               </Button>
             </Dialog.Footer>

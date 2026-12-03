@@ -3,12 +3,12 @@ import { db } from "@/db";
 import {
   deckCardColumns,
   toDeckCardData,
+  toDeckOrder,
   type DeckCardData,
   type DeckCardRow,
   type Tx,
 } from "@/db/decks";
 import { cards, deckCards, decks, handTemplates, hands, sCardTypes, sHandTypes } from "@/db/schema";
-import type { DeckOrder } from "@/lib/deck-schemas";
 import { HAND_LAYOUTS, type HandLayout, type HandOwner } from "@/lib/hand-schemas";
 import { readStatBlockNeeds } from "@/lib/card-rolls";
 import type { DrawableCard, HandDeck } from "@/lib/hands";
@@ -61,12 +61,7 @@ function toHandDeck(row: typeof decks.$inferSelect): HandDeck {
     name: row.name,
     kind: row.kind,
     spentReturnsDirectly: row.spentReturnsDirectly,
-    order: {
-      sortByTags: row.sortByTags,
-      sortTags: row.sortTags,
-      sortColumn: row.sortColumn as DeckOrder["sortColumn"],
-      sortDescending: row.sortDescending,
-    },
+    order: toDeckOrder(row),
     statBlockNeeds: readStatBlockNeeds(row.statBlockNeeds),
   };
 }

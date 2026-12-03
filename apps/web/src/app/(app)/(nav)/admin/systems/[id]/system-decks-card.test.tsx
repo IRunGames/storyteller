@@ -15,8 +15,7 @@ const deck = (over: Partial<Deck> = {}): Deck => ({
   spentReturnsDirectly: false,
   statBlockNeeds: [],
   order: {
-    sortByTags: true,
-    sortTags: [],
+    groupBy: [],
     sortColumn: "title",
     sortDescending: false,
   },

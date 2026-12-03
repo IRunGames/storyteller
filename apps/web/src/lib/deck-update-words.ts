@@ -1,5 +1,12 @@
 import { readCardRolls, readStatBlockNeeds, rollFormula } from "./card-rolls";
-import { SORT_LABELS, type SortColumn } from "./deck-schemas";
+import {
+  propertyKey,
+  SORT_LABELS,
+  type GroupField,
+  type SortColumn,
+  type SortField,
+} from "./deck-schemas";
+import { fieldLabel as orderFieldLabel } from "./decks";
 import type { ReplaceLosses, UpdateGroup } from "./deck-update";
 
 // How the Update dialog words what it shows: a field of an item by the name
@@ -14,8 +21,7 @@ const SETTINGS_LABELS: Record<string, string> = {
   description: "Description",
   kind: "Kind",
   spent_returns_directly: "Spent cards return directly",
-  sort_by_tags: "Sort by tags",
-  sort_tags: "Sort tags",
+  group_by: "Groups",
   sort_column: "Sort by",
   sort_descending: "Direction",
   stat_block_needs: "Stat blocks needed",
@@ -77,7 +83,8 @@ export function fieldLabel(group: UpdateGroup, field: string): string {
 }
 
 /**
- * A field's value in words: a kind or a card order as the forms say it,
+ * A field's value in words: a kind or a card order as the forms say it (the
+ * groupings joined with " › ", a property sort as "Level (property)"),
  * Descending or Ascending for the direction, Yes or No for a switch, a list
  * joined, a card with no limit Unlimited (as the deck's card table says),
  * and nothing at all None. A deck's needs are the stat block names joined; a
@@ -89,7 +96,12 @@ export function fieldValue(field: string, value: unknown): string {
   if (value === null || value === undefined || value === "") return "None";
   if (field === "kind" && typeof value === "string") return KIND_LABELS[value] ?? value;
   if (field === "sort_column" && typeof value === "string") {
+    if (propertyKey(value) !== null) return `${orderFieldLabel(value as SortField)} (property)`;
     return SORT_LABELS[value as SortColumn] ?? value;
+  }
+  if (field === "group_by" && Array.isArray(value)) {
+    if (value.length === 0) return "None";
+    return value.map((one) => orderFieldLabel(String(one) as GroupField)).join(" › ");
   }
   if (field === "sort_descending" && typeof value === "boolean") {
     return value ? "Descending" : "Ascending";

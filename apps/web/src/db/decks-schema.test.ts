@@ -19,7 +19,7 @@ import {
 } from "@/test/db-suite";
 
 /** What a query is built on: the database, or the transaction a refusal is tried in. */
-type Executor = Pick<Db, "insert">;
+type Executor = Pick<Db, "insert" | "execute">;
 
 // Drizzle wraps a refused query in "Failed query: <sql>", which names every
 // column; the database's own message is the error's cause. The query is run
@@ -147,8 +147,7 @@ describeWithDb("decks schema", { email: "decks-schema@example.test" }, (suite) =
       description: null,
       kind: "STANDARD",
       spentReturnsDirectly: false,
-      sortByTags: true,
-      sortTags: [],
+      groupBy: [],
       sortColumn: "title",
       sortDescending: false,
       statBlockNeeds: [],
@@ -237,8 +236,7 @@ describeWithDb("decks schema", { email: "decks-schema@example.test" }, (suite) =
       description: null,
       kind: "STANDARD",
       spentReturnsDirectly: false,
-      sortByTags: true,
-      sortTags: [],
+      groupBy: [],
       sortColumn: "title",
       sortDescending: false,
       statBlockNeeds: [],
@@ -450,7 +448,7 @@ describeWithDb("decks schema", { email: "decks-schema@example.test" }, (suite) =
         needsTags: true,
         hasTags: true,
         needsActivityLog: true,
-        searchFields: ["title", "description", "tags"],
+        searchFields: ["title", "description", "tags", "properties"],
       },
       {
         tableName: "deck_designs",
@@ -483,6 +481,88 @@ describeWithDb("decks schema", { email: "decks-schema@example.test" }, (suite) =
       { table: "deck_designs", type: "deck_designs_kind" },
       { table: "decks", type: "decks_kind" },
     ]);
+  });
+
+  it("group_by takes card type, kind and properties, at most three, none twice", async () => {
+    const idDeckDesign = await makeDesign();
+    // One array literal: Drizzle would spread a JS array into a list of parameters.
+    const literal = (groups: string[]) => `{${groups.map((one) => JSON.stringify(one)).join(",")}}`;
+    const setGroups = (groups: string[], executor: Executor = suite.db) =>
+      executor.execute(sql`
+          update deck_designs set group_by = ${literal(groups)}::text[]
+          where id_deck_design = ${idDeckDesign}`);
+    await setGroups(["card_type", "property:level"]);
+    await setGroups(["kind", "property:spell school", "card_type"]);
+    for (const bad of [
+      ["title"],
+      ["property: level"],
+      ["property:"],
+      ["property:level "],
+      ["kind", "card_type", "property:a", "property:b"],
+      ["kind", "kind"],
+    ]) {
+      await expect(refused(suite, (tx) => setGroups(bad, tx))).rejects.toThrow(
+        /deck_designs_group_by/,
+      );
+    }
+    const idDeck = await makeStoryDeck(pair!.mine);
+    await expect(
+      refused(suite, (tx) =>
+        tx.execute(sql`update decks set group_by = '{title}' where id_deck = ${idDeck}`),
+      ),
+    ).rejects.toThrow(/decks_group_by/);
+  });
+
+  it("sort_column takes a property as well as the built-in fields", async () => {
+    const idDeckDesign = await makeDesign();
+    await suite.db.execute(sql`
+        update deck_designs set sort_column = 'property:level' where id_deck_design = ${idDeckDesign}`);
+    await expect(
+      refused(suite, (tx) =>
+        tx.execute(sql`
+            update deck_designs set sort_column = 'property:' where id_deck_design = ${idDeckDesign}`),
+      ),
+    ).rejects.toThrow(/deck_designs_sort_column/);
+  });
+
+  it("the seeded spell designs group by level, Basic D&D's by class first", async () => {
+    const { rows } = await suite.db.execute<{ id: number; groups: string[]; sort: string }>(sql`
+        select id_deck_design as id, group_by as groups, sort_column as sort
+        from deck_designs where id_deck_design in (-1, -2, -3) order by id_deck_design desc`);
+    expect(rows).toEqual([
+      { id: -1, groups: ["card_type", "property:level"], sort: "title" },
+      { id: -2, groups: ["property:level"], sort: "title" },
+      { id: -3, groups: ["property:level", "card_type"], sort: "sort_order" },
+    ]);
+  });
+
+  it("a card's search text holds its property values, not their keys or web addresses", async () => {
+    const { db, tables } = suite;
+    const idDeckDesign = await makeDesign();
+    const properties = {
+      level: 3,
+      school: "Evocation",
+      reversible: true,
+      source_link: "https://rules.example.test/a",
+      mirror: "WWW.example.test",
+      nested: { tier: "gold", list: ["silver"] },
+    };
+    await db.insert(tables.cardDesigns).values({ idDeckDesign, title: "Bolt", properties });
+    const idDeck = await makeStoryDeck(pair!.mine);
+    await db.insert(tables.deckCards).values({ idDeck, title: "Bolt", properties });
+    const { rows } = await db.execute<{ text: string }>(sql`
+        select search_text as text from card_designs where id_deck_design = ${idDeckDesign}
+        union all
+        select search_text from deck_cards where id_deck = ${idDeck}`);
+    expect(rows).toHaveLength(2);
+    for (const { text } of rows) {
+      for (const word of ["Bolt", "3", "Evocation", "true", "gold", "silver"]) {
+        expect(text).toContain(word);
+      }
+      for (const word of ["https", "example.test", "level", "school", "tier", "source_link"]) {
+        expect(text).not.toContain(word);
+      }
+    }
   });
 
   it("designs and card types no longer belong to systems or stories", async () => {

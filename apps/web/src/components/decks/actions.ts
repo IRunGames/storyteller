@@ -473,22 +473,25 @@ export async function sa_deleteCard(
 /**
  * Moves a card one place up (-1) or down (1) as the editor shows the deck, by
  * swapping its sort_order with its neighbour's on screen: the neighbour is
- * found in sortCards' order under the deck's own settings (tags, direction),
- * so "up" is the row above whatever the direction. A deck with any card not
- * numbered, or numbered alike, is numbered along that displayed order first
- * (1..n ascending, n..1 descending) so renumbering changes nothing on screen.
- * A swap across a tag group's edge changes nothing visible, and at either
- * end there is nothing to swap; neither is an error. The renumbering and the
- * swap are one save, so the deck's version moves once.
+ * found in sortCards' order under the deck's own settings (groupings,
+ * direction), grouped or, when the editor is ungrouped (`grouped` false),
+ * flat, so "up" is the row above whatever the direction. A deck with any
+ * card not numbered, or numbered alike, is numbered along that displayed
+ * order first (1..n ascending, n..1 descending) so renumbering changes
+ * nothing on screen. A swap across a group's edge changes nothing visible,
+ * and at either end there is nothing to swap; neither is an error. The
+ * renumbering and the swap are one save, so the deck's version moves once.
  */
 export async function sa_moveCard(
   owner: DeckOwner,
   id: number,
   delta: -1 | 1,
+  grouped: boolean = true,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const user = await requireAccount();
   const cardOf = parseOwned(owner, id);
-  if (!cardOf || (delta !== -1 && delta !== 1)) return { ok: false, error: NOT_YOURS_CARD };
+  if (!cardOf || (delta !== -1 && delta !== 1) || typeof grouped !== "boolean")
+    return { ok: false, error: NOT_YOURS_CARD };
   const deck = await editableDeckOfCard(user, cardOf.owner, cardOf.id);
   if (!deck) return { ok: false, error: NOT_YOURS_CARD };
   const t = deckTables(cardOf.owner);
@@ -496,7 +499,9 @@ export async function sa_moveCard(
   await db.transaction(async (tx) => {
     const locked = await lockDeckForEdit(tx, cardOf.owner, deck.idDeck);
     if (!locked) return;
-    const ordered = sortCards(await readDeckCards(cardOf.owner, deck.idDeck, tx), locked.order);
+    const ordered = sortCards(await readDeckCards(cardOf.owner, deck.idDeck, tx), locked.order, {
+      grouped,
+    });
     const numbers = new Map(ordered.map((card) => [card.id, card.sortOrder ?? 0]));
     // Numbers that are missing or repeated leave a swap nothing to trade.
     const unnumbered =

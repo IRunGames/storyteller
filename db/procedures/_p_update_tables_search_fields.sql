@@ -13,16 +13,18 @@ If you want this routine to make a new search_text, or remake it, make sure
 - the search column in quesion does not exist
 TO RECREATE: DROP the search column, then call this routine.
 
-NOTE: We accept text, varchar and text[] columns for the search fields. A
-text[] column (attachments.tags) is joined with spaces through
+NOTE: We accept text, varchar, text[] and jsonb columns for the search
+fields. A text[] column (attachments.tags) is joined with spaces through
 immutable_array_to_string, since array_to_string itself is STABLE and a
-generated column needs IMMUTABLE.
+generated column needs IMMUTABLE. A jsonb column (card_designs.properties)
+gives its values, not its keys, through immutable_jsonb_search_text, which
+leaves out web addresses.
 
 	 */
 DECLARE
 	-- Logging
 	actionName      VARCHAR DEFAULT '_p_update_tables_search_fields';
-	actionVersion   VARCHAR DEFAULT '2026-10-01';
+	actionVersion   VARCHAR DEFAULT '2026-12-02';
 	idLog           BIGINT := _action_log_start(
 		actionName,
 		actionVersion,
@@ -79,6 +81,8 @@ BEGIN
 						       WHEN data_type IN ('text', 'character varying') THEN column_name
 						       WHEN data_type = 'ARRAY' AND udt_name = '_text'
 							       THEN 'immutable_array_to_string(' || column_name || ', '' '')'
+						       WHEN data_type = 'jsonb'
+							       THEN 'immutable_jsonb_search_text(' || column_name || ')'
 						       ELSE 'CAST(' || column_name || ' AS TEXT)'
 						       END, ', ' ORDER BY ordinal_position)
 				INTO col_names
@@ -86,9 +90,9 @@ BEGIN
 				WHERE table_schema = current_schema()
 					AND table_name = tbl.table_name
 					AND column_name = ANY (tbl.search_fields)
-				-- casting dates is illegal, so skip anything that is not text
-				-- or an array of it.
-				AND (data_type IN ('text', 'character varying')
+				-- casting dates is illegal, so skip anything that is not text,
+				-- an array of it, or jsonb.
+				AND (data_type IN ('text', 'character varying', 'jsonb')
 				     OR (data_type = 'ARRAY' AND udt_name = '_text'));
 
 				-- Execute the ALTER TABLE statement to add the generated column

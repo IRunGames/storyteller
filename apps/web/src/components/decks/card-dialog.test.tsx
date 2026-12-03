@@ -20,8 +20,7 @@ const deck = (over: Partial<Deck> = {}): Deck => ({
   spentReturnsDirectly: false,
   statBlockNeeds: [],
   order: {
-    sortByTags: false,
-    sortTags: [],
+    groupBy: [],
     sortColumn: "title",
     sortDescending: false,
   },
@@ -71,12 +70,9 @@ const NEEDS: NeedStats[] = [
 
 let needs: NeedStats[] | null = NEEDS;
 const sa_listRollStats = mock.fn(
-  async (_owner: DeckOwner, _idDeck: number): Promise<NeedStats[] | null> =>
-    needs,
+  async (_owner: DeckOwner, _idDeck: number): Promise<NeedStats[] | null> => needs,
 );
-type SaveResult =
-  | { ok: true; card: DeckCardData }
-  | { ok: false; errors: FormErrors };
+type SaveResult = { ok: true; card: DeckCardData } | { ok: false; errors: FormErrors };
 const sa_saveCard = mock.fn<
   (owner: DeckOwner, input: Record<string, unknown>) => Promise<SaveResult>
 >(async () => ({ ok: true, card: card() }));
@@ -98,9 +94,7 @@ async function draw(over: { card?: DeckCardData; deck?: Deck } = {}) {
   );
   await waitFor(() => expect(sa_listRollStats.mock.callCount()).toBe(1));
   // Saving waits for the stats, so the Save button says they have come.
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled(),
-  );
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
 }
 
 describe("CardDialog rolls", () => {
@@ -191,13 +185,9 @@ describe("CardDialog rolls", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(
-      await screen.findByText(
-        "AC has no die of its own, so give the roll dice.",
-      ),
+      await screen.findByText("AC has no die of its own, so give the roll dice."),
     ).toBeVisible();
-    expect(
-      screen.getByText("Give the roll dice, a stat, or both."),
-    ).toBeVisible();
+    expect(screen.getByText("Give the roll dice, a stat, or both.")).toBeVisible();
     expect(sa_saveCard.mock.callCount()).toBe(0);
   });
 
@@ -256,9 +246,7 @@ describe("CardDialog rolls", () => {
     ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(
-      await screen.findByText(
-        "Pick a stat of a stat block this deck needs, or none.",
-      ),
+      await screen.findByText("Pick a stat of a stat block this deck needs, or none."),
     ).toBeVisible();
     expect(sa_saveCard.mock.callCount()).toBe(0);
   });
@@ -273,9 +261,7 @@ describe("CardDialog rolls", () => {
       card: card({ rolls: [{ label: "Damage", dice: "2d6", stat: "" }] }),
     });
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(
-      await screen.findByText("The server does not like these dice."),
-    ).toBeVisible();
+    expect(await screen.findByText("The server does not like these dice.")).toBeVisible();
   });
 
   it("shows a server refusal of a roll's label and stat too", async () => {
@@ -292,9 +278,7 @@ describe("CardDialog rolls", () => {
     });
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Name the roll.")).toBeVisible();
-    expect(
-      screen.getByText("Pick a stat of a stat block this deck needs, or none."),
-    ).toBeVisible();
+    expect(screen.getByText("Pick a stat of a stat block this deck needs, or none.")).toBeVisible();
   });
 
   it("while the stats load, says so beside the disabled Save, and stops once they come", async () => {
@@ -303,22 +287,13 @@ describe("CardDialog rolls", () => {
       () => new Promise<NeedStats[] | null>((resolve) => (answer = resolve)),
     );
     renderWithProviders(
-      <CardDialog
-        deck={deck()}
-        cardTypes={[]}
-        onSaved={onSaved}
-        onClose={onClose}
-      />,
+      <CardDialog deck={deck()} cardTypes={[]} onSaved={onSaved} onClose={onClose} />,
     );
-    expect(
-      await screen.findByText("Loading the stats to pick from…"),
-    ).toBeVisible();
+    expect(await screen.findByText("Loading the stats to pick from…")).toBeVisible();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
 
     answer(NEEDS);
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled(),
-    );
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
     expect(screen.queryByText("Loading the stats to pick from…")).toBeNull();
   });
 
@@ -348,9 +323,7 @@ describe("CardDialog rolls", () => {
         rolls: [{ label: "Strike", dice: "", stat: "attack.damage" }],
       }),
     });
-    expect(
-      screen.getByText("The stats to pick from could not be loaded."),
-    ).toBeVisible();
+    expect(screen.getByText("The stats to pick from could not be loaded.")).toBeVisible();
     expect(screen.queryByText(/needs no stat blocks yet/)).toBeNull();
     const select = screen.getByLabelText("Roll 1 stat");
     expect(select).toHaveValue("attack.damage");
@@ -380,9 +353,7 @@ describe("CardDialog rolls", () => {
     });
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Keep a card to 10 rolls.")).toBeVisible();
-    expect(
-      screen.getByText("Pick a stat of a stat block this deck needs, or none."),
-    ).toBeVisible();
+    expect(screen.getByText("Pick a stat of a stat block this deck needs, or none.")).toBeVisible();
     expect(sa_saveCard.mock.callCount()).toBe(0);
   });
 
@@ -391,12 +362,8 @@ describe("CardDialog rolls", () => {
     const user = userEvent.setup();
     await draw();
     await user.click(screen.getByRole("button", { name: "Add roll" }));
-    const group = within(screen.getByLabelText("Roll 1 stat")).getByRole(
-      "group",
-    );
-    expect(
-      within(group).getByRole("option", { name: "No stats to pick" }),
-    ).toBeDisabled();
+    const group = within(screen.getByLabelText("Roll 1 stat")).getByRole("group");
+    expect(within(group).getByRole("option", { name: "No stats to pick" })).toBeDisabled();
   });
 
   it("treats a stat list that could not be read as no needs", async () => {

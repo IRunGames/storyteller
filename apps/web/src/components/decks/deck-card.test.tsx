@@ -15,8 +15,7 @@ const deck = (over: Partial<Deck> = {}): Deck => ({
   spentReturnsDirectly: false,
   statBlockNeeds: [],
   order: {
-    sortByTags: true,
-    sortTags: [],
+    groupBy: ["card_type", "property:level"],
     sortColumn: "title",
     sortDescending: false,
   },
@@ -33,16 +32,12 @@ describe("DeckCard", () => {
   it("shows the deck's name, kind, text, order and card count", () => {
     renderWithProviders(<DeckCard deck={deck()} />);
     const card = screen.getByRole("article", { name: "Basic D&D Spells" });
-    expect(
-      within(card).getByRole("heading", { name: "Basic D&D Spells" }),
-    ).toBeInTheDocument();
+    expect(within(card).getByRole("heading", { name: "Basic D&D Spells" })).toBeInTheDocument();
     expect(within(card).getByText("Supply")).toBeInTheDocument();
     expect(
-      within(card).getByText(
-        "Every spell a cleric, magic-user or druid casts.",
-      ),
+      within(card).getByText("Every spell a cleric, magic-user or druid casts."),
     ).toBeInTheDocument();
-    expect(within(card).getByText("By tags, then Title")).toBeInTheDocument();
+    expect(within(card).getByText("Grouped by Card type › Level, then Title")).toBeInTheDocument();
     expect(within(card).getByText("201 cards")).toBeInTheDocument();
     expect(within(card).queryByText("Spent cards return directly")).toBeNull();
     expect(within(card).queryByRole("link")).toBeNull();
@@ -72,9 +67,7 @@ describe("DeckCard", () => {
     const card = screen.getByRole("article", { name: "Basic D&D Spells" });
     within(card).getByRole("button", { name: "Remove from set" }).click();
     expect(pressed).toEqual(["action"]);
-    expect(
-      within(card).getByRole("link", { name: "Open Basic D&D Spells" }),
-    ).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "Open Basic D&D Spells" })).toBeInTheDocument();
   });
 
   it("says when a Supply's spent cards return directly, and counts one card or none", () => {
@@ -84,9 +77,7 @@ describe("DeckCard", () => {
     expect(screen.getByText("Spent cards return directly")).toBeInTheDocument();
     expect(screen.getByText("1 card")).toBeInTheDocument();
     unmount();
-    renderWithProviders(
-      <DeckCard deck={deck({ kind: "STANDARD", cardCount: 0 })} />,
-    );
+    renderWithProviders(<DeckCard deck={deck({ kind: "STANDARD", cardCount: 0 })} />);
     expect(screen.getByText("Standard")).toBeInTheDocument();
     expect(screen.getByText("No cards")).toBeInTheDocument();
   });
@@ -123,9 +114,10 @@ describe("DeckCard", () => {
 
   it("links the whole card when given somewhere to go", () => {
     renderWithProviders(<DeckCard deck={deck()} href="/admin/decks?deck=1" />);
-    expect(
-      screen.getByRole("link", { name: "Open Basic D&D Spells" }),
-    ).toHaveAttribute("href", "/admin/decks?deck=1");
+    expect(screen.getByRole("link", { name: "Open Basic D&D Spells" })).toHaveAttribute(
+      "href",
+      "/admin/decks?deck=1",
+    );
   });
 });
 
@@ -133,18 +125,14 @@ describe("DeckCardGrid", () => {
   it("draws a card for each deck, linked where hrefFor says", () => {
     renderWithProviders(
       <DeckCardGrid
-        decks={[
-          deck({ idDeck: 1, name: "Spells" }),
-          deck({ idDeck: 2, name: "Potions" }),
-        ]}
+        decks={[deck({ idDeck: 1, name: "Spells" }), deck({ idDeck: 2, name: "Potions" })]}
         hrefFor={(one) => `/decks?deck=${one.idDeck}`}
       />,
     );
-    expect(
-      screen
-        .getAllByRole("article")
-        .map((card) => card.getAttribute("aria-label")),
-    ).toEqual(["Spells", "Potions"]);
+    expect(screen.getAllByRole("article").map((card) => card.getAttribute("aria-label"))).toEqual([
+      "Spells",
+      "Potions",
+    ]);
     expect(screen.getByRole("link", { name: "Open Potions" })).toHaveAttribute(
       "href",
       "/decks?deck=2",

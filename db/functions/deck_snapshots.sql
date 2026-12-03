@@ -7,10 +7,12 @@ design's row and a story deck's, so the copy function, the update actions and
 the tests all build a snapshot the same way.
 
 - deck_settings_snapshot(deck_designs | decks): name, description,
-  source_text, source_link, kind, spent_returns_directly, sort_by_tags,
-  sort_tags, sort_column, sort_descending, stat_block_needs. A copy made
-  before source_text and source_link were added has neither key, which
-  Update reads as null, what the design held then.
+  source_text, source_link, kind, spent_returns_directly, group_by,
+  sort_column, sort_descending, stat_block_needs. A copy made before
+  source_text and source_link were added has neither key, which Update reads
+  as null, what the design held then. group_by took the place of
+  sort_by_tags and sort_tags, and the migration that made it rewrote every
+  copy's snapshot to match.
 - card_snapshot(card_designs | deck_cards): title, description, kind, tags,
   id_card_type, copies, counter_max, is_selectable, face_image_url,
   sort_order, rolls, properties. id_card_type is the row's own: a design
@@ -42,8 +44,7 @@ SELECT jsonb_build_object(
                'source_link', deck.source_link,
                'kind', deck.kind,
                'spent_returns_directly', deck.spent_returns_directly,
-               'sort_by_tags', deck.sort_by_tags,
-               'sort_tags', deck.sort_tags,
+               'group_by', deck.group_by,
                'sort_column', deck.sort_column,
                'sort_descending', deck.sort_descending,
                'stat_block_needs', deck.stat_block_needs)
@@ -61,8 +62,7 @@ SELECT jsonb_build_object(
                'source_link', deck.source_link,
                'kind', deck.kind,
                'spent_returns_directly', deck.spent_returns_directly,
-               'sort_by_tags', deck.sort_by_tags,
-               'sort_tags', deck.sort_tags,
+               'group_by', deck.group_by,
                'sort_column', deck.sort_column,
                'sort_descending', deck.sort_descending,
                'stat_block_needs', deck.stat_block_needs)

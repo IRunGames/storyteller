@@ -30,8 +30,7 @@ const settings = (name: string, over: Snapshot = {}): Snapshot => ({
   description: null,
   kind: "STANDARD",
   spent_returns_directly: false,
-  sort_by_tags: true,
-  sort_tags: [],
+  group_by: [],
   sort_column: "title",
   sort_descending: false,
   stat_block_needs: [],
@@ -387,6 +386,20 @@ describe("deckUpdateItems", () => {
       dealt: 0,
       following: 0,
     });
+  });
+
+  it("offers the design's new groupings as a settings change, in the snapshot functions' order", () => {
+    const design = designV4({
+      settings: settings("Basic D&D Spells", { group_by: ["card_type", "property:level"] }),
+    });
+    expect(deckUpdateItems(clericCopy(), design)[0]?.fields).toEqual([
+      {
+        field: "group_by",
+        designThen: [],
+        designNow: ["card_type", "property:level"],
+        yours: [],
+      },
+    ]);
   });
 
   it("leaves design settings unticked on a copy renamed by its storyteller, and lists the name it would undo", () => {

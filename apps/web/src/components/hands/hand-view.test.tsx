@@ -10,8 +10,7 @@ import type { HandDeck } from "@/lib/hands";
 import type { Deck } from "@/components/decks/actions";
 
 const order = {
-  sortByTags: false,
-  sortTags: [],
+  groupBy: [],
   sortColumn: "title" as const,
   sortDescending: false,
 };
@@ -182,6 +181,34 @@ describe("HandView", () => {
     expect(screen.queryByRole("heading", { name: "Abilities" })).toBeNull();
     const titles = screen.getAllByText(/^(Alpha|Sword)$/).map((e) => e.textContent);
     expect(titles).toEqual(["Alpha", "Alpha", "Sword"]);
+  });
+
+  it("shows a deck's cards under its group headings, in order, and no headings without groupings", () => {
+    const grouped: HandDeck = {
+      ...home,
+      order: { ...home.order, groupBy: ["property:level"] },
+    };
+    renderHand(
+      hand({
+        decks: [grouped, other],
+        cards: [
+          card({ idCard: 1, idDeck: 1, title: "Fireball", properties: { level: 3 } }),
+          card({ idCard: 2, idDeck: 1, title: "Sleep", properties: { level: 1 } }),
+          card({ idCard: 3, idDeck: 2, title: "Sword" }),
+        ],
+      }),
+    );
+    const headed = screen
+      .getAllByRole("group")
+      .map((group) => group.getAttribute("aria-label"))
+      .filter((label) => label?.startsWith("Level"));
+    expect(headed).toEqual(["Level 1", "Level 3"]);
+    const first = screen.getByRole("group", { name: "Level 1" });
+    expect(within(first).getByRole("group", { name: "Sleep" })).toBeInTheDocument();
+    // Loot has no groupings: its card sits under the deck's name alone.
+    expect(
+      screen.getByRole("group", { name: "Sword" }).parentElement?.closest("[aria-label^='Level']"),
+    ).toBeNull();
   });
 
   it("Tap calls sa_setCardTapped and redraws from the returned hand", async () => {

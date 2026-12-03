@@ -43,9 +43,7 @@ describe("chooseDraw", () => {
   });
 
   it("never exhausts an unlimited deck card", () => {
-    expect(chooseDraw([{ idDeckCard: 7, left: null }], 4, zero)).toEqual([
-      7, 7, 7, 7,
-    ]);
+    expect(chooseDraw([{ idDeckCard: 7, left: null }], 4, zero)).toEqual([7, 7, 7, 7]);
   });
 
   it("never chooses a deck card with none left", () => {
@@ -99,11 +97,11 @@ const card = (title: string, idDeck: number): C => ({
   copies: null,
   counterMax: null,
   createdAt: new Date("2026-01-01T00:00:00Z"),
+  properties: {},
 });
 
 const order = (over: Partial<DeckOrder> = {}): DeckOrder => ({
-  sortByTags: false,
-  sortTags: [],
+  groupBy: [],
   sortColumn: "title",
   sortDescending: false,
   ...over,
@@ -127,11 +125,7 @@ describe("groupHandCards", () => {
 
   it("orders the others by deck name", () => {
     const decks = [deck(1, "Mid"), deck(2, "Zulu"), deck(3, "Alpha")];
-    const groups = groupHandCards(
-      [card("a", 1), card("b", 2), card("c", 3)],
-      decks,
-      null,
-    );
+    const groups = groupHandCards([card("a", 1), card("b", 2), card("c", 3)], decks, null);
     expect(groups.map((g) => g.deck.name)).toEqual(["Alpha", "Mid", "Zulu"]);
   });
 

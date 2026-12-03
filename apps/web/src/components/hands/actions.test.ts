@@ -732,6 +732,20 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
     });
   });
 
+  it("a pick list carries each card's search text, its properties' values included", async () => {
+    const d = await dealDeck("SUPPLY", [{ title: "Pick Searched", copies: 2 }]);
+    await db
+      .update(tables.deckCards)
+      .set({ properties: { school: "Evocation", link: "https://rules.example.test/x" } })
+      .where(eq(tables.deckCards.idDeckCard, d.deckCards[0].idDeckCard));
+    const hand = await make({ idElement: myElement }, "Fixture pick search", { idDeck: d.idDeck });
+    const list = await actions.sa_getPickList(hand.idHand, d.idDeck);
+    const [entry] = list?.deckCards ?? [];
+    expect(entry.searchText).toContain("Pick Searched");
+    expect(entry.searchText).toContain("Evocation");
+    expect(entry.searchText).not.toContain("example.test");
+  });
+
   it("lists a Supply's card without a limit as unlimited, not as none left", async () => {
     const d = await dealDeck("SUPPLY", [
       { title: "Pick Unlimited", copies: null },

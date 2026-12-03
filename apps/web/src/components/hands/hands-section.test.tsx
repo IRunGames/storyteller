@@ -9,8 +9,7 @@ import type { HandDeck } from "@/lib/hands";
 import type { Deck } from "@/components/decks/actions";
 
 const order = {
-  sortByTags: false,
-  sortTags: [],
+  groupBy: [],
   sortColumn: "title" as const,
   sortDescending: false,
 };

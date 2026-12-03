@@ -14,8 +14,7 @@ const DESIGNS: DeckOwner = { design: true };
 const STORY: DeckOwner = { idStory: 4 };
 
 const order = (over: Partial<DeckOrder> = {}): DeckOrder => ({
-  sortByTags: false,
-  sortTags: [],
+  groupBy: [],
   sortColumn: "title",
   sortDescending: false,
   ...over,
@@ -188,6 +187,8 @@ const sa_listRollStats = mock.fn(
 );
 
 let DeckEditor: typeof import("./deck-editor").DeckEditor;
+let UserPreferencesProvider: typeof import("@/components/preferences/user-preferences-provider").UserPreferencesProvider;
+const sa_setUserPreference = mock.fn(async (_input: unknown) => ({ ok: true as const }));
 
 describe("DeckEditor", () => {
   before(async () => {
@@ -231,6 +232,11 @@ describe("DeckEditor", () => {
     mock.module("@/components/uploads/holder-pictures", {
       namedExports: { HolderPictures: () => <p>Pictures stub</p> },
     });
+    mock.module("@/components/preferences/actions", {
+      namedExports: { sa_setUserPreference },
+    });
+    ({ UserPreferencesProvider } =
+      await import("@/components/preferences/user-preferences-provider"));
     ({ DeckEditor } = await import("./deck-editor"));
   });
 
@@ -258,6 +264,7 @@ describe("DeckEditor", () => {
     ]) {
       fn.mock.resetCalls();
     }
+    sa_setUserPreference.mock.resetCalls();
     deckUpdate = null;
     statBlockChoices = [DND, PALLADIUM];
     sa_saveCard.mock.mockImplementation(async () => ({
@@ -275,15 +282,20 @@ describe("DeckEditor", () => {
   }
 
   const renderEditor = (decks: Deck[], props: Partial<Parameters<typeof DeckEditor>[0]> = {}) =>
-    renderWithProviders(<DeckEditor owner={DESIGNS} decks={decks} {...props} />);
+    renderWithProviders(
+      <UserPreferencesProvider preferences={{}}>
+        <DeckEditor owner={DESIGNS} decks={decks} {...props} />
+      </UserPreferencesProvider>,
+    );
 
-  /** The titles in the card table's first column, in row order. */
+  /** The titles in the card table's first column, in row order, past the headings. */
   async function titles() {
     const table = await screen.findByRole("table", { name: "Cards" });
-    const [, body] = within(table).getAllByRole("rowgroup");
-    return within(body)
-      .getAllByRole("row")
-      .map((row) => within(row).getAllByRole("cell")[0].textContent);
+    const [, ...bodies] = within(table).getAllByRole("rowgroup");
+    return bodies
+      .flatMap((body) => within(body).getAllByRole("row"))
+      .map((row) => within(row).queryAllByRole("cell")[0]?.textContent)
+      .filter((title) => title !== undefined);
   }
 
   it("shows cards in the deck's order", async () => {
@@ -588,7 +600,9 @@ describe("DeckEditor", () => {
     await titles();
     expect(screen.getAllByRole("button", { name: /^Move .* up$/ })).toHaveLength(2);
     await user.click(screen.getByRole("button", { name: "Move Bravo up" }));
-    await waitFor(() => expect(sa_moveCard.mock.calls[0]?.arguments).toEqual([DESIGNS, 2, -1]));
+    await waitFor(() =>
+      expect(sa_moveCard.mock.calls[0]?.arguments).toEqual([DESIGNS, 2, -1, true]),
+    );
 
     await user.selectOptions(screen.getByRole("combobox", { name: "Deck" }), "Titled");
     await waitFor(() => expect(sa_getDeck.mock.calls.at(-1)?.arguments).toEqual([DESIGNS, 2]));
@@ -596,15 +610,15 @@ describe("DeckEditor", () => {
     expect(screen.queryByRole("button", { name: /^Move / })).not.toBeInTheDocument();
   });
 
-  it("a new design starts as Sort by tags, no list, Title ascending, and saves that untouched", async () => {
+  it("a new design starts ungrouped, Title ascending, and saves that untouched", async () => {
     renderEditor([]);
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "New deck" }));
     await screen.findByRole("dialog", { name: "New deck" });
 
-    expect(screen.getByRole("switch", { name: "Sort by tags" })).toBeChecked();
-    expect(screen.queryByRole("button", { name: /^Remove / })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: /^Grouping / })).toBeNull();
     expect(screen.getByRole("combobox", { name: "Sort by" })).toHaveValue("title");
+    expect(screen.queryByRole("combobox", { name: "Sort by property" })).toBeNull();
     expect(screen.getByRole("combobox", { name: "Direction" })).toHaveValue("asc");
     // A deck that is not saved yet has no card types to keep.
     expect(screen.getByText("Card types can be added once the deck is saved.")).toBeInTheDocument();
@@ -615,12 +629,79 @@ describe("DeckEditor", () => {
     expect(sa_saveDeck.mock.calls[0].arguments[0]).toMatchObject({
       owner: DESIGNS,
       name: "Fresh",
-      sortByTags: true,
-      sortTags: [],
+      groupBy: [],
       sortColumn: "title",
       sortDescending: false,
     });
     expect(sa_saveDeck.mock.calls[0].arguments[0]).not.toHaveProperty("idDeck", expect.anything());
+  });
+
+  it("groups by card type and then a property, sorts by another property, and saves them", async () => {
+    renderEditor([]);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "New deck" }));
+    await screen.findByRole("dialog", { name: "New deck" });
+    await user.type(screen.getByLabelText("Name"), "Spells");
+
+    await user.click(screen.getByRole("button", { name: "Add grouping" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Grouping 1" }), "card_type");
+    await user.click(screen.getByRole("button", { name: "Add grouping" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Grouping 2" }), "property");
+    await user.type(screen.getByRole("combobox", { name: "Grouping 2 property" }), "level");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Sort by" }), "property");
+    await user.type(screen.getByRole("combobox", { name: "Sort by property" }), "range");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(sa_saveDeck.mock.callCount()).toBe(1));
+    expect(sa_saveDeck.mock.calls[0].arguments[0]).toMatchObject({
+      groupBy: ["card_type", "property:level"],
+      sortColumn: "property:range",
+    });
+  });
+
+  it("moves and removes a grouping, and adds no more than three", async () => {
+    const d = deck({ order: order({ groupBy: ["card_type", "kind", "property:level"] }) });
+    show([d], []);
+    renderEditor([d]);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Edit Abilities" }));
+    await screen.findByRole("dialog", { name: "Edit deck" });
+
+    expect(screen.queryByRole("button", { name: "Add grouping" })).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Grouping 3 property" })).toHaveValue("level");
+    await user.click(screen.getByRole("button", { name: "Move grouping 2 up" }));
+    await user.click(screen.getByRole("button", { name: "Remove grouping 3" }));
+    expect(screen.getByRole("button", { name: "Add grouping" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(sa_saveDeck.mock.callCount()).toBe(1));
+    expect(sa_saveDeck.mock.calls[0].arguments[0]).toMatchObject({
+      groupBy: ["kind", "card_type"],
+    });
+  });
+
+  it("a property grouping needs its key, and a refusal of the groupings shows on them", async () => {
+    const d = deck();
+    show([d], []);
+    sa_saveDeck.mock.mockImplementationOnce(async () => ({
+      ok: false,
+      errors: { groupBy: "Group by at most 3 fields." },
+    }));
+    renderEditor([d]);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Edit Abilities" }));
+    await screen.findByRole("dialog", { name: "Edit deck" });
+
+    await user.click(screen.getByRole("button", { name: "Add grouping" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Grouping 1" }), "property");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("combobox", { name: "Grouping 1 property" })).toBeInvalid();
+    expect(sa_saveDeck.mock.callCount()).toBe(0);
+
+    await user.type(screen.getByRole("combobox", { name: "Grouping 1 property" }), "level");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sa_saveDeck.mock.callCount()).toBe(1));
+    expect(await screen.findByText("Group by at most 3 fields.")).toBeInTheDocument();
   });
 
   it("a new design stays open once saved, so its card types can be added", async () => {
@@ -681,22 +762,16 @@ describe("DeckEditor", () => {
     expect(screen.getByRole("combobox", { name: "Kind" })).toBeInvalid();
   });
 
-  it("up and down stop at the edge of a tag group, where a swap would show nothing", async () => {
-    const d = deck({
-      order: order({
-        sortByTags: true,
-        sortTags: ["fire"],
-        sortColumn: "sort_order",
-      }),
-    });
+  it("up and down stop at the edge of a group, where a swap would show nothing", async () => {
+    const d = deck({ order: order({ groupBy: ["property:school"], sortColumn: "sort_order" }) });
     // As sa_getDeck sends them: the fire group first, then the rest.
     show(
       [d],
       [
-        card({ id: 1, title: "Alpha", tags: ["fire"], sortOrder: 1 }),
-        card({ id: 2, title: "Bravo", tags: ["fire"], sortOrder: 2 }),
-        card({ id: 3, title: "Charlie", tags: [], sortOrder: 3 }),
-        card({ id: 4, title: "Delta", tags: [], sortOrder: 4 }),
+        card({ id: 1, title: "Alpha", properties: { school: "fire" }, sortOrder: 1 }),
+        card({ id: 2, title: "Bravo", properties: { school: "fire" }, sortOrder: 2 }),
+        card({ id: 3, title: "Charlie", properties: { school: "ice" }, sortOrder: 3 }),
+        card({ id: 4, title: "Delta", properties: { school: "ice" }, sortOrder: 4 }),
       ],
     );
     renderEditor([d]);
@@ -716,6 +791,65 @@ describe("DeckEditor", () => {
     expect(sa_moveCard.mock.callCount()).toBe(0);
     await user.click(button("Move Alpha down"));
     await waitFor(() => expect(sa_moveCard.mock.callCount()).toBe(1));
+    expect(sa_moveCard.mock.calls[0].arguments.slice(1)).toEqual([1, 1, true]);
+  });
+
+  describe("groups", () => {
+    const grouped = () =>
+      deck({ order: order({ groupBy: ["property:level"], sortColumn: "sort_order" }) });
+    const spells = [
+      card({ id: 1, title: "Sleep", properties: { level: 1 }, sortOrder: 4 }),
+      card({ id: 2, title: "Bless", properties: { level: 1 }, sortOrder: 1 }),
+      card({ id: 3, title: "Fireball", properties: { level: 3 }, sortOrder: 2 }),
+      card({ id: 4, title: "Cantrip", sortOrder: 3 }),
+    ];
+    /** The card table's groups by their headings, in order. */
+    const headings = async () => {
+      const table = await screen.findByRole("table", { name: "Cards" });
+      return within(table)
+        .getAllByRole("rowgroup")
+        .map((group) => group.getAttribute("aria-label"))
+        .filter(Boolean);
+    };
+
+    it("shows each group of cards under its heading, in order", async () => {
+      const d = grouped();
+      show([d], spells);
+      renderEditor([d]);
+      expect(await headings()).toEqual(["Level 1", "Level 3", "No level"]);
+      expect(await titles()).toEqual(["Bless", "Sleep", "Fireball", "Cantrip"]);
+    });
+
+    it("Filter hides a value's cards and its heading", async () => {
+      const d = grouped();
+      show([d], spells);
+      renderEditor([d]);
+      await titles();
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: /^Filter/ }));
+      await user.click(await screen.findByRole("checkbox", { name: /^Level 1/ }));
+      await waitFor(async () => expect(await headings()).toEqual(["Level 3", "No level"]));
+      expect(await titles()).toEqual(["Fireball", "Cantrip"]);
+      expect(sa_setUserPreference.mock.callCount()).toBe(1);
+    });
+
+    it("Ungroup lists every card by the sort field alone, and moves follow that list", async () => {
+      const d = grouped();
+      show([d], spells);
+      renderEditor([d]);
+      await titles();
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: "Ungroup" }));
+      await waitFor(async () => expect(await headings()).toEqual([]));
+      expect(await titles()).toEqual(["Bless", "Fireball", "Cantrip", "Sleep"]);
+      expect(screen.getByRole("button", { name: "Move Cantrip down" })).not.toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+      await user.click(screen.getByRole("button", { name: "Move Cantrip down" }));
+      await waitFor(() => expect(sa_moveCard.mock.callCount()).toBe(1));
+      expect(sa_moveCard.mock.calls[0].arguments.slice(1)).toEqual([4, 1, false]);
+    });
   });
 
   describe("the deck's version and where it came from", () => {

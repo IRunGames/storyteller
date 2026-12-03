@@ -3,7 +3,7 @@
 import { and, asc, eq, inArray, isNull, max, ne } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
-import { readDeckCards, type DeckCardData, type Tx } from "@/db/decks";
+import { readCardSearchTexts, readDeckCards, type DeckCardData, type Tx } from "@/db/decks";
 import {
   deckCardsLeft,
   deckDiscard,
@@ -522,15 +522,16 @@ export async function sa_addHandFromTemplate(
 
 /**
  * One of the hand's story's decks for Pick: its deck cards in the deck's order
- * with the copies left of each, and its discard pile; null when the hand is
- * not the caller's or the deck is not one of the story's own.
+ * with the copies left of each and the text Pick searches (readCardSearchTexts),
+ * and its discard pile; null when the hand is not the caller's or the deck is
+ * not one of the story's own.
  */
 export async function sa_getPickList(
   idHand: number,
   idDeck: number,
 ): Promise<{
   deck: HandDeck;
-  deckCards: { deckCard: DeckCardData; left: number | null }[];
+  deckCards: { deckCard: DeckCardData; left: number | null; searchText: string }[];
   discard: HandCard[];
 } | null> {
   const user = await requireAccount();
@@ -541,16 +542,18 @@ export async function sa_getPickList(
   if (!owned) return null;
   const deck = await readHandDeck(owned.idStory, deckId.data);
   if (!deck) return null;
-  const [rows, left, discard] = await Promise.all([
+  const [rows, left, discard, texts] = await Promise.all([
     readDeckCards({ idStory: owned.idStory }, deck.idDeck),
     deckCardsLeft(owned.idStory, deck.idDeck),
     deckDiscard(owned.idStory, deck.idDeck),
+    readCardSearchTexts({ idStory: owned.idStory }, deck.idDeck),
   ]);
   const leftBy = new Map(left.map((card) => [card.idDeckCard, card.left]));
   // A card without a limit is left as null, so `??` would read it as none.
   const listed = sortCards(rows, deck.order).map((deckCard) => ({
     deckCard,
     left: leftBy.has(deckCard.id) ? (leftBy.get(deckCard.id) ?? null) : 0,
+    searchText: texts.get(deckCard.id) ?? deckCard.title,
   }));
   return { deck, deckCards: listed, discard };
 }

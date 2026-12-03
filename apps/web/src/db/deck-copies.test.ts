@@ -58,8 +58,7 @@ const SETTINGS_KEYS = [
   "source_link",
   "kind",
   "spent_returns_directly",
-  "sort_by_tags",
-  "sort_tags",
+  "group_by",
   "sort_column",
   "sort_descending",
   "stat_block_needs",
@@ -117,6 +116,18 @@ function copySetsMigration(): string {
 // snapshots an empty stat_block_needs.
 function fillNeedsMigration(): string {
   return upSection("_fill_stat_block_needs_in_copy_snapshots.sql");
+}
+
+// The up section of the migration that moved decks from sort tags to
+// groupings (Review Focus 1 of docs/superpowers/plans/2026-12-02-card-groupings.md).
+function moveSortTagsMigration(): string {
+  return upSection("_move_deck_sort_tags_to_group_by.sql");
+}
+
+// The up sections of the two migrations that added the card tables'
+// properties to their search text, in the order they run.
+function cardSearchMigrations(): string {
+  return upSection("_update_card_designs_search.sql") + upSection("_update_deck_cards_search.sql");
 }
 
 function upSection(suffix: string): string {
@@ -260,8 +271,7 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
         sourceLink: "https://example.com/rules-cyclopedia.pdf",
         kind: "SUPPLY",
         spentReturnsDirectly: true,
-        sortByTags: false,
-        sortTags: ["level 2", "level 1"],
+        groupBy: ["card_type", "property:range"],
         sortColumn: "sort_order",
         sortDescending: true,
       },
@@ -770,8 +780,7 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
       source_link: "https://example.com/rules-cyclopedia.pdf",
       kind: "SUPPLY",
       spent_returns_directly: true,
-      sort_by_tags: false,
-      sort_tags: ["level 2", "level 1"],
+      group_by: ["card_type", "property:range"],
       sort_column: "sort_order",
       sort_descending: true,
       stat_block_needs: [],
@@ -857,8 +866,7 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
       description: design.description,
       kind: design.kind,
       spentReturnsDirectly: design.spentReturnsDirectly,
-      sortByTags: design.sortByTags,
-      sortTags: design.sortTags,
+      groupBy: design.groupBy,
       sortColumn: design.sortColumn,
       sortDescending: design.sortDescending,
       idCreatedByUser: suite.testUser,
@@ -944,8 +952,7 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
         sourceLink: "https://example.com/rules-cyclopedia.pdf",
         kind: "SUPPLY",
         spentReturnsDirectly: true,
-        sortByTags: false,
-        sortTags: ["level 2", "level 1"],
+        groupBy: ["card_type", "property:range"],
         sortColumn: "sort_order",
         sortDescending: true,
         statBlockNeeds: needs,
@@ -1020,7 +1027,7 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     await editDesign(design, async (tx) => {
       await tx
         .update(tables.deckDesigns)
-        .set({ name: "Rich design, renamed", kind: "STANDARD", sortTags: [] })
+        .set({ name: "Rich design, renamed", kind: "STANDARD", groupBy: [] })
         .where(eq(tables.deckDesigns.idDeckDesign, design));
       await tx
         .update(tables.cardDesigns)
@@ -1123,6 +1130,154 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
   });
 
   // ---- Copying systems' sets into existing stories ---------------------
+
+  it("the groupings migration moves an untouched copy to its design's groups, keeps a changed one's sort, and moves no version", async () => {
+    const up = moveSortTagsMigration();
+    const mine = pair!.mine;
+    type Row = {
+      id: number;
+      groupBy: string[];
+      sortColumn: string;
+      snapshot: Snapshot;
+      version: number;
+      editedAt: string;
+      designVersion: number | null;
+      matchesDesign: boolean | null;
+    };
+    await rolledBack(async (tx) => {
+      // The tables as they stood before the migration: the sort tag columns
+      // back, and the seeded Palladium Wizard Spells design (-2) with no
+      // groups and its level tags. The version trigger is off for the setup,
+      // so the design's edited_at is not stamped now() and a version the
+      // migration raised would show.
+      await tx.execute(
+        sql.raw(`
+          ALTER TABLE deck_designs ADD COLUMN sort_by_tags boolean NOT NULL DEFAULT true,
+                                   ADD COLUMN sort_tags text[] NOT NULL DEFAULT '{}';
+          ALTER TABLE decks ADD COLUMN sort_by_tags boolean NOT NULL DEFAULT true,
+                            ADD COLUMN sort_tags text[] NOT NULL DEFAULT '{}';
+          ALTER TABLE deck_designs DISABLE TRIGGER tr_bu_deck_designs_version;
+          UPDATE deck_designs
+          SET group_by = '{}', sort_by_tags = true, sort_tags = '{level 1,legend}',
+              sort_column = 'title', sort_descending = false
+          WHERE id_deck_design = -2;
+          ALTER TABLE deck_designs ENABLE TRIGGER tr_bu_deck_designs_version;`),
+      );
+      // Its settings snapshot as copies took it then, in the old keys.
+      const oldSnapshot = sql`(deck_settings_snapshot(ds) - 'group_by')
+          || jsonb_build_object('sort_by_tags', true, 'sort_tags', '["level 1", "legend"]'::jsonb)`;
+      const copy = async (name: string, idDeckDesign: number | null, sortColumn: string) => {
+        const { rows } = await tx.execute<{ id: number }>(sql`
+            insert into decks (id_story, id_deck_design, deck_design_version, name, description,
+                               kind, spent_returns_directly, sort_by_tags, sort_tags, sort_column,
+                               sort_descending, stat_block_needs, source_text, source_link,
+                               source_snapshot, version, edited_at)
+            select ${mine}, ${idDeckDesign}, ds.version, ${name}, ds.description,
+                   ds.kind::text::decks_kind, ds.spent_returns_directly, true,
+                   '{level 1,legend}', ${sortColumn}, false, ds.stat_block_needs, ds.source_text,
+                   ds.source_link, ${oldSnapshot}, 3, '2026-01-01T00:00:00Z'
+            from deck_designs ds where ds.id_deck_design = -2
+            returning id_deck as id`);
+        return rows[0].id;
+      };
+      const untouched = await copy("Groupings migration, untouched", -2, "title");
+      const changed = await copy("Groupings migration, re-sorted", -2, "card_type");
+      const orphan = await copy("Groupings migration, design gone", null, "title");
+      const ids = [untouched, changed, orphan];
+
+      const read = async () => {
+        const { rows } = await tx.execute<Row>(sql`
+            select d.id_deck as id, d.group_by as "groupBy", d.sort_column as "sortColumn",
+                   d.source_snapshot as snapshot, d.version, d.edited_at::text as "editedAt",
+                   d.deck_design_version as "designVersion",
+                   (d.source_snapshot = deck_settings_snapshot(ds)) as "matchesDesign"
+            from decks d left join deck_designs ds on ds.id_deck_design = d.id_deck_design
+            where d.id_deck in (${sql.raw(ids.join(", "))}) order by d.id_deck`);
+        return new Map(rows.map((row) => [row.id, row]));
+      };
+      const design = async () =>
+        (
+          await tx.execute<{ version: number; editedAt: string }>(sql`
+              select version, edited_at::text as "editedAt"
+              from deck_designs where id_deck_design = -2`)
+        ).rows[0];
+      const before = await read();
+      const designBefore = await design();
+
+      await tx.execute(sql.raw(up));
+
+      const after = await read();
+      expect(after.get(untouched)).toMatchObject({
+        groupBy: ["property:level"],
+        sortColumn: "title",
+      });
+      expect(after.get(changed)).toMatchObject({ groupBy: [], sortColumn: "card_type" });
+      expect(after.get(orphan)).toMatchObject({ groupBy: [], sortColumn: "title" });
+
+      for (const id of [untouched, changed]) {
+        const snapshot = after.get(id)!.snapshot;
+        expect(snapshot).toMatchObject({ group_by: ["property:level"], sort_column: "title" });
+        // The comparison Update makes: the design as it now stands against the
+        // copy's record of it. Equal, so no settings change is offered.
+        expect(after.get(id)!.matchesDesign).toBe(true);
+      }
+      expect(after.get(orphan)!.snapshot).toMatchObject({ group_by: [], sort_column: "title" });
+      for (const id of ids) {
+        const { snapshot, version, editedAt, designVersion } = after.get(id)!;
+        expect(snapshot).not.toHaveProperty("sort_by_tags");
+        expect(snapshot).not.toHaveProperty("sort_tags");
+        expect({ version, editedAt, designVersion }).toEqual({
+          version: before.get(id)!.version,
+          editedAt: before.get(id)!.editedAt,
+          designVersion: before.get(id)!.designVersion,
+        });
+      }
+      expect(await design()).toEqual(designBefore);
+    });
+  });
+
+  it("the search text migrations let both design cards and deck cards be found by their property values, not their web addresses", async () => {
+    const up = cardSearchMigrations();
+    const { tables } = suite;
+    const properties = { school: "Quorbian", source_link: "https://example.com/quorbian" };
+    await rolledBack(async (tx) => {
+      // The search text as it stood before the migration: title,
+      // description and tags.
+      await tx.execute(
+        sql.raw(`
+          ALTER TABLE card_designs DROP COLUMN search_text;
+          ALTER TABLE deck_cards DROP COLUMN search_text;
+          UPDATE _tables SET search_fields = '{title,description,tags}'
+          WHERE table_name IN ('card_designs', 'deck_cards');
+          CALL _p_update_tables_search_fields();`),
+      );
+      const [{ id: idDesign }] = await tx
+        .insert(tables.deckDesigns)
+        .values({ name: "Search text fixture" })
+        .returning({ id: tables.deckDesigns.idDeckDesign });
+      const idCardDesign = await addCardDesign(tx, idDesign, { properties });
+      const [{ id: idDeck }] = await tx
+        .insert(tables.decks)
+        .values({ idStory: pair!.mine, name: "Search text fixture" })
+        .returning({ id: tables.decks.idDeck });
+      const idDeckCard = await addDeckCard(tx, idDeck, { properties });
+
+      await tx.execute(sql.raw(up));
+
+      const found = async (term: string) => {
+        const { rows } = await tx.execute<{ designCard: boolean; deckCard: boolean }>(sql`
+            select exists (select 1 from card_designs
+                           where id_card_design = ${idCardDesign}
+                             and search_text ilike ${`%${term}%`}) as "designCard",
+                   exists (select 1 from deck_cards
+                           where id_deck_card = ${idDeckCard}
+                             and search_text ilike ${`%${term}%`}) as "deckCard"`);
+        return rows[0];
+      };
+      expect(await found("quorbian")).toEqual({ designCard: true, deckCard: true });
+      expect(await found("example.com")).toEqual({ designCard: false, deckCard: false });
+    });
+  });
 
   it("the copy migration's statement, run twice, copies each system's set into its stories once", async () => {
     const up = copySetsMigration();

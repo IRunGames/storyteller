@@ -51,12 +51,12 @@ BEGIN
     END IF;
 
     INSERT INTO decks (id_story, id_deck_design, deck_design_version, name, description,
-                       source_text, source_link, kind, spent_returns_directly, sort_by_tags,
-                       sort_tags, sort_column, sort_descending, stat_block_needs,
+                       source_text, source_link, kind, spent_returns_directly, group_by,
+                       sort_column, sort_descending, stat_block_needs,
                        source_snapshot, id_created_by_user, id_updated_by_user)
     VALUES (p_id_story, design.id_deck_design, design.version, design.name, design.description,
             design.source_text, design.source_link, design.kind::text::decks_kind,
-            design.spent_returns_directly, design.sort_by_tags, design.sort_tags,
+            design.spent_returns_directly, design.group_by,
             design.sort_column, design.sort_descending, design.stat_block_needs,
             deck_settings_snapshot(design), p_id_user, p_id_user)
     RETURNING id_deck INTO copy_id;
