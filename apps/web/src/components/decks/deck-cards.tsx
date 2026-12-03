@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Button,
+  chakra,
+  Grid,
   HStack,
   Input,
   InputGroup,
@@ -11,7 +13,15 @@ import {
   Table,
   Text,
 } from "@chakra-ui/react";
-import { ChevronDown, ChevronUp, Pencil, Plus, RefreshCw, Search } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  Infinity as InfinityIcon,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+} from "lucide-react";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
 import { FormError } from "@/components/forms/form-error";
 import { useDebouncedSearch } from "@/hooks/use-debounced-search";
@@ -31,7 +41,7 @@ import {
 } from "./actions";
 import { CardDialog } from "./card-dialog";
 import { CardListControls } from "./card-list-controls";
-import { CardFace } from "./card-face";
+import { CardPreviewButton } from "./card-preview-button";
 import { DeckPilesBar } from "./deck-piles";
 import { DeckSourceLine, DeckVersion } from "./deck-version";
 import { DeleteWithWarning } from "./delete-with-warning";
@@ -312,62 +322,73 @@ export function DeckCards({
     };
   }
 
-  // One card's row of the table: its fields, and for an editor its buttons.
+  // One card's row of the table: its fields, its Preview for anyone, and for an editor the rest of its buttons.
   const cardRow = (card: DeckCardData) => (
     <Table.Row key={card.id}>
-      <Table.Cell>{card.title}</Table.Cell>
+      <Table.Cell whiteSpace="normal">{card.title}</Table.Cell>
       <Table.Cell>{CARD_KIND_LABELS[card.kind]}</Table.Cell>
       <Table.Cell>{card.cardTypeTitle ?? ""}</Table.Cell>
       <Table.Cell>{card.tags.join(", ")}</Table.Cell>
-      {isSupply && <Table.Cell>{card.copies ?? "Unlimited"}</Table.Cell>}
-      <Table.Cell>{card.counterMax ?? ""}</Table.Cell>
-      <Table.Cell>
-        <CardFace card={card} size="sm" />
-      </Table.Cell>
-      {canEdit && (
+      {isSupply && (
         <Table.Cell>
-          <HStack gap="0">
-            {manual && (
-              <>
-                <IconButtonWithTooltip label={`Move ${card.title} up`} {...moveProps(card, -1)}>
-                  <ChevronUp />
-                </IconButtonWithTooltip>
-                <IconButtonWithTooltip label={`Move ${card.title} down`} {...moveProps(card, 1)}>
-                  <ChevronDown />
-                </IconButtonWithTooltip>
-              </>
-            )}
-            <IconButtonWithTooltip
-              label={`Edit ${card.title}`}
-              onClick={() => setCardDialog({ card })}
-            >
-              <Pencil />
-            </IconButtonWithTooltip>
-            <DeleteWithWarning
-              noun="card"
-              thing={card.title}
-              label={`Delete ${card.title}`}
-              countOut={() => sa_cardsOutOfCard(deckOwner, card.id)}
-              onDelete={() => sa_deleteCard(deckOwner, card.id)}
-              onDeleted={() => {
-                setData((was) =>
-                  was
-                    ? {
-                        ...was,
-                        cards: was.cards.filter((one) => one.id !== card.id),
-                      }
-                    : was,
-                );
-                void reload(card.idDeck);
-              }}
-            />
-          </HStack>
+          {card.copies ?? (
+            <chakra.span display="inline-flex" role="img" aria-label="Unlimited">
+              <InfinityIcon size={16} />
+            </chakra.span>
+          )}
         </Table.Cell>
       )}
+      <Table.Cell>{card.counterMax ?? ""}</Table.Cell>
+      <Table.Cell whiteSpace="normal">{card.description ?? ""}</Table.Cell>
+      <Table.Cell>
+        {/* Three buttons to a row: Preview, Edit and Delete, and under them
+            the moves when the order is by hand, so the column stays three wide. */}
+        <Grid templateColumns="repeat(3, auto)" gap="0">
+          <CardPreviewButton card={card} />
+          {canEdit && (
+            <>
+              <IconButtonWithTooltip
+                label={`Edit ${card.title}`}
+                onClick={() => setCardDialog({ card })}
+              >
+                <Pencil />
+              </IconButtonWithTooltip>
+              <DeleteWithWarning
+                noun="card"
+                thing={card.title}
+                label={`Delete ${card.title}`}
+                countOut={() => sa_cardsOutOfCard(deckOwner, card.id)}
+                onDelete={() => sa_deleteCard(deckOwner, card.id)}
+                onDeleted={() => {
+                  setData((was) =>
+                    was
+                      ? {
+                          ...was,
+                          cards: was.cards.filter((one) => one.id !== card.id),
+                        }
+                      : was,
+                  );
+                  void reload(card.idDeck);
+                }}
+              />
+            </>
+          )}
+          {manual && (
+            <>
+              <IconButtonWithTooltip label={`Move ${card.title} up`} {...moveProps(card, -1)}>
+                <ChevronUp />
+              </IconButtonWithTooltip>
+              <IconButtonWithTooltip label={`Move ${card.title} down`} {...moveProps(card, 1)}>
+                <ChevronDown />
+              </IconButtonWithTooltip>
+            </>
+          )}
+        </Grid>
+      </Table.Cell>
     </Table.Row>
   );
   // The table's columns, for a group's heading row to span.
-  const columns = 6 + (isSupply ? 1 : 0) + (canEdit ? 1 : 0);
+  const columns = 7 + (isSupply ? 1 : 0);
 
   return (
     <Stack gap="3">
@@ -473,18 +494,20 @@ export function DeckCards({
               <Table.Root size="sm" aria-label="Cards">
                 <Table.Header>
                   <Table.Row>
-                    <Table.ColumnHeader>Title</Table.ColumnHeader>
-                    <Table.ColumnHeader>Kind</Table.ColumnHeader>
-                    <Table.ColumnHeader>Card type</Table.ColumnHeader>
-                    <Table.ColumnHeader>Tags</Table.ColumnHeader>
-                    {isSupply && <Table.ColumnHeader>Copies</Table.ColumnHeader>}
-                    <Table.ColumnHeader>Counter max</Table.ColumnHeader>
-                    <Table.ColumnHeader>Face</Table.ColumnHeader>
-                    {canEdit && (
-                      <Table.ColumnHeader>
-                        <span className="sr-only">Actions</span>
-                      </Table.ColumnHeader>
-                    )}
+                    {/* Text is the one column without a width, so it takes the
+                        table's spare width: Title has a set one its longest
+                        titles wrap in, and the others (1%) are as wide as
+                        their content, which does not wrap. */}
+                    <Table.ColumnHeader w="40">Title</Table.ColumnHeader>
+                    <Table.ColumnHeader w="1%">Kind</Table.ColumnHeader>
+                    <Table.ColumnHeader w="1%">Card type</Table.ColumnHeader>
+                    <Table.ColumnHeader w="1%">Tags</Table.ColumnHeader>
+                    {isSupply && <Table.ColumnHeader w="1%">Copies</Table.ColumnHeader>}
+                    <Table.ColumnHeader w="1%">Counter max</Table.ColumnHeader>
+                    <Table.ColumnHeader>Text</Table.ColumnHeader>
+                    <Table.ColumnHeader w="1%">
+                      <chakra.span srOnly>Actions</chakra.span>
+                    </Table.ColumnHeader>
                   </Table.Row>
                 </Table.Header>
                 {grouped ? (

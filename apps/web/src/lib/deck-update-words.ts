@@ -86,7 +86,7 @@ export function fieldLabel(group: UpdateGroup, field: string): string {
  * A field's value in words: a kind or a card order as the forms say it (the
  * groupings joined with " › ", a property sort as "Level (property)"),
  * Descending or Ascending for the direction, Yes or No for a switch, a list
- * joined, a card with no limit Unlimited (as the deck's card table says),
+ * joined, a card with no limit Unlimited (the name of the ∞ in the deck's card table),
  * and nothing at all None. A deck's needs are the stat block names joined; a
  * card's rolls are each "label: formula", joined by "; ". Other values with
  * parts of their own (a card's properties) are shown as stored.

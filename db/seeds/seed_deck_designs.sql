@@ -24,13 +24,13 @@
     -- warlock spell (levels 1 to 8, of air, earth, fire and water) of
     -- Palladium Fantasy 2e as a Supply of unlimited Static cards, their cards
     -- in seed_card_designs.sql; the warlock design's card types are the
-    -- elements (seed_s_card_types.sql). Both are grouped by their cards'
-    -- level property (numbers first, so level 10 follows level 9, then
-    -- "Legend"); the wizard's then by title, the warlock's by element (card
-    -- type) and then in Manual order, an element's spells in the book's
-    -- order. Both need Palladium's Attack stat block, whose Strike their
-    -- cards' Strike rolls add, and both are in the Palladium Fantasy 2e
-    -- system's set (seed_system_deck_designs.sql), each with a hand template
+    -- elements (seed_s_card_types.sql). The wizard's is grouped by its
+    -- cards' level property (numbers first, so level 10 follows level 9,
+    -- then "Legend"), the warlock's by element (card type) and then by
+    -- level; both sort a group's spells by title. Both need Palladium's
+    -- Attack stat block, whose Strike their cards' Strike rolls add, and
+    -- both are in the Palladium Fantasy 2e system's set
+    -- (seed_system_deck_designs.sql), each with a hand template
     -- (seed_hand_templates.sql).
     INSERT INTO deck_designs (id_deck_design, name, description, kind,
                               spent_returns_directly, group_by,
@@ -43,7 +43,7 @@
          'Palladium Fantasy RPG, 2nd Edition',
          'https://anyflip.com/tjbvk/zuqu/basic/151-200'),
         (-3, 'Palladium Warlock Spells', '', 'SUPPLY',
-         false, ARRAY['property:level', 'card_type']::text[],
-         'sort_order', false, '[{"idSystem": -90, "group": "attack"}]'::jsonb,
+         false, ARRAY['card_type', 'property:level']::text[],
+         'title', false, '[{"idSystem": -90, "group": "attack"}]'::jsonb,
          'Palladium Fantasy RPG, 2nd Edition',
          'https://anyflip.com/tjbvk/zuqu/basic/201-250');

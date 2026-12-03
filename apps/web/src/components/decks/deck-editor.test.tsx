@@ -333,6 +333,44 @@ describe("DeckEditor", () => {
     expect(await titles()).toEqual(["Bravo"]);
   });
 
+  it("Preview opens the card's face in a popover, which turns over to its properties", async () => {
+    const d = deck();
+    const source = "https://example.com/alpha";
+    show(
+      [d],
+      [
+        card({
+          id: 1,
+          title: "Alpha",
+          tags: ["fire"],
+          properties: { level: 3, source_link: source },
+        }),
+      ],
+    );
+    renderEditor([d]);
+    const user = userEvent.setup();
+
+    await titles();
+    expect(screen.queryByRole("dialog", { name: "Alpha" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Preview Alpha" }));
+    const preview = await screen.findByRole("dialog", { name: "Alpha" });
+    expect(within(preview).getByText("fire")).toBeInTheDocument();
+    expect(within(preview).queryByRole("region", { name: "Properties" })).not.toBeInTheDocument();
+
+    await user.click(within(preview).getByRole("button", { name: "Show properties" }));
+    const properties = within(preview).getByRole("region", { name: "Properties" });
+    // Sorted by name: Level, then Source link.
+    const [level, sourceLink] = within(properties).getAllByRole("definition");
+    expect(within(properties).getAllByRole("term")[0]).toHaveTextContent("Level");
+    expect(level).toHaveTextContent("3");
+    const link = within(sourceLink).getByRole("link", { name: "Open Source link" });
+    expect(link).toHaveAttribute("href", source);
+    expect(link).toHaveAttribute("target", "_blank");
+
+    await user.click(within(preview).getByRole("button", { name: "Show face" }));
+    expect(within(preview).queryByRole("region", { name: "Properties" })).not.toBeInTheDocument();
+  });
+
   it("Copies is offered only on a supply deck", async () => {
     const standard = deck({ idDeck: 1, name: "Abilities" });
     const supply = deck({ idDeck: 2, name: "Potions", kind: "SUPPLY" });

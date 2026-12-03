@@ -175,6 +175,27 @@ describe("DesignEditor", () => {
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Cleric spells");
   });
 
+  it("the Deck Details heading folds the card and opens it again, keeping what was typed", async () => {
+    renderEditor({ deck: deck(), inSets: [] });
+    await screen.findByRole("table", { name: "Cards" });
+    const user = userEvent.setup();
+
+    await user.type(screen.getByRole("textbox", { name: "Name" }), " too");
+    const details = screen.getByRole("button", { name: "Deck Details" });
+    expect(details).toHaveAttribute("aria-expanded", "true");
+
+    await user.click(details);
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: "Name" })).not.toBeInTheDocument(),
+    );
+    expect(details).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(details);
+    expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue(
+      "Basic D&D Spells too",
+    );
+  });
+
   it("a new design has no cards until saved, and its first save goes to its own page", async () => {
     held = null;
     renderEditor({ deck: null, inSets: [] });

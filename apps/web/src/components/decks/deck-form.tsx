@@ -6,6 +6,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import {
   Button,
   Card,
+  chakra,
+  Collapsible,
   Dialog,
   Field,
   Grid,
@@ -19,6 +21,7 @@ import {
   Text,
   Textarea,
 } from "@chakra-ui/react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { FormError } from "@/components/forms/form-error";
 import { toaster } from "@/components/ui/toaster";
 import { deckFieldsSchema, type DeckFields, type DeckOwner } from "@/lib/deck-schemas";
@@ -85,7 +88,8 @@ type Props = {
   onCardTypesChanged?: () => void;
   /**
    * A dialog opened over the page by default, as a story's Decks page opens
-   * it; a card in the page's flow, always open, as a design's page holds it.
+   * it; a card in the page's flow, as a design's page holds it, which its
+   * heading's chevron folds down to the heading and opens again.
    */
   variant?: "dialog" | "card";
   /** The dialog was closed; a card is never closed. */
@@ -111,6 +115,8 @@ type Props = {
  * side on a wide screen, and the card stays where it is after a save: the
  * form is reset to what was saved, so it reads as unchanged again. A new
  * deck's page goes to the deck's own page on its first save (onSaved).
+ * The card starts open; folded, its body stays mounted, so what was typed
+ * in it and not yet saved is still there when it opens again.
  */
 export function DeckForm({
   owner,
@@ -122,6 +128,8 @@ export function DeckForm({
   onClose,
 }: Props) {
   const formId = useId();
+  // As a card, whether its body is unfolded under the heading.
+  const [detailsOpen, setDetailsOpen] = useState(true);
   // The deck as last saved: the one opened, or the new one once made.
   const [saved, setSaved] = useState<Deck | null>(deck ?? null);
 
@@ -339,25 +347,52 @@ export function DeckForm({
   );
 
   if (variant === "card") {
+    // The header takes the space between it and the body below it, which
+    // the body would otherwise have on top, so a folded card keeps it too.
     return (
-      <Card.Root>
-        <Card.Header>
-          <Heading size="md">Details</Heading>
-        </Card.Header>
-        <Card.Body>
-          <Grid templateColumns={{ base: "1fr", lg: "minmax(0, 3fr) minmax(0, 2fr)" }} gap="8">
-            <Stack gap="4">
-              {settings}
-              <HStack justify="flex-end">
-                <Button type="submit" form={formId} size="sm" loading={isSubmitting}>
-                  Save details
-                </Button>
-              </HStack>
-            </Stack>
-            {cardTypes}
-          </Grid>
-        </Card.Body>
-      </Card.Root>
+      <Collapsible.Root
+        open={detailsOpen}
+        onOpenChange={(details) => setDetailsOpen(details.open)}
+        asChild
+      >
+        <Card.Root>
+          <Card.Header pb="6">
+            <Heading size="md">
+              <Collapsible.Trigger asChild>
+                <chakra.button
+                  type="button"
+                  display="inline-flex"
+                  alignItems="center"
+                  gap="2"
+                  cursor="pointer"
+                  rounded="sm"
+                  _focusVisible={{ outline: "2px solid", outlineColor: "colorPalette.focusRing" }}
+                >
+                  <chakra.span display="inline-flex" aria-hidden>
+                    {detailsOpen ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
+                  </chakra.span>
+                  Deck Details
+                </chakra.button>
+              </Collapsible.Trigger>
+            </Heading>
+          </Card.Header>
+          <Collapsible.Content>
+            <Card.Body pt="0">
+              <Grid templateColumns={{ base: "1fr", lg: "minmax(0, 3fr) minmax(0, 2fr)" }} gap="8">
+                <Stack gap="4">
+                  {settings}
+                  <HStack justify="flex-end">
+                    <Button type="submit" form={formId} size="sm" loading={isSubmitting}>
+                      Save details
+                    </Button>
+                  </HStack>
+                </Stack>
+                {cardTypes}
+              </Grid>
+            </Card.Body>
+          </Collapsible.Content>
+        </Card.Root>
+      </Collapsible.Root>
     );
   }
 
