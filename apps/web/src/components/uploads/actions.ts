@@ -22,6 +22,7 @@ import { likeContains } from "@/lib/filter-text";
 import { isOwnUploadedBlobUrl, isUploadedBlobUrl } from "@/lib/image-uploads";
 import {
   attachHolderKindSchema,
+  attachmentFileNameSchema,
   attachmentFileSchema,
   attachmentIdsSchema,
   attachmentKindSchema,
@@ -416,6 +417,28 @@ export async function sa_setAttachmentTags(id: number, tags: string[]): Promise<
     .update(attachments)
     .set({ tags: parsedTags, idUpdatedByUser: user.id })
     .where(eq(attachments.idAttachment, attachmentId));
+}
+
+/**
+ * Renames an uploaded file: its file_name, which the card's band shows and
+ * search_text reads. Its address is the Blob key it was uploaded under and
+ * stays as it is. A typed link has no name of its own, so only a row the
+ * app uploaded is renamed; any other answers as one not found, as
+ * ownedAttachmentStory's refusals do, since the card never offers it.
+ */
+export async function sa_setAttachmentFileName(id: number, fileName: string): Promise<void> {
+  const user = await requireAccount();
+  const attachmentId = idAttachmentSchema.parse(id);
+  const parsedName = attachmentFileNameSchema.parse(fileName);
+
+  await ownedAttachmentStory(user.id, attachmentId);
+
+  const renamed = await db
+    .update(attachments)
+    .set({ fileName: parsedName, idUpdatedByUser: user.id })
+    .where(and(eq(attachments.idAttachment, attachmentId), eq(attachments.isUploaded, true)))
+    .returning({ idAttachment: attachments.idAttachment });
+  if (renamed.length === 0) throw new Error("Attachment not found");
 }
 
 /**

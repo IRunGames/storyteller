@@ -47,11 +47,17 @@ export function DeckCard({
   action?: ReactNode;
 }) {
   return (
+    // The tile's shape is its least size: its overflow left visible and its
+    // content at least its height (minH, not h), a deck whose description
+    // and card types need more room makes it taller rather than drawing one
+    // over the other. Stretched both ways in its grid cell, the column gives
+    // its width (not the ratio) and a row's tiles match the tallest.
     <LinkBox
       as="article"
       aria-label={deck.name}
       position="relative"
-      overflow="hidden"
+      alignSelf="stretch"
+      justifySelf="stretch"
       rounded="xl"
       aspectRatio={{ base: 5 / 3, md: 4 / 3 }}
       bg="gray.700"
@@ -59,7 +65,7 @@ export function DeckCard({
       _hover={href ? { boxShadow: "lg" } : undefined}
       transition="box-shadow 0.15s"
     >
-      <Stack h="full" p="4" gap="2">
+      <Stack minH="full" p="4" gap="2">
         {href && (
           <LinkOverlay asChild>
             <NextLink href={href} aria-label={`Open ${deck.name}`} />
@@ -100,7 +106,7 @@ export function DeckCard({
             </Badge>
           )}
         </HStack>
-        <Box flex="1" minH="0">
+        <Box flex="1">
           {deck.description && (
             <Text textStyle="sm" lineClamp={3} color="whiteAlpha.900">
               {deck.description}
@@ -142,8 +148,11 @@ export function DeckCard({
 }
 
 /**
- * Decks as cards, in the Stories page's columns (StoryCardGrid) so decks and
- * stories read alike wherever they are listed. `hrefFor` says where each
+ * Decks as cards, in columns like the Stories page's (StoryCardGrid) so decks
+ * and stories read alike wherever they are listed, but at most 18rem wide
+ * rather than 20rem: auto-fill counts columns at their widest, and at 20rem
+ * a story page's Decks section (about 38rem) holds one column, so its decks
+ * stood one under another instead of two by two. `hrefFor` says where each
  * card goes; left out, the cards only show. `actionFor` gives a card its
  * corner action (DeckCard).
  */
@@ -161,17 +170,12 @@ export function DeckCardGrid({
       templateColumns={{
         base: "1fr",
         md: "repeat(2, minmax(0, 1fr))",
-        lg: "repeat(auto-fill, minmax(16rem, 20rem))",
+        lg: "repeat(auto-fill, minmax(16rem, 18rem))",
       }}
       gap="4"
     >
       {decks.map((deck) => (
-        <DeckCard
-          key={deck.idDeck}
-          deck={deck}
-          href={hrefFor?.(deck)}
-          action={actionFor?.(deck)}
-        />
+        <DeckCard key={deck.idDeck} deck={deck} href={hrefFor?.(deck)} action={actionFor?.(deck)} />
       ))}
     </Grid>
   );

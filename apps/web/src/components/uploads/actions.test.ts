@@ -1043,6 +1043,54 @@ describeWithDb("attachment actions", { email: TEST_USER_EMAIL }, (suite) => {
       expect(await tagsOf(row.id)).toEqual([]);
     });
 
+    it("renames an uploaded file, trimmed, leaving its address, and finds it by the new name", async () => {
+      const row = await insertAttachment({
+        idStory,
+        status: "READY",
+        url: "https://x/rename-key.png",
+        fileName: "IMG_0042.png",
+        isUploaded: true,
+        idCreatedByUser: testUser,
+      });
+
+      await actions.sa_setAttachmentFileName(row.id, "  Goblin warren  ");
+
+      const listed = (await actions.sa_listAttachments("STORY", idStory)).find(
+        (r) => r.idAttachment === row.id,
+      );
+      expect(listed).toMatchObject({ fileName: "Goblin warren", url: "https://x/rename-key.png" });
+      expect(await actions.sa_searchAttachments("STORY", idStory, "goblin warren")).toEqual([
+        row.id,
+      ]);
+    });
+
+    it("refuses a blank name, and a name for a typed link", async () => {
+      const upload = await insertAttachment({
+        idStory,
+        status: "READY",
+        url: "https://x/blank-key.png",
+        fileName: "kept.png",
+        isUploaded: true,
+        idCreatedByUser: testUser,
+      });
+      const typed = await link("https://x/typed-link.jpg");
+
+      await expect(actions.sa_setAttachmentFileName(upload.id, "   ")).rejects.toThrow();
+      await expect(actions.sa_setAttachmentFileName(typed.id, "Named")).rejects.toThrow(
+        "Attachment not found",
+      );
+      const names = await db
+        .select({ id: tables.attachments.idAttachment, fileName: tables.attachments.fileName })
+        .from(tables.attachments)
+        .where(inArray(tables.attachments.idAttachment, [upload.id, typed.id]));
+      expect(new Map(names.map((r) => [r.id, r.fileName]))).toEqual(
+        new Map([
+          [upload.id, "kept.png"],
+          [typed.id, null],
+        ]),
+      );
+    });
+
     it("finds attachments by a tag, the address or the file name", async () => {
       // Words no other case on this story uses, so each search has one answer.
       const map = await link("https://x/region.jpg", { tags: ["atlas", "parchment"] });
@@ -1087,7 +1135,7 @@ describeWithDb("attachment actions", { email: TEST_USER_EMAIL }, (suite) => {
     }
   });
 
-  it("refuses to change the cover or tags on a story the caller does not own", async () => {
+  it("refuses to change the cover, tags or file name on a story the caller does not own", async () => {
     const row = await insertAttachment({
       idStory: OTHER_STORY_ID,
       status: "READY",
@@ -1100,6 +1148,9 @@ describeWithDb("attachment actions", { email: TEST_USER_EMAIL }, (suite) => {
         actions.sa_setAttachmentCover("STORY", OTHER_STORY_ID, row.id, true),
       ).rejects.toThrow("Attachment not found");
       await expect(actions.sa_setAttachmentTags(row.id, ["mine"])).rejects.toThrow(
+        "Attachment not found",
+      );
+      await expect(actions.sa_setAttachmentFileName(row.id, "mine.jpg")).rejects.toThrow(
         "Attachment not found",
       );
     } finally {

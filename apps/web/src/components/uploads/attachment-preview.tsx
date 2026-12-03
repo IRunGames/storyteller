@@ -16,6 +16,7 @@ import {
 } from "@chakra-ui/react";
 import { Star, Tag as TagIcon } from "lucide-react";
 import { FogCoveredNote } from "@/components/annotations/fog-covered-note";
+import { AttachmentFileNamePopover, type FileNameEdit } from "./attachment-file-name-popover";
 import { AttachmentTagsPopover } from "./attachment-tags-popover";
 import { PreviewBarContext } from "./preview-bar-context";
 
@@ -37,6 +38,14 @@ type ContentProps = {
     onTagsChange: (tags: string[]) => Promise<boolean>;
     onCoverChange: (isCover: boolean) => Promise<boolean>;
   };
+  /**
+   * Given for a finished upload where the viewer is its storyteller, as the
+   * card's own rename is: the name across the top becomes the button that
+   * renames it (AttachmentFileNamePopover), with the list's own handler, so
+   * the name here and where the preview was opened change together. Without
+   * it the name only shows.
+   */
+  editFileName?: FileNameEdit;
   /**
    * False for a picture shown as something else's, as an element's pill
    * shows the attachment it points at: the attachment's tags are not that
@@ -161,6 +170,7 @@ export function AttachmentPreviewDialog({
   tags,
   isCover,
   editTags,
+  editFileName,
   showTags = true,
   onStep,
   actions,
@@ -204,9 +214,28 @@ export function AttachmentPreviewDialog({
             {/* The name across the top, with room kept on the right for the
                 close button that floats over the corner. */}
             <Dialog.Header px="4" py="3" pe="12" borderBottomWidth="1px">
-              <Dialog.Title fontSize="sm" fontWeight="semibold" truncate>
-                {label}
-              </Dialog.Title>
+              {editFileName ? (
+                // The title stays the name alone, for the dialog's own name;
+                // what shows is the button, which a screen reader hears as
+                // Rename and the name.
+                <>
+                  <Dialog.Title srOnly>{label}</Dialog.Title>
+                  <Box minW="0" fontSize="sm" fontWeight="semibold">
+                    <AttachmentFileNamePopover
+                      shown={label}
+                      fileName={editFileName.fileName}
+                      label={label}
+                      onFileNameChange={editFileName.onFileNameChange}
+                      // In the dialog, which makes the page behind it inert.
+                      portalled={false}
+                    />
+                  </Box>
+                </>
+              ) : (
+                <Dialog.Title fontSize="sm" fontWeight="semibold" truncate>
+                  {label}
+                </Dialog.Title>
+              )}
             </Dialog.Header>
             {fogCovered ? (
               // Framed as tight as the picture, so the note is centered on

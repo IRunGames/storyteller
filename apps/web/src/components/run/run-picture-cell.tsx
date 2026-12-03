@@ -5,6 +5,7 @@ import { Box, HStack } from "@chakra-ui/react";
 import { Minus, Plus } from "lucide-react";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
 import { AttachmentPreview } from "@/components/uploads/attachment-preview";
+import type { FileNameEdit } from "@/components/uploads/attachment-file-name-popover";
 
 type Props = {
   /** The picture's address, or null for none. */
@@ -15,6 +16,12 @@ type Props = {
   fogActive?: boolean;
   /** What is pictured, for the preview's name. */
   label: string;
+  /**
+   * Where `label` is an upload's file name, as the scene's cover is: the
+   * preview's name renames it (AttachmentPreview). Absent for a name that is
+   * not the file's, as an element's own picture is called by the element.
+   */
+  editFileName?: FileNameEdit;
   /** What the + is called: "Add picture" for an element, "Add cover" for the scene. */
   addLabel: string;
   /** What the − is called. */
@@ -49,6 +56,7 @@ export function RunPictureCell({
   fogCovered = false,
   fogActive = false,
   label,
+  editFileName,
   addLabel,
   removeLabel,
   picking,
@@ -75,6 +83,7 @@ export function RunPictureCell({
           <AttachmentPreview
             url={imageUrl}
             label={label}
+            editFileName={editFileName}
             tags={[]}
             isCover={false}
             showTags={false}

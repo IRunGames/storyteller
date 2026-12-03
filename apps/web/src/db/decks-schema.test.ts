@@ -525,14 +525,14 @@ describeWithDb("decks schema", { email: "decks-schema@example.test" }, (suite) =
     ).rejects.toThrow(/deck_designs_sort_column/);
   });
 
-  it("the seeded spell designs group by level, Basic D&D's by class first", async () => {
+  it("the seeded spell designs group by level, Basic D&D's by class and the Warlock's by element first", async () => {
     const { rows } = await suite.db.execute<{ id: number; groups: string[]; sort: string }>(sql`
         select id_deck_design as id, group_by as groups, sort_column as sort
         from deck_designs where id_deck_design in (-1, -2, -3) order by id_deck_design desc`);
     expect(rows).toEqual([
       { id: -1, groups: ["card_type", "property:level"], sort: "title" },
       { id: -2, groups: ["property:level"], sort: "title" },
-      { id: -3, groups: ["property:level", "card_type"], sort: "sort_order" },
+      { id: -3, groups: ["card_type", "property:level"], sort: "title" },
     ]);
   });
 

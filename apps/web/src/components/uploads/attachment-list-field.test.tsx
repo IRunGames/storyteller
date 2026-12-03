@@ -91,6 +91,9 @@ const sa_setAttachmentCover = mock.fn<
   (kind: string, idExternal: number, id: number, isCover: boolean) => Promise<void>
 >(async () => {});
 const sa_setAttachmentTags = mock.fn<(id: number, tags: string[]) => Promise<void>>(async () => {});
+const sa_setAttachmentFileName = mock.fn<(id: number, fileName: string) => Promise<void>>(
+  async () => {},
+);
 // The field re-renders the page around it after a cover change, since the
 // cover that page draws is server-rendered.
 const router = mockRouter();
@@ -118,6 +121,7 @@ before(async () => {
       sa_listAttachments,
       sa_setAttachmentCover,
       sa_setAttachmentTags,
+      sa_setAttachmentFileName,
     },
   });
   mock.module("@/components/annotations/actions", {
@@ -171,6 +175,8 @@ describe("AttachmentListField", () => {
     router.refresh.mock.resetCalls();
     sa_setAttachmentTags.mock.resetCalls();
     sa_setAttachmentTags.mock.mockImplementation(async () => {});
+    sa_setAttachmentFileName.mock.resetCalls();
+    sa_setAttachmentFileName.mock.mockImplementation(async () => {});
   });
 
   afterEach(clearToasts);
@@ -241,6 +247,125 @@ describe("AttachmentListField", () => {
 
     expect(await within(dialog).findByText(/tag could not be added/i)).toBeInTheDocument();
     expect(within(dialog).queryByText("map")).not.toBeInTheDocument();
+  });
+
+  /** One finished upload on a scene, by the name it was uploaded under. */
+  function oneUpload() {
+    sa_listAttachments.mock.mockImplementation(async () => [
+      {
+        idAttachment: 12,
+        kind: "STORY_SCENE",
+        idExternal: SCENE_ID,
+        status: "READY",
+        url: URL_A,
+        isUploaded: true,
+        fileName: "IMG_0042.png",
+        isCover: false,
+        tags: [],
+      },
+    ]);
+  }
+
+  /** Opens the rename popover from the button named for `name`, inside `within`. */
+  async function openRename(
+    user: ReturnType<typeof userEvent.setup>,
+    name: string,
+    inside: HTMLElement = document.body,
+  ) {
+    await user.click(await within(inside).findByRole("button", { name: `Rename ${name}` }));
+    return await screen.findByRole("dialog", { name: "Rename file" });
+  }
+
+  it("renames an upload from its name on the card, its file still opened from the link", async () => {
+    const user = userEvent.setup();
+    oneUpload();
+
+    renderWithProviders(<AttachmentListField kind="STORY_SCENE" idExternal={SCENE_ID} />);
+    const card = await screen.findByRole("listitem");
+    expect(
+      within(card).getByRole("link", { name: "Open IMG_0042.png in a new tab" }),
+    ).toHaveAttribute("href", URL_A);
+    const dialog = await openRename(user, "IMG_0042.png");
+    const input = within(dialog).getByRole("textbox", { name: "File name" });
+    expect(input).toHaveValue("IMG_0042.png");
+    await user.clear(input);
+    await user.type(input, "  Goblin warren.png {Enter}");
+
+    await waitFor(() => expect(sa_setAttachmentFileName.mock.callCount()).toBe(1));
+    expect(sa_setAttachmentFileName.mock.calls[0].arguments).toEqual([12, "Goblin warren.png"]);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Rename file" })).not.toBeInTheDocument(),
+    );
+    expect(
+      within(card).getByRole("button", { name: "Rename Goblin warren.png" }),
+    ).toBeInTheDocument();
+  });
+
+  it("leaves the name as it was on Cancel", async () => {
+    const user = userEvent.setup();
+    oneUpload();
+
+    renderWithProviders(<AttachmentListField kind="STORY_SCENE" idExternal={SCENE_ID} />);
+    const dialog = await openRename(user, "IMG_0042.png");
+    await user.type(within(dialog).getByRole("textbox", { name: "File name" }), "Something else");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Rename file" })).not.toBeInTheDocument(),
+    );
+    expect(sa_setAttachmentFileName.mock.callCount()).toBe(0);
+    expect(screen.getByRole("button", { name: "Rename IMG_0042.png" })).toBeInTheDocument();
+  });
+
+  it("puts the old name back and says so inside the popover when the rename is refused", async () => {
+    const user = userEvent.setup();
+    oneUpload();
+    sa_setAttachmentFileName.mock.mockImplementation(async () => {
+      throw new Error("refused");
+    });
+
+    renderWithProviders(<AttachmentListField kind="STORY_SCENE" idExternal={SCENE_ID} />);
+    const dialog = await openRename(user, "IMG_0042.png");
+    const input = within(dialog).getByRole("textbox", { name: "File name" });
+    await user.clear(input);
+    await user.type(input, "Goblin warren.png");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    expect(await within(dialog).findByText(/name could not be saved/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Rename IMG_0042.png" })).toBeInTheDocument();
+  });
+
+  it("renames from the full-size preview's title, the card's name changing with it", async () => {
+    const user = userEvent.setup();
+    oneUpload();
+
+    renderWithProviders(<AttachmentListField kind="STORY_SCENE" idExternal={SCENE_ID} />);
+    const card = await screen.findByRole("listitem");
+    await user.click(within(card).getByRole("button", { name: "Preview IMG_0042.png" }));
+    const preview = await screen.findByRole("dialog", { name: "IMG_0042.png" });
+    const dialog = await openRename(user, "IMG_0042.png", preview);
+    const input = within(dialog).getByRole("textbox", { name: "File name" });
+    await user.clear(input);
+    await user.type(input, "Goblin warren.png");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(sa_setAttachmentFileName.mock.calls[0]?.arguments).toEqual([12, "Goblin warren.png"]),
+    );
+    const renamed = await screen.findByRole("dialog", { name: "Goblin warren.png" });
+    // The page behind the preview is inert until it closes.
+    await user.click(within(renamed).getByRole("button", { name: "Close preview" }));
+    expect(
+      await within(card).findByRole("button", { name: "Rename Goblin warren.png" }),
+    ).toBeInTheDocument();
+  });
+
+  it("offers no rename for a typed link, whose address is its name", async () => {
+    twoLinks();
+
+    renderWithProviders(<AttachmentListField kind="STORY_SCENE" idExternal={SCENE_ID} />);
+    await screen.findByRole("button", { name: "Tags for https://example.com/new.jpg" });
+    expect(screen.queryByRole("button", { name: /^rename /i })).not.toBeInTheDocument();
   });
 
   /** Two READY links on a scene, the first of them its cover. */
@@ -782,7 +907,10 @@ describe("AttachmentListField", () => {
     renderWithProviders(<AttachmentListField kind="STORY" idExternal={SCENE_ID} canAnnotate />);
     const card = await screen.findByRole("listitem");
     expect(within(card).getByRole("img", { name: "map.png" })).toHaveAttribute("src", copy);
-    expect(within(card).getByRole("link", { name: "map.png" })).toHaveAttribute("href", raw);
+    expect(within(card).getByRole("link", { name: "Open map.png in a new tab" })).toHaveAttribute(
+      "href",
+      raw,
+    );
   });
 
   it("offers an uploaded picture's annotation controls where the field is asked to", async () => {

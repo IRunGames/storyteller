@@ -7,6 +7,7 @@ import type { PictureState } from "@/lib/annotations";
 import type { Attachment } from "@/lib/attachments";
 import { AnnotationControls } from "@/components/annotations/annotation-controls";
 import { AttachmentCoverButton } from "./attachment-cover-button";
+import { AttachmentFileNamePopover } from "./attachment-file-name-popover";
 import { AttachmentPreview } from "./attachment-preview";
 import { AttachmentRemoveButton } from "./attachment-remove-button";
 import { AttachmentTagsPopover } from "./attachment-tags-popover";
@@ -23,6 +24,12 @@ type Props = {
   onRemove: () => void;
   onCoverChange: (isCover: boolean) => Promise<boolean>;
   onTagsChange: (tags: string[]) => Promise<boolean>;
+  /**
+   * Renames a finished upload, resolving false on a refusal: its name on the
+   * band then opens a popover to change it (AttachmentFileNamePopover).
+   * Absent, or for a typed link, the name only shows.
+   */
+  onFileNameChange?: (fileName: string) => Promise<boolean>;
   /** The trashcan only takes the picture off this holder, named; see AttachmentRemoveButton. */
   removeDetachesFrom?: string;
   /**
@@ -55,6 +62,7 @@ export function AttachmentCard({
   onRemove,
   onCoverChange,
   onTagsChange,
+  onFileNameChange,
   removeDetachesFrom,
   onAnnotatedChange,
   onPictureChange,
@@ -62,6 +70,11 @@ export function AttachmentCard({
   const isReady = row.status === "READY";
   const canAnnotate = onAnnotatedChange !== undefined && isReady && row.isUploaded;
   const canCover = isReady && canTag;
+  // The address of a finished upload whose name may be changed: as with
+  // tags, only once a holder has claimed it, since a create form's row has
+  // no story to say who may.
+  const renameUrl =
+    onFileNameChange && canTag && isReady && row.isUploaded && row.url ? row.url : null;
   // The Cover button's own refusal, shown on the card it was pressed on. The
   // popover reports its refusals inside itself.
   const [coverError, setCoverError] = useState<string | null>(null);
@@ -95,8 +108,13 @@ export function AttachmentCard({
             isCover={row.isCover}
             fogCovered={row.fogCovered === true}
             fogActive={row.fogActive === true}
-            // Editable where the card's own tags button is.
+            // Editable where the card's own tags button and name are.
             editTags={canTag ? { canCover, onTagsChange, onCoverChange } : undefined}
+            editFileName={
+              renameUrl !== null && onFileNameChange
+                ? { fileName: row.fileName, onFileNameChange }
+                : undefined
+            }
           />
         ) : (
           <Box h="full" display="flex" alignItems="center" justifyContent="center">
@@ -119,25 +137,51 @@ export function AttachmentCard({
           color="white"
           fontSize="xs"
         >
-          <LinkIcon size={12} />
-          {row.url ? (
-            <Link
-              href={row.url}
-              target="_blank"
-              rel="noreferrer"
-              color="white"
-              truncate
-              minW="0"
-              title={row.url}
-            >
-              {/* An upload's address is a Blob key nobody chose; the name of
-                  the file it came from is what the storyteller knows it by. */}
-              {row.fileName ?? shortAddress(row.url)}
-            </Link>
+          {renameUrl !== null && onFileNameChange ? (
+            // An upload's name opens its rename popover, so the file is
+            // opened from the link icon in front of it instead.
+            <>
+              <Link
+                href={renameUrl}
+                target="_blank"
+                rel="noreferrer"
+                color="white"
+                flexShrink={0}
+                aria-label={`Open ${label} in a new tab`}
+              >
+                <LinkIcon size={12} />
+              </Link>
+              <AttachmentFileNamePopover
+                shown={row.fileName ?? shortAddress(renameUrl)}
+                fileName={row.fileName}
+                label={label}
+                onFileNameChange={onFileNameChange}
+              />
+            </>
           ) : (
-            <Text truncate minW="0">
-              {row.fileName ?? label}
-            </Text>
+            <>
+              <LinkIcon size={12} />
+              {row.url ? (
+                <Link
+                  href={row.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  color="white"
+                  truncate
+                  minW="0"
+                  title={row.url}
+                >
+                  {/* An upload's address is a Blob key nobody chose; the name
+                      of the file it came from is what the storyteller knows
+                      it by. */}
+                  {row.fileName ?? shortAddress(row.url)}
+                </Link>
+              ) : (
+                <Text truncate minW="0">
+                  {row.fileName ?? label}
+                </Text>
+              )}
+            </>
           )}
         </HStack>
       </Box>

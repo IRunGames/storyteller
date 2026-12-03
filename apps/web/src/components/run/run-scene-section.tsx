@@ -24,6 +24,7 @@ import {
   sa_detachFromHolder,
   sa_listAttachments,
   sa_setAttachmentCover,
+  sa_setAttachmentFileName,
 } from "@/components/uploads/actions";
 import { toaster } from "@/components/ui/toaster";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
@@ -33,6 +34,7 @@ import { StatusPill } from "@/components/status/status-pill";
 import { AnnotationControls } from "@/components/annotations/annotation-controls";
 import { FogCoveredNote } from "@/components/annotations/fog-covered-note";
 import { AttachmentPreview } from "@/components/uploads/attachment-preview";
+import type { FileNameEdit } from "@/components/uploads/attachment-file-name-popover";
 import { pictureRow } from "@/components/uploads/attachment-list-field";
 import { StoryAttachmentPicker } from "@/components/uploads/story-attachment-picker";
 import { LocalDate } from "@/components/dates/local-date";
@@ -134,6 +136,8 @@ type Props = {
  * (sa_setAttachmentCover off, the use staying); empty on an other image,
  * where pressing it makes that picture the cover in the current one's place
  * (sa_attachAsCover, which only tags a picture the link already uses).
+ * Each opens full size with its file name across the top, which renames a
+ * file the app uploaded, as its card's name does (sa_setAttachmentFileName).
  *
  * The link's pictures are read as this mounts (sa_listAttachments) and
  * again after each change here. The cover is reported as read and as
@@ -238,6 +242,33 @@ export function RunSceneSection({
     }
   }
 
+  // A picture's name, renamed from its preview as on its card: shown at once
+  // and put back if the action refuses, which the rename popover reports.
+  async function rename(attachment: Attachment, fileName: string): Promise<boolean> {
+    const name = (value: string | null) =>
+      setAttachments(
+        (rows) =>
+          rows?.map((row) =>
+            row.idAttachment === attachment.idAttachment ? { ...row, fileName: value } : row,
+          ) ?? rows,
+      );
+    name(fileName);
+    try {
+      await sa_setAttachmentFileName(attachment.idAttachment, fileName);
+      return true;
+    } catch {
+      name(attachment.fileName);
+      return false;
+    }
+  }
+
+  // A finished upload's rename, where the scene is still open to change; a
+  // typed link's name is its address.
+  function editFileNameOf(row: Attachment | null): FileNameEdit | undefined {
+    if (!row || locked || row.status !== "READY" || !row.isUploaded) return undefined;
+    return { fileName: row.fileName, onFileNameChange: (fileName) => rename(row, fileName) };
+  }
+
   // The cover's star: the picture stays the link's, among the other images.
   async function demoteCover() {
     if (!cover) return;
@@ -304,6 +335,7 @@ export function RunSceneSection({
         fogCovered={covered(cover)}
         fogActive={fogActiveOf(cover)}
         label={cover ? attachmentLabel(cover) : name}
+        editFileName={editFileNameOf(cover)}
         addLabel="Add cover"
         removeLabel="Remove cover"
         picking={pickingCover}
@@ -400,6 +432,7 @@ export function RunSceneSection({
               <AttachmentPreview
                 url={shown(row)!}
                 label={attachmentLabel(row)}
+                editFileName={editFileNameOf(row)}
                 tags={row.tags}
                 isCover={false}
                 fogCovered={covered(row)}

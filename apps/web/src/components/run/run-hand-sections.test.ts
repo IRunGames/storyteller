@@ -45,9 +45,7 @@ describe("handSectionsFor", () => {
         idElement: 4,
         locked: false,
       }),
-    ).toEqual([
-      { owner: { idElement: 4 }, heading: "Hands", canAdd: true, rollFrom: {} },
-    ]);
+    ).toEqual([{ owner: { idElement: 4 }, heading: "Hands", canAdd: true, rollFrom: {} }]);
   });
 
   it("from the library without a link: the element's alone", () => {
@@ -58,8 +56,6 @@ describe("handSectionsFor", () => {
         idElement: 4,
         locked: false,
       }),
-    ).toEqual([
-      { owner: { idElement: 4 }, heading: "Hands", canAdd: true, rollFrom: {} },
-    ]);
+    ).toEqual([{ owner: { idElement: 4 }, heading: "Hands", canAdd: true, rollFrom: {} }]);
   });
 });

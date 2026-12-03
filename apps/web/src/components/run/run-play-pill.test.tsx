@@ -248,6 +248,7 @@ const sa_setAttachmentCover = mock.fn(
     );
   },
 );
+const sa_setAttachmentFileName = mock.fn(async (_id: number, _fileName: string) => {});
 const sa_detachFromHolder = mock.fn(async (_kind: string, _holder: number, ids: number[]) => {
   linkRows = linkRows.filter((row) => !ids.includes(row.idAttachment));
   return { ok: true as const, detached: ids };
@@ -380,6 +381,7 @@ describe("RunPlayPill", () => {
         sa_detachFromHolder,
         sa_attachToHolder,
         sa_setAttachmentCover,
+        sa_setAttachmentFileName,
       },
     });
     mock.module("@/components/elements/actions", {
@@ -421,6 +423,7 @@ describe("RunPlayPill", () => {
     sa_listAttachments.mock.resetCalls();
     sa_attachAsCover.mock.resetCalls();
     sa_setAttachmentCover.mock.resetCalls();
+    sa_setAttachmentFileName.mock.resetCalls();
     sa_detachFromHolder.mock.resetCalls();
     sa_attachToHolder.mock.resetCalls();
     sa_setElementTags.mock.resetCalls();
@@ -1544,6 +1547,29 @@ describe("RunPlayPill", () => {
     expect(within(pictures).getByRole("heading", { name: "Other images" })).toBeInTheDocument();
     expect(within(pictures).queryByText(/No other images/)).toBeNull();
     expect(within(pictures).queryByRole("list", { name: "Other images" })).toBeNull();
+  });
+
+  it("renames one of the element's pictures from its full-size preview's name", async () => {
+    linkRows = [picture(42, "Lantern.png", "SCENE_ELEMENT")];
+    const u = userEvent.setup();
+    render(linked("READY"));
+
+    await u.click(screen.getByRole("button", { name: "About A hooded figure" }));
+    const popover = await screen.findByRole("region", { name: "About A hooded figure" });
+    await u.click(await within(popover).findByRole("button", { name: "Pictures in this scene" }));
+    const pictures = await screen.findByRole("dialog", { name: "Pictures in this scene" });
+    await u.click(await within(pictures).findByRole("button", { name: "Preview Lantern.png" }));
+    const preview = await screen.findByRole("dialog", { name: "Lantern.png" });
+    await u.click(within(preview).getByRole("button", { name: "Rename Lantern.png" }));
+    const rename = await screen.findByRole("dialog", { name: "Rename file" });
+    const input = within(rename).getByRole("textbox", { name: "File name" });
+    await u.clear(input);
+    await u.type(input, "Ship lantern.png{Enter}");
+
+    await waitFor(() =>
+      expect(sa_setAttachmentFileName.mock.calls[0]?.arguments).toEqual([42, "Ship lantern.png"]),
+    );
+    expect(await screen.findByRole("dialog", { name: "Ship lantern.png" })).toBeInTheDocument();
   });
 
   it("gives an element with a picture no +", async () => {

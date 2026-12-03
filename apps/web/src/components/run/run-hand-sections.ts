@@ -42,7 +42,5 @@ export function handSectionsFor({
       },
     ];
   }
-  return [
-    { owner: { idElement }, heading: "Hands", canAdd: true, rollFrom: {} },
-  ];
+  return [{ owner: { idElement }, heading: "Hands", canAdd: true, rollFrom: {} }];
 }

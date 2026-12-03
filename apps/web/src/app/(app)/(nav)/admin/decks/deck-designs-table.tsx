@@ -19,6 +19,10 @@ import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-too
 import { DeleteButton } from "@/components/confirm/delete-button";
 import { LocalDate } from "@/components/dates/local-date";
 import { sa_deleteDeck, type Deck } from "@/components/decks/actions";
+import { useUserPreferences } from "@/components/preferences/user-preferences-provider";
+import { useDeferredPreference } from "@/hooks/use-deferred-preference";
+import { ADMIN_DECKS_VIEW } from "@/lib/preference-keys";
+import { readDeckDesignsView, type DeckDesignsView } from "./deck-designs-view";
 
 // The table's features, at module scope as TanStack Table asks: a new object
 // each render would rebuild every row model. Sorting by header only; the
@@ -52,7 +56,9 @@ type Props = {
 
 /**
  * Every deck design, as a table an administrator can search and sort by any
- * header, by name until they do: its name with a line of its description,
+ * header, by name until they do, and as they left it when they come back
+ * (the search and the sort are kept among their preferences): its name with
+ * a line of its description,
  * its kind, how many cards it has, the systems whose sets hold it (so a new
  * story of each gets a copy), its version and when it was last saved, with
  * Edit (the design's own page) and Delete on each row. The search looks
@@ -62,8 +68,18 @@ type Props = {
  * them, as the News table does.
  */
 export function DeckDesignsTable({ rows, onDeleted }: Props) {
-  const [search, setSearch] = useState("");
-  const [sorting, setSorting] = useState<SortingState>([{ id: "name", desc: false }]);
+  // The search and the sort as the administrator last left them, read once
+  // on mount; from then on the table's own state is what they see, and the
+  // preference follows it a moment after each change (useDeferredPreference).
+  const preferences = useUserPreferences();
+  const [initial] = useState(() => readDeckDesignsView(preferences.get(ADMIN_DECKS_VIEW)));
+  const [search, setSearch] = useState(initial.search);
+  const [sorting, setSorting] = useState<SortingState>(initial.sorting);
+  useDeferredPreference(
+    ADMIN_DECKS_VIEW,
+    { search, sorting: sorting.map(({ id, desc }) => ({ id, desc })) } satisfies DeckDesignsView,
+    initial,
+  );
 
   const needle = search.trim().toLowerCase();
   const data = useMemo(

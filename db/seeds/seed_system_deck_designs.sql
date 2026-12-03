@@ -13,3 +13,10 @@
     VALUES
         (-90, -2, 1),
         (-90, -3, 2);
+
+    -- Palladium Fantasy 2e (-90) again: Palladium Weapons (-4) and Palladium
+    -- Armor (-5), after its spell decks.
+    INSERT INTO system_deck_designs (id_system, id_deck_design, sort_order)
+    VALUES
+        (-90, -4, 3),
+        (-90, -5, 4);

@@ -74,6 +74,18 @@ export const attachmentFileSchema = z.object({
 });
 
 /**
+ * An uploaded file's name as the storyteller renames it on its card: what
+ * the card's band shows and the attachments search reads, never part of
+ * the file's address, so any text will do. Trimmed, and as long as the
+ * name an upload starts with may be (attachmentFileSchema).
+ */
+export const attachmentFileNameSchema = z
+  .string()
+  .trim()
+  .min(1, "Please enter a name.")
+  .max(255, "Keep a name under 255 characters.");
+
+/**
  * One tag as a storyteller types it: trimmed, lower-cased so "Map" and "map"
  * are one tag, and short enough to sit in a chip. "cover" is refused here,
  * because it is not a tag like the others: it moves between an object's

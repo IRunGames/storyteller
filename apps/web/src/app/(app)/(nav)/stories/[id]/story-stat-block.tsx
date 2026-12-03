@@ -202,7 +202,9 @@ export function StoryStatBlock({
       )}
       <FormError message={error} size="sm" />
 
-      {!hasNone && <StatBlockDefinitionView definition={shown} mutedColor={mutedColor} />}
+      {!hasNone && (
+        <StatBlockDefinitionView definition={shown} mutedColor={mutedColor} onImage={onImage} />
+      )}
     </StoryPageCard>
   );
 }

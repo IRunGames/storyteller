@@ -1,12 +1,14 @@
 import { afterEach, before, beforeEach, describe, it, mock } from "node:test";
 import { expect } from "expect";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
 import { clearToasts, settle } from "@/test/act";
 import { Toaster } from "@/components/ui/toaster";
 import type { DeckOwner } from "@/lib/deck-schemas";
+import { ADMIN_DECKS_VIEW } from "@/lib/preference-keys";
+import type { UserPreferenceMap } from "@/lib/user-preference-schemas";
 import type { DesignRow } from "./deck-designs-table";
 
 const row = (over: Partial<DesignRow>): DesignRow => ({
@@ -53,7 +55,21 @@ const sa_deleteDeck = mock.fn(async (_owner: DeckOwner, _idDeck: number) => ({
   ok: true as const,
 }));
 
+// The table keeps its search and sort among the user's preferences.
+const sa_setUserPreference = mock.fn(async (_input: unknown) => ({ ok: true as const }));
+
 let DeckDesignsAdmin: typeof import("./deck-designs-admin").DeckDesignsAdmin;
+let UserPreferencesProvider: typeof import("@/components/preferences/user-preferences-provider").UserPreferencesProvider;
+
+async function renderAdmin(preferences: UserPreferenceMap = {}) {
+  renderWithProviders(
+    <UserPreferencesProvider preferences={preferences}>
+      <DeckDesignsAdmin initial={rows} />
+      <Toaster />
+    </UserPreferencesProvider>,
+  );
+  await settle();
+}
 
 /** The names down the table, in the order shown. */
 function names() {
@@ -69,18 +85,16 @@ const rowOf = (name: string) => screen.getByRole("link", { name }).closest("tr")
 describe("DeckDesignsAdmin", () => {
   before(async () => {
     mock.module("@/components/decks/actions", { namedExports: { sa_deleteDeck } });
+    mock.module("@/components/preferences/actions", { namedExports: { sa_setUserPreference } });
     ({ DeckDesignsAdmin } = await import("./deck-designs-admin"));
+    ({ UserPreferencesProvider } =
+      await import("@/components/preferences/user-preferences-provider"));
   });
 
   beforeEach(async () => {
     sa_deleteDeck.mock.resetCalls();
-    renderWithProviders(
-      <>
-        <DeckDesignsAdmin initial={rows} />
-        <Toaster />
-      </>,
-    );
-    await settle();
+    sa_setUserPreference.mock.resetCalls();
+    await renderAdmin();
   });
 
   afterEach(clearToasts);
@@ -139,6 +153,46 @@ describe("DeckDesignsAdmin", () => {
     expect(header).not.toHaveAttribute("aria-sort", first ?? "");
     // Either way round, the cards' counts order the rows.
     expect([once, twice]).toContainEqual(["Loot", "Conditions", "Basic D&D Spells"]);
+  });
+
+  it("keeps the search and the sort among the user's preferences, once they pause", async () => {
+    const u = userEvent.setup();
+    // Opening the page saves nothing.
+    expect(sa_setUserPreference.mock.callCount()).toBe(0);
+
+    await u.type(screen.getByRole("searchbox", { name: "Search deck designs" }), "o");
+    await u.click(screen.getByRole("button", { name: "Version" }));
+
+    await waitFor(() => expect(sa_setUserPreference.mock.callCount()).toBe(1));
+    const [{ key, value }] = sa_setUserPreference.mock.calls[0].arguments as [
+      { key: string; value: { search: string; sorting: { id: string }[] } },
+    ];
+    expect(key).toBe(ADMIN_DECKS_VIEW);
+    expect(value.search).toBe("o");
+    expect(value.sorting.map(({ id }) => id)).toEqual(["version"]);
+  });
+
+  it("comes back with the search and the sort it was left with", async () => {
+    cleanup();
+    // "e" leaves out Conditions; by version, Loot (v1) comes before the spells (v3).
+    await renderAdmin({
+      [ADMIN_DECKS_VIEW]: { search: "e", sorting: [{ id: "version", desc: false }] },
+    });
+
+    expect(screen.getByRole("searchbox", { name: "Search deck designs" })).toHaveValue("e");
+    expect(names()).toEqual(["Loot", "Basic D&D Spells"]);
+    expect(screen.getByRole("columnheader", { name: "Version" })).toHaveAttribute(
+      "aria-sort",
+      "ascending",
+    );
+  });
+
+  it("goes back to its name order when the stored sort no longer reads", async () => {
+    cleanup();
+    await renderAdmin({ [ADMIN_DECKS_VIEW]: { search: 5, sorting: [{ id: "gone", desc: true }] } });
+
+    expect(screen.getByRole("searchbox", { name: "Search deck designs" })).toHaveValue("");
+    expect(names()).toEqual(["Basic D&D Spells", "Conditions", "Loot"]);
   });
 
   it("deletes a design after asking, and takes its row away", async () => {

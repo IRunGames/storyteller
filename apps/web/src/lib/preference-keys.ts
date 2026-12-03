@@ -19,6 +19,12 @@ export const STORIES_VIEW_KEY = "stories.view";
  */
 export const ADMIN_SYSTEMS_SHOW_EMPTY = "admin.systems.showEmpty";
 
+/**
+ * The administrators' Deck designs page's search box and sort, as they were
+ * left (deck-designs-view.ts), so the table comes back the same.
+ */
+export const ADMIN_DECKS_VIEW = "admin.decks.view";
+
 /** The Store's Icon view or List view, kept as the user's preference as the Stories page's is. */
 export const STORE_VIEW_KEY = "store.view";
 

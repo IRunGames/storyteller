@@ -125,9 +125,11 @@ async function detach(
  * Attachments column made compact. It is AttachmentListField throughout,
  * drawn through its renderRows: the field loads the attachments, runs every
  * upload, applies the search (keeping one added since the search ran) and
- * holds the tags and the cover, and this lists its rows one to a line with
- * the card's own tags popover and Cover button beside each. So an attachment
- * added, tagged or made the cover here shows at once, as on its card. The
+ * holds the tags, the name and the cover, and this lists its rows one to a
+ * line with the card's own tags popover and Cover button beside each, and
+ * an upload's name renamed from where it shows, as on its card. So an
+ * attachment added, tagged, renamed or made the cover here shows at once,
+ * as on its card. The
  * + opens the field's link input and dropzone; the field stays mounted with
  * the + closed, so an upload in flight carries on.
  *
@@ -188,7 +190,16 @@ export function RunAttachments({
       showAdd={showAdd}
       shownIds={matchedIds}
       hideCovers={kind === "STORY"}
-      renderRows={({ rows, hasLoaded, setTags, setCover, remove, setAnnotated, setPicture }) => {
+      renderRows={({
+        rows,
+        hasLoaded,
+        setTags,
+        setFileName,
+        setCover,
+        remove,
+        setAnnotated,
+        setPicture,
+      }) => {
         const shown = sortAttachments(rows, sort).slice(0, RUN_LIST_SIZE);
         const byKey = new Map(shown.map((row) => [`ATTACHMENT:${row.idAttachment}`, row]));
 
@@ -258,6 +269,16 @@ export function RunAttachments({
                 canCover: row.status === "READY",
                 onTagsChange: (tags) => setTags(row.idAttachment, tags),
                 onCoverChange: (isCover) => changeCover(moves, row, isCover),
+              };
+            }}
+            editFileNameFor={(item) => {
+              const row = byKey.get(item.key);
+              // A finished upload's, as on its card: a typed link's name is
+              // its address.
+              if (!row || row.status !== "READY" || !row.isUploaded) return undefined;
+              return {
+                fileName: row.fileName,
+                onFileNameChange: (fileName) => setFileName(row.idAttachment, fileName),
               };
             }}
             renderActions={(item) => {

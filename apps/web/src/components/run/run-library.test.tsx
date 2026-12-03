@@ -96,6 +96,7 @@ const sa_setAttachmentCover = mock.fn(
   async (_kind: string, _idExternal: number, _id: number, _isCover: boolean) => {},
 );
 const sa_setAttachmentTags = mock.fn(async (_id: number, _tags: string[]) => {});
+const sa_setAttachmentFileName = mock.fn(async (_id: number, _fileName: string) => {});
 const sa_listStoryElements = mock.fn(
   async (_id: number, kind: ElementKind, _offset: number, _q?: string) =>
     kind === "PERSON" ? people : [],
@@ -187,6 +188,7 @@ describe("RunLibrary", () => {
         sa_retryAttachment: mock.fn(),
         sa_setAttachmentCover,
         sa_setAttachmentTags,
+        sa_setAttachmentFileName,
         sa_attachAsCover,
         sa_attachToHolder,
         sa_detachFromHolder,
@@ -256,6 +258,7 @@ describe("RunLibrary", () => {
     sa_createAttachment.mock.resetCalls();
     sa_setAttachmentCover.mock.resetCalls();
     sa_setAttachmentTags.mock.resetCalls();
+    sa_setAttachmentFileName.mock.resetCalls();
     sa_attachAsCover.mock.resetCalls();
     sa_attachToHolder.mock.resetCalls();
     sa_detachFromHolder.mock.resetCalls();
@@ -629,6 +632,36 @@ describe("RunLibrary", () => {
     expect(sa_setAttachmentTags.mock.calls[0].arguments).toEqual([2, ["map", "tide"]]);
     // The preview's own tag list follows.
     expect(within(preview).getAllByRole("list", { name: "Tags" })[0]).toHaveTextContent("tide");
+  });
+
+  it("renames an upload from its name in the list and from its full-size preview", async () => {
+    const u = userEvent.setup();
+    render();
+    const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+
+    await u.click(await within(panel).findByRole("button", { name: "Rename Handout 2" }));
+    let rename = await screen.findByRole("dialog", { name: "Rename file" });
+    let input = within(rename).getByRole("textbox", { name: "File name" });
+    await u.clear(input);
+    await u.type(input, "Harbour map{Enter}");
+    await waitFor(() =>
+      expect(sa_setAttachmentFileName.mock.calls[0]?.arguments).toEqual([2, "Harbour map"]),
+    );
+    expect(
+      await within(panel).findByRole("button", { name: "Rename Harbour map" }),
+    ).toBeInTheDocument();
+
+    await u.click(within(panel).getByRole("button", { name: "Preview Harbour map" }));
+    const preview = await screen.findByRole("dialog", { name: "Harbour map" });
+    await u.click(within(preview).getByRole("button", { name: "Rename Harbour map" }));
+    rename = await screen.findByRole("dialog", { name: "Rename file" });
+    input = within(rename).getByRole("textbox", { name: "File name" });
+    await u.clear(input);
+    await u.type(input, "Tide chart{Enter}");
+    await waitFor(() =>
+      expect(sa_setAttachmentFileName.mock.calls[1]?.arguments).toEqual([2, "Tide chart"]),
+    );
+    expect(await screen.findByRole("dialog", { name: "Tide chart" })).toBeInTheDocument();
   });
 
   it("narrows the attachments to what the search finds", async () => {

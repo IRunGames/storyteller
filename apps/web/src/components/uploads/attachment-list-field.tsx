@@ -10,6 +10,7 @@ import {
   sa_createAttachment,
   sa_deleteAttachment,
   sa_setAttachmentCover,
+  sa_setAttachmentFileName,
   sa_setAttachmentTags,
 } from "./actions";
 import { AttachmentAddControls } from "./attachment-add-controls";
@@ -134,6 +135,8 @@ export type AttachmentRowsView = {
   hasLoaded: boolean;
   /** As the card's tags popover calls it; resolves false on a refusal. */
   setTags: (idAttachment: number, tags: string[]) => Promise<boolean>;
+  /** As the card's rename popover calls it; resolves false on a refusal. */
+  setFileName: (idAttachment: number, fileName: string) => Promise<boolean>;
   /** As the card's Cover button calls it; resolves false on a refusal. */
   setCover: (idAttachment: number, isCover: boolean) => Promise<boolean>;
   /**
@@ -161,8 +164,8 @@ export type AttachmentRowsView = {
  * The rows and how they are kept are useAttachmentRows; the dropzone and
  * each file's upload and retry are useAttachmentUploads; the link input and
  * the dropzone are AttachmentAddControls. What is left here is the field's
- * own changes to a row (its cover, its tags, its removal), a typed link,
- * and what is drawn of the rows.
+ * own changes to a row (its cover, its tags, its name, its removal), a
+ * typed link, and what is drawn of the rows.
  */
 export function AttachmentListField({
   kind,
@@ -285,6 +288,25 @@ export function AttachmentListField({
     }
   }
 
+  /**
+   * Renames an uploaded row, shown at once and put back if the action
+   * refuses. Resolves false on a refusal, which the rename popover reports
+   * itself. No refresh, as for tags: nothing outside this field shows the
+   * name.
+   */
+  async function handleFileName(id: number, fileName: string): Promise<boolean> {
+    const row = attachmentRows.rowsRef.current.find((other) => other.idAttachment === id);
+    if (!row) return false;
+    updateRow(id, { fileName });
+    try {
+      await sa_setAttachmentFileName(id, fileName);
+      return true;
+    } catch {
+      updateRow(id, { fileName: row.fileName });
+      return false;
+    }
+  }
+
   async function handleRemove(id: number) {
     // Everything undone below is captured first, because a refused delete
     // has to put the row back exactly where it was: the row itself and its
@@ -401,6 +423,7 @@ export function AttachmentListField({
           rows: visibleRows,
           hasLoaded,
           setTags: handleTags,
+          setFileName: handleFileName,
           setCover: handleCover,
           remove: handleRemove,
           retry: (idAttachment) => void uploads.retry(idAttachment),
@@ -442,6 +465,7 @@ export function AttachmentListField({
                 onRemove={() => void handleRemove(row.idAttachment)}
                 onCoverChange={(isCover) => handleCover(row.idAttachment, isCover)}
                 onTagsChange={(tags) => handleTags(row.idAttachment, tags)}
+                onFileNameChange={(fileName) => handleFileName(row.idAttachment, fileName)}
                 onAnnotatedChange={
                   canAnnotate
                     ? (annotated) =>

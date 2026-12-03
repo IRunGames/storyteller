@@ -9,6 +9,10 @@ import {
   AttachmentPreviewButton,
   AttachmentPreviewDialog,
 } from "@/components/uploads/attachment-preview";
+import {
+  AttachmentFileNamePopover,
+  type FileNameEdit,
+} from "@/components/uploads/attachment-file-name-popover";
 
 /**
  * One list of the library: the items one to a line, each with its picture
@@ -23,6 +27,7 @@ export function LibraryList({
   renderArrow,
   renderActions,
   editTagsFor,
+  editFileNameFor,
   previewActionsFor,
 }: {
   items: LibraryItem[] | null;
@@ -38,6 +43,11 @@ export function LibraryList({
   renderActions?: (item: LibraryItem) => ReactNode;
   /** An attachment's tag handlers, so its full-size preview edits them too. */
   editTagsFor?: (item: LibraryItem) => ComponentProps<typeof AttachmentPreviewDialog>["editTags"];
+  /**
+   * An uploaded attachment's rename handler: its name in the list and across
+   * the top of its full-size preview both rename it, as on its card.
+   */
+  editFileNameFor?: (item: LibraryItem) => FileNameEdit | undefined;
   /** Controls at the foot of an attachment's full-size preview: its annotation controls. */
   previewActionsFor?: (item: LibraryItem) => ReactNode;
 }) {
@@ -67,49 +77,65 @@ export function LibraryList({
     // would push the controls out of the panel instead of truncating.
     <>
       <List.Root listStyleType="none" gap="2" w="full">
-        {items.map((item) => (
-          <List.Item key={item.key}>
-            <HStack gap="2" align="center">
-              {item.imageUrl &&
-                (item.attachment ? (
-                  // An attachment's picture opens full size with its tags, the
-                  // same preview its card on the library page opens.
-                  <Box boxSize="8" flexShrink="0" rounded="sm" overflow="hidden" bg="bg.muted">
-                    <AttachmentPreviewButton
-                      url={item.imageUrl}
-                      label={item.label}
-                      fogCovered={item.fogCovered === true}
-                      onOpen={() => setPreviewKey(item.key)}
-                    />
-                  </Box>
-                ) : (
-                  // Decoration beside the name, which says what it is.
-                  <Image src={item.imageUrl} alt="" boxSize="8" rounded="sm" objectFit="cover" />
-                ))}
-              <Stack gap="0" flex="1" minW="0">
-                <Text fontWeight="medium" truncate>
-                  {item.label}
-                </Text>
-                {item.detail && (
-                  <Text fontSize="sm" color="fg.muted" truncate>
-                    {item.detail}
-                  </Text>
-                )}
-              </Stack>
-              {renderActions?.(item)}
-              {renderArrow
-                ? renderArrow(item)
-                : onAdd && (
-                    <IconButtonWithTooltip
-                      label={`Add ${item.label} to the play space`}
-                      onClick={() => onAdd(item)}
-                    >
-                      <ArrowRight />
-                    </IconButtonWithTooltip>
+        {items.map((item) => {
+          const rename = editFileNameFor?.(item);
+          return (
+            <List.Item key={item.key}>
+              <HStack gap="2" align="center">
+                {item.imageUrl &&
+                  (item.attachment ? (
+                    // An attachment's picture opens full size with its tags, the
+                    // same preview its card on the library page opens.
+                    <Box boxSize="8" flexShrink="0" rounded="sm" overflow="hidden" bg="bg.muted">
+                      <AttachmentPreviewButton
+                        url={item.imageUrl}
+                        label={item.label}
+                        fogCovered={item.fogCovered === true}
+                        onOpen={() => setPreviewKey(item.key)}
+                      />
+                    </Box>
+                  ) : (
+                    // Decoration beside the name, which says what it is.
+                    <Image src={item.imageUrl} alt="" boxSize="8" rounded="sm" objectFit="cover" />
+                  ))}
+                <Stack gap="0" flex="1" minW="0">
+                  {rename ? (
+                    // A row of its own, so the name's button is as wide as the
+                    // name, up to the column, and truncates there.
+                    <Box display="flex" minW="0" fontWeight="medium">
+                      <AttachmentFileNamePopover
+                        shown={item.label}
+                        fileName={rename.fileName}
+                        label={item.label}
+                        onFileNameChange={rename.onFileNameChange}
+                      />
+                    </Box>
+                  ) : (
+                    <Text fontWeight="medium" truncate>
+                      {item.label}
+                    </Text>
                   )}
-            </HStack>
-          </List.Item>
-        ))}
+                  {item.detail && (
+                    <Text fontSize="sm" color="fg.muted" truncate>
+                      {item.detail}
+                    </Text>
+                  )}
+                </Stack>
+                {renderActions?.(item)}
+                {renderArrow
+                  ? renderArrow(item)
+                  : onAdd && (
+                      <IconButtonWithTooltip
+                        label={`Add ${item.label} to the play space`}
+                        onClick={() => onAdd(item)}
+                      >
+                        <ArrowRight />
+                      </IconButtonWithTooltip>
+                    )}
+              </HStack>
+            </List.Item>
+          );
+        })}
       </List.Root>
       {previewed?.imageUrl && previewed.attachment && (
         <AttachmentPreviewDialog
@@ -124,6 +150,7 @@ export function LibraryList({
           fogCovered={previewed.fogCovered === true}
           fogActive={previewed.fogActive === true}
           editTags={editTagsFor?.(previewed)}
+          editFileName={editFileNameFor?.(previewed)}
           actions={previewActionsFor?.(previewed)}
           onStep={step}
         />
