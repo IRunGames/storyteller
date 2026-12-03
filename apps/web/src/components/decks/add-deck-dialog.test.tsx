@@ -7,7 +7,7 @@ import { renderWithProviders } from "@/test/render";
 import type { DesignChoice } from "./actions";
 
 const design = (over: Partial<DesignChoice> = {}): DesignChoice => ({
-  idDeckStock: -1,
+  idDeckDesign: -1,
   name: "Basic D&D Spells",
   version: 3,
   cardCount: 201,
@@ -16,17 +16,17 @@ const design = (over: Partial<DesignChoice> = {}): DesignChoice => ({
 });
 
 const designs = [
-  design({ idDeckStock: -4, name: "Arcane relics", version: 2, cardCount: 1 }),
-  design({ idDeckStock: -1, name: "Basic D&D Spells", systemIds: [5, 9] }),
+  design({ idDeckDesign: -4, name: "Arcane relics", version: 2, cardCount: 1 }),
+  design({ idDeckDesign: -1, name: "Basic D&D Spells", systemIds: [5, 9] }),
   design({
-    idDeckStock: -2,
+    idDeckDesign: -2,
     name: "Monsters",
     version: 1,
     cardCount: 40,
     systemIds: [5],
   }),
   design({
-    idDeckStock: -3,
+    idDeckDesign: -3,
     name: "Tarot",
     version: 7,
     cardCount: 78,
@@ -35,7 +35,7 @@ const designs = [
 ];
 
 const sa_addDeck = mock.fn(
-  async (_idStory: number, _idDeckStock: number | null): Promise<unknown> => ({
+  async (_idStory: number, _idDeckDesign: number | null): Promise<unknown> => ({
     ok: true,
     idDeck: 30,
   }),
@@ -79,28 +79,21 @@ describe("AddDeckDialog", () => {
   it("offers a blank deck, then the system's set, then every other design, each with its version and cards", async () => {
     draw();
     const dialog = await screen.findByRole("dialog", { name: "Add a deck" });
-    expect(
-      within(dialog).getByRole("button", { name: /^Blank deck/ }),
-    ).toBeInTheDocument();
-    expect(
-      choicesIn(
-        within(dialog).getByRole("group", { name: "Basic D&D's decks" }),
-      ),
-    ).toEqual([
+    expect(within(dialog).getByRole("button", { name: /^Blank deck/ })).toBeInTheDocument();
+    expect(choicesIn(within(dialog).getByRole("group", { name: "Basic D&D's decks" }))).toEqual([
       "Basic D&D Spells · v3 · 201 cards",
       "Monsters · v1 · 40 cards",
     ]);
-    expect(
-      choicesIn(within(dialog).getByRole("group", { name: "All designs" })),
-    ).toEqual(["Arcane relics · v2 · 1 card", "Tarot · v7 · 78 cards"]);
+    expect(choicesIn(within(dialog).getByRole("group", { name: "All designs" }))).toEqual([
+      "Arcane relics · v2 · 1 card",
+      "Tarot · v7 · 78 cards",
+    ]);
   });
 
   it("copies the design chosen into the story and hands back the new deck", async () => {
     const user = userEvent.setup();
     const { onAdded, onClose } = draw();
-    await user.click(
-      await screen.findByRole("button", { name: "Tarot · v7 · 78 cards" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Tarot · v7 · 78 cards" }));
     await waitFor(() => expect(onAdded.mock.callCount()).toBe(1));
     expect(sa_addDeck.mock.calls[0].arguments).toEqual([4, -3]);
     expect(onAdded.mock.calls[0].arguments).toEqual([30]);
@@ -110,9 +103,7 @@ describe("AddDeckDialog", () => {
   it("Blank deck asks for a deck made from nothing", async () => {
     const user = userEvent.setup();
     const { onAdded } = draw();
-    await user.click(
-      await screen.findByRole("button", { name: /^Blank deck/ }),
-    );
+    await user.click(await screen.findByRole("button", { name: /^Blank deck/ }));
     await waitFor(() => expect(onAdded.mock.callCount()).toBe(1));
     expect(sa_addDeck.mock.calls[0].arguments).toEqual([4, null]);
   });
@@ -120,12 +111,8 @@ describe("AddDeckDialog", () => {
   it("a story with no system lists every design under All designs", async () => {
     draw({ idSystem: null, systemLabel: null });
     const dialog = await screen.findByRole("dialog", { name: "Add a deck" });
-    expect(
-      within(dialog).queryByRole("group", { name: /'s decks$/ }),
-    ).toBeNull();
-    expect(
-      choicesIn(within(dialog).getByRole("group", { name: "All designs" })),
-    ).toEqual([
+    expect(within(dialog).queryByRole("group", { name: /'s decks$/ })).toBeNull();
+    expect(choicesIn(within(dialog).getByRole("group", { name: "All designs" }))).toEqual([
       "Arcane relics · v2 · 1 card",
       "Basic D&D Spells · v3 · 201 cards",
       "Monsters · v1 · 40 cards",
@@ -145,22 +132,14 @@ describe("AddDeckDialog", () => {
       />,
     );
     let dialog = await screen.findByRole("dialog", { name: "Add a deck" });
-    expect(
-      within(dialog).queryByRole("group", { name: "GURPS's decks" }),
-    ).toBeNull();
-    expect(
-      within(dialog).getByRole("group", { name: "All designs" }),
-    ).toBeInTheDocument();
+    expect(within(dialog).queryByRole("group", { name: "GURPS's decks" })).toBeNull();
+    expect(within(dialog).getByRole("group", { name: "All designs" })).toBeInTheDocument();
     unmount();
 
     draw({ designs: [designs[2]] });
     dialog = await screen.findByRole("dialog", { name: "Add a deck" });
-    expect(
-      within(dialog).getByRole("group", { name: "Basic D&D's decks" }),
-    ).toBeInTheDocument();
-    expect(
-      within(dialog).queryByRole("group", { name: "All designs" }),
-    ).toBeNull();
+    expect(within(dialog).getByRole("group", { name: "Basic D&D's decks" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("group", { name: "All designs" })).toBeNull();
   });
 
   it("keeps a refusal in the dialog, and a failure too", async () => {
@@ -170,9 +149,7 @@ describe("AddDeckDialog", () => {
       error: "That deck design no longer exists.",
     }));
     const { onAdded, onClose } = draw();
-    await user.click(
-      await screen.findByRole("button", { name: "Monsters · v1 · 40 cards" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Monsters · v1 · 40 cards" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "That deck design no longer exists.",
     );

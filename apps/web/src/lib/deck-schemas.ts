@@ -5,7 +5,7 @@ import { cardRollsSchema, statBlockNeedsSchema } from "./card-rolls";
 import { idSchema } from "./schemas";
 
 // What a deck, a card and a card type are made of, checked wherever a form or
-// an action takes them in. A deck design (deck_stocks, its cards card_stocks)
+// an action takes them in. A deck design (deck_designs, its cards card_designs)
 // and a story's deck (decks, its cards deck_cards) are made of the same
 // fields, so one set of schemas serves both. The constants mirror the
 // database: DECK_KINDS and CARD_KINDS the kind enums of both owners' tables,
@@ -20,7 +20,7 @@ export type DeckKind = (typeof DECK_KINDS)[number];
 export const CARD_KINDS = ["STATIC", "SPENDABLE", "TAPPABLE"] as const;
 export type CardKind = (typeof CARD_KINDS)[number];
 
-/** The columns a deck may order its cards by: exactly the CHECK on deck_stocks.sort_column and decks.sort_column. */
+/** The columns a deck may order its cards by: exactly the CHECK on deck_designs.sort_column and decks.sort_column. */
 export const SORT_COLUMNS = [
   "title",
   "sort_order",
@@ -47,7 +47,7 @@ export const SORT_LABELS: Record<SortColumn, string> = {
  * Whose decks an editor shows: the deck designs, which belong to the
  * application and are kept by its administrators, or one story's decks,
  * kept by its storyteller. A deck's id, and its cards' ids, are ids in that
- * owner's tables: deck_stocks and card_stocks for a design, decks and
+ * owner's tables: deck_designs and card_designs for a design, decks and
  * deck_cards for a story's deck (db/decks.ts, deckTables).
  */
 export type DeckOwner = { design: true } | { idStory: number };
@@ -96,7 +96,7 @@ const PROPERTIES_MAX = 10_000;
 /**
  * A card's properties: one JSON object of whatever it carries beyond its own
  * fields, at most PROPERTIES_MAX characters written out. Never an array, null
- * or a bare value, as card_stocks_properties_is_object and
+ * or a bare value, as card_designs_properties_is_object and
  * deck_cards_properties_is_object hold in the database.
  */
 export const cardPropertiesSchema = z
@@ -135,15 +135,10 @@ export type CardTypeFields = z.infer<typeof cardTypeFieldsSchema>;
 // with the message put on the form's field (a bare pipe would report an item
 // of tags as `tags.3`, which no field carries).
 const WHOLE_NUMBER = "Enter a whole number, or leave it blank.";
-const PROPERTIES_SHAPE =
-  'Enter a JSON object, like {"range": "120\'"}, or leave it blank.';
+const PROPERTIES_SHAPE = 'Enter a JSON object, like {"range": "120\'"}, or leave it blank.';
 
 /** Checks `text` against `rule` as one value, reporting only the first message. */
-function checked<T>(
-  rule: z.ZodType<T>,
-  value: unknown,
-  ctx: z.RefinementCtx,
-): T {
+function checked<T>(rule: z.ZodType<T>, value: unknown, ctx: z.RefinementCtx): T {
   const result = rule.safeParse(value);
   if (result.success) return result.data;
   ctx.addIssue({ code: "custom", message: result.error.issues[0].message });
@@ -196,11 +191,7 @@ export const cardFormSchema = z.object({
     } catch {
       parsed = undefined;
     }
-    if (
-      typeof parsed !== "object" ||
-      parsed === null ||
-      Array.isArray(parsed)
-    ) {
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
       ctx.addIssue({ code: "custom", message: PROPERTIES_SHAPE });
       return z.NEVER;
     }

@@ -25,8 +25,8 @@ BEGIN
             parent_table := 'elements';       parent_key := 'id_element';
         WHEN 'SCENE_ELEMENT' THEN
             parent_table := 'scene_elements'; parent_key := 'id_scene_element';
-        WHEN 'CARD_STOCK' THEN
-            parent_table := 'card_stocks';    parent_key := 'id_card_stock';
+        WHEN 'CARD_DESIGN' THEN
+            parent_table := 'card_designs';   parent_key := 'id_card_design';
         WHEN 'DECK_CARD' THEN
             parent_table := 'deck_cards';     parent_key := 'id_deck_card';
     END CASE;

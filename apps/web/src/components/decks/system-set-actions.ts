@@ -7,9 +7,9 @@ import { requireAdmin } from "@/lib/authorize";
 import { pgErrorCode } from "@/lib/db-errors";
 import { idSchema } from "@/lib/schemas";
 
-const { deckStocks, systemDeckStocks } = schema;
+const { deckDesigns, systemDeckDesigns } = schema;
 
-// A system's set of deck designs (system_deck_stocks): a new story of the
+// A system's set of deck designs (system_deck_designs): a new story of the
 // system gets a copy of each, in the set's order (sa_createStory). Designs
 // and sets are the administrators' to keep, so every action here starts
 // with requireAdmin(). Taking a design out of a set changes no story: the
@@ -25,16 +25,16 @@ export async function sa_listSystemSet(idSystem: number): Promise<Deck[]> {
   const id = idSchema.safeParse(idSystem);
   if (!id.success) return [];
   const set = await db
-    .select({ idDeckStock: systemDeckStocks.idDeckStock })
-    .from(systemDeckStocks)
-    .innerJoin(deckStocks, eq(deckStocks.idDeckStock, systemDeckStocks.idDeckStock))
-    .where(eq(systemDeckStocks.idSystem, id.data))
+    .select({ idDeckDesign: systemDeckDesigns.idDeckDesign })
+    .from(systemDeckDesigns)
+    .innerJoin(deckDesigns, eq(deckDesigns.idDeckDesign, systemDeckDesigns.idDeckDesign))
+    .where(eq(systemDeckDesigns.idSystem, id.data))
     .orderBy(
-      asc(systemDeckStocks.sortOrder),
-      asc(deckStocks.name),
-      asc(deckStocks.idDeckStock),
+      asc(systemDeckDesigns.sortOrder),
+      asc(deckDesigns.name),
+      asc(deckDesigns.idDeckDesign),
     );
-  const ids = set.map((row) => row.idDeckStock);
+  const ids = set.map((row) => row.idDeckDesign);
   const designs = new Map(
     (await readDecks({ design: true }, ids)).map((deck) => [deck.idDeck, deck]),
   );
@@ -47,20 +47,20 @@ export async function sa_listSystemSet(idSystem: number): Promise<Deck[]> {
  */
 export async function sa_addToSystemSet(
   idSystem: number,
-  idDeckStock: number,
+  idDeckDesign: number,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const admin = await requireAdmin();
   const system = idSchema.safeParse(idSystem);
-  const design = idSchema.safeParse(idDeckStock);
+  const design = idSchema.safeParse(idDeckDesign);
   if (!system.success || !design.success) return { ok: false, error: NOT_THERE };
   try {
     await db
-      .insert(systemDeckStocks)
+      .insert(systemDeckDesigns)
       .values({
         idSystem: system.data,
-        idDeckStock: design.data,
+        idDeckDesign: design.data,
         sortOrder: sql`(select coalesce(max(sds.sort_order), 0) + 1
-          from system_deck_stocks sds where sds.id_system = ${system.data})`,
+          from system_deck_designs sds where sds.id_system = ${system.data})`,
         idCreatedByUser: admin.id,
         idUpdatedByUser: admin.id,
       })
@@ -80,18 +80,18 @@ export async function sa_addToSystemSet(
  */
 export async function sa_removeFromSystemSet(
   idSystem: number,
-  idDeckStock: number,
+  idDeckDesign: number,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   await requireAdmin();
   const system = idSchema.safeParse(idSystem);
-  const design = idSchema.safeParse(idDeckStock);
+  const design = idSchema.safeParse(idDeckDesign);
   if (!system.success || !design.success) return { ok: false, error: NOT_THERE };
   await db
-    .delete(systemDeckStocks)
+    .delete(systemDeckDesigns)
     .where(
       and(
-        eq(systemDeckStocks.idSystem, system.data),
-        eq(systemDeckStocks.idDeckStock, design.data),
+        eq(systemDeckDesigns.idSystem, system.data),
+        eq(systemDeckDesigns.idDeckDesign, design.data),
       ),
     );
   return { ok: true };

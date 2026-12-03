@@ -71,12 +71,12 @@ import { isAdministrator } from "@/lib/user-types";
 import { activeStoryLimit, activeStoryLimitMessage, type StoryAllowance } from "@/lib/story-limits";
 
 const {
-  cardStocks,
-  deckStocks,
+  cardDesigns,
+  deckDesigns,
   decks,
   invitations,
   stories,
-  systemDeckStocks,
+  systemDeckDesigns,
   systems,
   storyPlayers,
   storyFavorites,
@@ -908,14 +908,18 @@ export async function sa_getStoryAllowance(): Promise<StoryAllowance> {
 function systemSet(executor: Tx | typeof db, idSystem: number) {
   return executor
     .select({
-      idDeckStock: deckStocks.idDeckStock,
-      name: deckStocks.name,
-      version: deckStocks.version,
+      idDeckDesign: deckDesigns.idDeckDesign,
+      name: deckDesigns.name,
+      version: deckDesigns.version,
     })
-    .from(systemDeckStocks)
-    .innerJoin(deckStocks, eq(deckStocks.idDeckStock, systemDeckStocks.idDeckStock))
-    .where(eq(systemDeckStocks.idSystem, idSystem))
-    .orderBy(asc(systemDeckStocks.sortOrder), asc(deckStocks.name), asc(deckStocks.idDeckStock));
+    .from(systemDeckDesigns)
+    .innerJoin(deckDesigns, eq(deckDesigns.idDeckDesign, systemDeckDesigns.idDeckDesign))
+    .where(eq(systemDeckDesigns.idSystem, idSystem))
+    .orderBy(
+      asc(systemDeckDesigns.sortOrder),
+      asc(deckDesigns.name),
+      asc(deckDesigns.idDeckDesign),
+    );
 }
 
 /**
@@ -930,7 +934,7 @@ function systemSet(executor: Tx | typeof db, idSystem: number) {
  * so this never resolves with ok: true.
  *
  * A story of a system starts with its own copy of each deck design in the
- * system's set (system_deck_stocks), made in the same transaction, so the
+ * system's set (system_deck_designs), made in the same transaction, so the
  * story is never there without them.
  */
 export async function sa_createStory(
@@ -970,9 +974,9 @@ export async function sa_createStory(
         // only the design. The set's designs are taken FOR SHARE as they
         // are read, the lock each copy takes, so none is deleted between
         // the read and its copy.
-        const set = await systemSet(tx, values.idSystem).for("share", { of: deckStocks });
-        for (const { idDeckStock } of set) {
-          await copyDesign(tx, idDeckStock, story.idStory, user.id);
+        const set = await systemSet(tx, values.idSystem).for("share", { of: deckDesigns });
+        for (const { idDeckDesign } of set) {
+          await copyDesign(tx, idDeckDesign, story.idStory, user.id);
         }
       }
       return { story };
@@ -1069,46 +1073,49 @@ export async function sa_getStorySystemDecks(idStory: number): Promise<StorySyst
     systemSet(db, story.idSystem),
   ]);
   const label = system ? (systemLabel(system) ?? system.systemName) : null;
-  const ids = set.map((row) => row.idDeckStock);
+  const ids = set.map((row) => row.idDeckDesign);
   if (!ids.length) return { systemLabel: label, designs: [] };
 
   const [counted, inSets, copies] = await Promise.all([
     db
-      .select({ idDeckStock: cardStocks.idDeckStock, n: count() })
-      .from(cardStocks)
-      .where(inArray(cardStocks.idDeckStock, ids))
-      .groupBy(cardStocks.idDeckStock),
+      .select({ idDeckDesign: cardDesigns.idDeckDesign, n: count() })
+      .from(cardDesigns)
+      .where(inArray(cardDesigns.idDeckDesign, ids))
+      .groupBy(cardDesigns.idDeckDesign),
     db
-      .select({ idDeckStock: systemDeckStocks.idDeckStock, idSystem: systemDeckStocks.idSystem })
-      .from(systemDeckStocks)
-      .where(inArray(systemDeckStocks.idDeckStock, ids))
-      .orderBy(asc(systemDeckStocks.idSystem)),
+      .select({
+        idDeckDesign: systemDeckDesigns.idDeckDesign,
+        idSystem: systemDeckDesigns.idSystem,
+      })
+      .from(systemDeckDesigns)
+      .where(inArray(systemDeckDesigns.idDeckDesign, ids))
+      .orderBy(asc(systemDeckDesigns.idSystem)),
     db
       .select({
         idDeck: decks.idDeck,
         name: decks.name,
-        idDeckStock: decks.idDeckStock,
-        copiedVersion: decks.deckStockVersion,
+        idDeckDesign: decks.idDeckDesign,
+        copiedVersion: decks.deckDesignVersion,
       })
       .from(decks)
-      .where(and(eq(decks.idStory, story.idStory), inArray(decks.idDeckStock, ids)))
+      .where(and(eq(decks.idStory, story.idStory), inArray(decks.idDeckDesign, ids)))
       .orderBy(asc(decks.name), asc(decks.idDeck)),
   ]);
-  const cardCounts = new Map(counted.map((row) => [row.idDeckStock, Number(row.n)]));
+  const cardCounts = new Map(counted.map((row) => [row.idDeckDesign, Number(row.n)]));
   return {
     systemLabel: label,
     designs: set.map((design) => ({
       design: {
         ...design,
-        cardCount: cardCounts.get(design.idDeckStock) ?? 0,
+        cardCount: cardCounts.get(design.idDeckDesign) ?? 0,
         systemIds: inSets
-          .filter((row) => row.idDeckStock === design.idDeckStock)
+          .filter((row) => row.idDeckDesign === design.idDeckDesign)
           .map((row) => row.idSystem),
       },
       // A copy always records the design version it came from; one that
       // somehow did not could not say what Update would offer, so it is left out.
       copies: copies.flatMap((copy) =>
-        copy.idDeckStock === design.idDeckStock && copy.copiedVersion !== null
+        copy.idDeckDesign === design.idDeckDesign && copy.copiedVersion !== null
           ? [{ idDeck: copy.idDeck, name: copy.name, copiedVersion: copy.copiedVersion }]
           : [],
       ),
@@ -1154,9 +1161,7 @@ export async function sa_updateStory(
   const systemChanges = sql`${stories.idSystem} IS DISTINCT FROM ${values.idSystem}::integer`;
   const owned = and(eq(stories.idStory, id), eq(stories.idCreatedByUser, user.id));
   const result = await db.transaction(
-    async (
-      tx,
-    ): Promise<{ refused: string } | { updated: { idStory: number }[] }> => {
+    async (tx): Promise<{ refused: string } | { updated: { idStory: number }[] }> => {
       // A retired or archived story saved as active comes back, and counts
       // against the storyteller's limit (lib/story-limits.ts); the refusal
       // is the form's own error, shown above its buttons.

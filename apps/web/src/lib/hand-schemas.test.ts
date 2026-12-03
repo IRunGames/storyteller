@@ -67,12 +67,8 @@ describe("handFieldsSchema", () => {
     });
 
     it("refuses a name over 40 characters", () => {
-      expect(message(["x".repeat(41)])).toBe(
-        "A slot name is at most 40 characters.",
-      );
-      expect(
-        handFieldsSchema.safeParse({ ...ok, slots: ["x".repeat(40)] }).success,
-      ).toBe(true);
+      expect(message(["x".repeat(41)])).toBe("A slot name is at most 40 characters.");
+      expect(handFieldsSchema.safeParse({ ...ok, slots: ["x".repeat(40)] }).success).toBe(true);
     });
 
     it("refuses more than 12 slots", () => {
@@ -136,17 +132,14 @@ describe("pickSchema", () => {
         fromDiscard: [],
       }).success,
     ).toBe(true);
-    expect(
-      pickSchema.safeParse({ idDeck: 1, deckCards: [], fromDiscard: [3] })
-        .success,
-    ).toBe(true);
+    expect(pickSchema.safeParse({ idDeck: 1, deckCards: [], fromDiscard: [3] }).success).toBe(true);
   });
 
   it("names a deck card by idDeckCard, never by a design card's id", () => {
     expect(
       pickSchema.safeParse({
         idDeck: 1,
-        deckCards: [{ idCardStock: 2, quantity: 1 }],
+        deckCards: [{ idCardDesign: 2, quantity: 1 }],
         fromDiscard: [],
       }).success,
     ).toBe(false);

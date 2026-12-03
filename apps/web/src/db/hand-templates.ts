@@ -26,7 +26,7 @@ export async function readHandTemplates(owner: DeckOwner, idDeck: number): Promi
     .innerJoin(sHandTypes, eq(sHandTypes.idHandType, handTemplates.idHandType))
     .leftJoin(hands, eq(hands.idHandTemplate, handTemplates.idHandTemplate))
     .where(
-      "design" in owner ? eq(handTemplates.idDeckStock, idDeck) : eq(handTemplates.idDeck, idDeck),
+      "design" in owner ? eq(handTemplates.idDeckDesign, idDeck) : eq(handTemplates.idDeck, idDeck),
     )
     .groupBy(handTemplates.idHandTemplate, sHandTypes.typeTitle)
     .orderBy(asc(handTemplates.name), asc(handTemplates.idHandTemplate));

@@ -33,7 +33,7 @@ const deck = (over: Partial<Deck> = {}): Deck => ({
 });
 
 const design = (over: Partial<DesignChoice> = {}): DesignChoice => ({
-  idDeckStock: -1,
+  idDeckDesign: -1,
   name: "Basic D&D Spells",
   version: 3,
   cardCount: 201,
@@ -49,12 +49,12 @@ const sa_listDesigns = mock.fn(async () => designs);
 let set: Deck[] = [];
 const sa_listSystemSet = mock.fn(async (_idSystem: number) => set);
 const sa_addToSystemSet = mock.fn(
-  async (_idSystem: number, _idDeckStock: number): Promise<unknown> => ({
+  async (_idSystem: number, _idDeckDesign: number): Promise<unknown> => ({
     ok: true,
   }),
 );
 const sa_removeFromSystemSet = mock.fn(
-  async (_idSystem: number, _idDeckStock: number): Promise<unknown> => ({
+  async (_idSystem: number, _idDeckDesign: number): Promise<unknown> => ({
     ok: true,
   }),
 );
@@ -122,7 +122,7 @@ describe("SystemDecksCard", () => {
     const user = userEvent.setup();
     designs = [
       design({
-        idDeckStock: -3,
+        idDeckDesign: -3,
         name: "Arcane relics",
         version: 2,
         cardCount: 1,
@@ -130,7 +130,7 @@ describe("SystemDecksCard", () => {
       }),
       design(),
       design({
-        idDeckStock: -2,
+        idDeckDesign: -2,
         name: "Monsters",
         version: 1,
         cardCount: 40,
@@ -175,7 +175,7 @@ describe("SystemDecksCard", () => {
     const user = userEvent.setup();
     designs = [
       design({
-        idDeckStock: -3,
+        idDeckDesign: -3,
         name: "Arcane relics",
         version: 2,
         cardCount: 1,

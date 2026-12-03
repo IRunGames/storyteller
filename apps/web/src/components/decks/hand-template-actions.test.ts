@@ -69,15 +69,15 @@ describeWithDb("hand template actions", {}, (suite) => {
       .returning({ id: tables.decks.idDeck });
     idTheirDeck = theirs.id;
     const [design] = await db
-      .insert(tables.deckStocks)
+      .insert(tables.deckDesigns)
       .values({ name: "Fixture template design" })
-      .returning({ id: tables.deckStocks.idDeckStock });
+      .returning({ id: tables.deckDesigns.idDeckDesign });
     idDesign = design.id;
   });
 
   after(async () => {
     await db.delete(tables.stories).where(inArray(tables.stories.idStory, [idStory, idOtherStory]));
-    await db.delete(tables.deckStocks).where(eq(tables.deckStocks.idDeckStock, idDesign));
+    await db.delete(tables.deckDesigns).where(eq(tables.deckDesigns.idDeckDesign, idDesign));
   });
 
   // The design's "Spells", made by the first test and copied into my story.
@@ -117,7 +117,7 @@ describeWithDb("hand template actions", {}, (suite) => {
 
   it("a story deck's templates, copied or its own, are the storyteller's", async () => {
     const { rows } = await db.execute<{ id: number }>(
-      sql`select instantiate_deck_stock(${idDesign}, ${idStory}) as id`,
+      sql`select instantiate_deck_design(${idDesign}, ${idStory}) as id`,
     );
     idCopy = rows[0].id;
     suite.caller = teller;

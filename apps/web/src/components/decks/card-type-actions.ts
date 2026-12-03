@@ -2,12 +2,7 @@
 
 import { and, count, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import {
-  deckTables,
-  lockDeckForEdit,
-  readCardTypes,
-  type CardType,
-} from "@/db/decks";
+import { deckTables, lockDeckForEdit, readCardTypes, type CardType } from "@/db/decks";
 import { editableDeck } from "@/db/story-access";
 import { requireAccount } from "@/lib/authorize";
 import { isUniqueViolation } from "@/lib/db-errors";
@@ -23,7 +18,7 @@ import { idSchema } from "@/lib/schemas";
 const { sCardTypes } = schema;
 
 // A deck's card types, the categories its cards are filed under. Each deck
-// has its own, a design's (s_card_types.id_deck_stock) or a story deck's
+// has its own, a design's (s_card_types.id_deck_design) or a story deck's
 // (id_deck), so they are kept by whoever keeps the deck: the administrators
 // for a design, the story's storyteller for a story's deck (editableDeck).
 // A change to a deck's card types is an edit of the deck, so it takes the
@@ -36,10 +31,7 @@ const NOT_YOURS_TYPE = "That card type is not yours to change.";
 const TYPE_GONE = "That card type no longer exists.";
 
 /** The deck's card types by title, each with the number of its cards carrying it; none for anyone who may not edit the deck. */
-export async function sa_listCardTypes(
-  owner: DeckOwner,
-  idDeck: number,
-): Promise<CardType[]> {
+export async function sa_listCardTypes(owner: DeckOwner, idDeck: number): Promise<CardType[]> {
   const user = await requireAccount();
   const o = deckOwnerSchema.safeParse(owner);
   const id = idSchema.safeParse(idDeck);
@@ -81,21 +73,14 @@ export async function sa_saveCardType(
         const [updated] = await tx
           .update(sCardTypes)
           .set({ typeTitle, details, tags, idUpdatedByUser: user.id })
-          .where(
-            and(
-              eq(sCardTypes.idCardType, idCardType.data),
-              eq(t.cardTypeDeckId, idDeck.data),
-            ),
-          )
+          .where(and(eq(sCardTypes.idCardType, idCardType.data), eq(t.cardTypeDeckId, idDeck.data)))
           .returning({ id: sCardTypes.idCardType });
         return updated?.id ?? null;
       }
       const [created] = await tx
         .insert(sCardTypes)
         .values({
-          ...("design" in o.data
-            ? { idDeckStock: idDeck.data }
-            : { idDeck: idDeck.data }),
+          ...("design" in o.data ? { idDeckDesign: idDeck.data } : { idDeck: idDeck.data }),
           typeTitle,
           details,
           tags,
@@ -108,12 +93,8 @@ export async function sa_saveCardType(
     const cardType =
       id === null
         ? undefined
-        : (await readCardTypes(o.data, idDeck.data)).find(
-            (type) => type.idCardType === id,
-          );
-    return cardType
-      ? { ok: true, cardType }
-      : { ok: false, errors: { root: TYPE_GONE } };
+        : (await readCardTypes(o.data, idDeck.data)).find((type) => type.idCardType === id);
+    return cardType ? { ok: true, cardType } : { ok: false, errors: { root: TYPE_GONE } };
   } catch (error) {
     if (isUniqueViolation(error)) {
       return {

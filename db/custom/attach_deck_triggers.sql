@@ -1,5 +1,5 @@
 -- The deck rules, attached for the shape of designs and story decks: a
--- design's cards (card_stocks), a story deck's cards (deck_cards), the cards
+-- design's cards (card_designs), a story deck's cards (deck_cards), the cards
 -- dealt of those (cards), hands, and the card types of both.
 -- Each is dropped and created again, so the file can run any number of times.
 
@@ -21,10 +21,10 @@ CREATE TRIGGER tr_biu_hands_same_story
     BEFORE INSERT OR UPDATE ON hands
     FOR EACH ROW EXECUTE FUNCTION tr_hands_same_story();
 
-DROP TRIGGER IF EXISTS tr_biu_card_stocks_rules ON card_stocks;
-CREATE TRIGGER tr_biu_card_stocks_rules
-    BEFORE INSERT OR UPDATE ON card_stocks
-    FOR EACH ROW EXECUTE FUNCTION tr_card_stocks_rules();
+DROP TRIGGER IF EXISTS tr_biu_card_designs_rules ON card_designs;
+CREATE TRIGGER tr_biu_card_designs_rules
+    BEFORE INSERT OR UPDATE ON card_designs
+    FOR EACH ROW EXECUTE FUNCTION tr_card_designs_rules();
 
 DROP TRIGGER IF EXISTS tr_biu_deck_cards_rules ON deck_cards;
 CREATE TRIGGER tr_biu_deck_cards_rules
@@ -33,7 +33,7 @@ CREATE TRIGGER tr_biu_deck_cards_rules
 
 DROP TRIGGER IF EXISTS tr_bu_s_card_types_rules ON s_card_types;
 CREATE TRIGGER tr_bu_s_card_types_rules
-    BEFORE UPDATE OF id_deck_stock, id_deck ON s_card_types
+    BEFORE UPDATE OF id_deck_design, id_deck ON s_card_types
     FOR EACH ROW EXECUTE FUNCTION tr_s_card_types_rules();
 
 -- tr_au_stories_system_changed went with its function

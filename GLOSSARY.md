@@ -333,7 +333,7 @@ engineering skills consume this file.
 
 ## Decks and hands
 
-- **Deck design**: a deck as the application offers it (`deck_stocks`): name,
+- **Deck design**: a deck as the application offers it (`deck_designs`): name,
   description, kind (Standard or Supply), card order, Spent cards return
   directly, the stat blocks it needs, card types, cards, version and last
   edited. Kept by administrators
@@ -343,9 +343,10 @@ engineering skills consume this file.
   card types, and its cards under them. It belongs to no system and no story,
   and is never dealt from. A story plays with its own copy of one. An
   administrator's edit to a design changes no story's deck.
-- **Card stock**: one card of a deck design (a `card_stocks` row).
+- **Card design**: one card of a deck design (a `card_designs` row). Called a
+  card stock (`card_stocks`) until 2026-12-02.
 - **A system's decks**: the deck designs in a system's set
-  (`system_deck_stocks`), kept by administrators on the system's page. A new
+  (`system_deck_designs`), kept by administrators on the system's page. A new
   story of the system gets a copy of each, made with the story. A design added
   to the set later reaches an existing story only when its storyteller imports
   it, from the system's decks on the story's Edit story page; taking a design
@@ -363,8 +364,8 @@ engineering skills consume this file.
   kept by a system, a story or neither, and system and catalog decks were
   shared by every story; there are no shared decks now.)
 - **Deck card**: one card of a story's deck (a `deck_cards` row): what the deck
-  can deal, with its copies. It remembers the card stock it was copied from.
-  On screen a deck card, like a card stock, is simply a "card".
+  can deal, with its copies. It remembers the card design it was copied from.
+  On screen a deck card, like a card design, is simply a "card".
 - **Card**: one dealt copy of a deck card, in a hand or in its deck's discard
   pile (a `cards` row).
 - **Card type**: a category of card within one deck (`s_card_types`: Cleric,
@@ -418,7 +419,7 @@ engineering skills consume this file.
   those templates' hands no longer following them; dealt cards of the cards
   that stay stay where they are. Asks first, saying how many of each.
 - **Kind**: what using a card does: Static, Spendable or Tappable
-  (`deck_cards.kind`, and `card_stocks.kind` on a design's). Not the deck's
+  (`deck_cards.kind`, and `card_designs.kind` on a design's). Not the deck's
   kind, which is Standard or Supply.
 - **Face**: how a card looks, worked out when it is drawn and never stored. A card
   with a picture shows it, with its title and text when it has them; a card with

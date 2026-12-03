@@ -40,7 +40,7 @@ function DesignGroup({
   heading: string;
   designs: DesignChoice[];
   busy: boolean;
-  onChoose: (idDeckStock: number) => void;
+  onChoose: (idDeckDesign: number) => void;
 }) {
   const headingId = useId();
   if (designs.length === 0) return null;
@@ -51,12 +51,12 @@ function DesignGroup({
       </Text>
       {designs.map((design) => (
         <Button
-          key={design.idDeckStock}
+          key={design.idDeckDesign}
           type="button"
           variant="ghost"
           justifyContent="flex-start"
           disabled={busy}
-          onClick={() => onChoose(design.idDeckStock)}
+          onClick={() => onChoose(design.idDeckDesign)}
         >
           {designLabel(design)}
         </Button>
@@ -91,11 +91,11 @@ export function AddDeckDialog({
   const ofSystem = designs.filter(inSet);
   const others = designs.filter((design) => !inSet(design));
 
-  async function add(idDeckStock: number | null) {
+  async function add(idDeckDesign: number | null) {
     setBusy(true);
     setError(null);
     try {
-      const result = await sa_addDeck(idStory, idDeckStock);
+      const result = await sa_addDeck(idStory, idDeckDesign);
       if (!result.ok) {
         setError(result.error);
         return;

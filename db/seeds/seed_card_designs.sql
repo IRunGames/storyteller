@@ -1,5 +1,5 @@
-    -- Seed data for `card_stocks`: the cards of the seeded deck designs
-    -- (seed_deck_stocks.sql).
+    -- Seed data for `card_designs`: the cards of the seeded deck designs
+    -- (seed_deck_designs.sql).
     --
     -- -1 to -201: Basic D&D Spells (design -1). One card per spell per class
     -- that casts it, so a spell on two lists is two cards, told apart by
@@ -15,11 +15,11 @@
     -- Essentials SRD where it has one, and the Rules Cyclopedia (the design's
     -- own source) where it does not. sort_order is the order of the spell list
     -- it came from (Manual order), and the id follows it.
-    INSERT INTO card_stocks (id_card_stock, id_deck_stock, id_card_type, sort_order, title,
+    INSERT INTO card_designs (id_card_design, id_deck_design, id_card_type, sort_order, title,
                              tags, properties,
                              description, kind)
-    SELECT v.id_card_stock, v.id_deck_stock, v.id_card_type, v.sort_order, v.title,
-           v.tags, v.properties, v.description, 'TAPPABLE'::card_stocks_kind
+    SELECT v.id_card_design, v.id_deck_design, v.id_card_type, v.sort_order, v.title,
+           v.tags, v.properties, v.description, 'TAPPABLE'::card_designs_kind
     FROM (VALUES
         (-1, -1, -1, 1, 'Cure Light Wounds',
          ARRAY['level 1', 'reversible']::text[],
@@ -1227,7 +1227,7 @@
            "source_name": "D&D Rules Cyclopedia",
            "source_link": "https://www.americanroads.us/DandD/DnD_Rules_Cyclopedia.pdf"}'::jsonb,
          E'Duplicates nearly any effect, with outcomes depending on wording and the DM''s judgment.\nRange Special · Duration Special')
-    ) AS v(id_card_stock, id_deck_stock, id_card_type, sort_order, title, tags, properties, description);
+    ) AS v(id_card_design, id_deck_design, id_card_type, sort_order, title, tags, properties, description);
 
     -- -202 to -585: the Palladium Fantasy 2e spells, from the sheet "Palladium
     -- Fantasy 2E Spell List (with PPE)": Palladium Wizard Spells (design -2,
@@ -1257,11 +1257,11 @@
     -- or multiplied ("1D6x10") is that die, its label saying so ("Damage
     -- per level", "Damage at a nexus ×10"). Dice that are a duration or a
     -- count (Blinding Flash's melees, Turn Dead's undead) are not rolls.
-    INSERT INTO card_stocks (id_card_stock, id_deck_stock, id_card_type, sort_order, title,
+    INSERT INTO card_designs (id_card_design, id_deck_design, id_card_type, sort_order, title,
                              tags, properties, rolls,
                              description, kind)
-    SELECT v.id_card_stock, v.id_deck_stock, v.id_card_type::integer, v.sort_order, v.title,
-           v.tags, v.properties, v.rolls, v.description, 'STATIC'::card_stocks_kind
+    SELECT v.id_card_design, v.id_deck_design, v.id_card_type::integer, v.sort_order, v.title,
+           v.tags, v.properties, v.rolls, v.description, 'STATIC'::card_designs_kind
     FROM (VALUES
         (-202, -2, NULL, 1, 'Blinding Flash',
          ARRAY['level 1']::text[],
@@ -4736,5 +4736,5 @@
            "source_link": "https://anyflip.com/tjbvk/zuqu/basic/201-250"}'::jsonb,
          '[]'::jsonb,
          E'Towering wall of water, 10 ft tall per level, that smashes coastlines and ships.\nP.P.E. 80 · Range Wave 200 ft long per level · Duration 1 melee per level · Save None')
-    ) AS v(id_card_stock, id_deck_stock, id_card_type, sort_order, title, tags, properties, rolls,
+    ) AS v(id_card_design, id_deck_design, id_card_type, sort_order, title, tags, properties, rolls,
            description);

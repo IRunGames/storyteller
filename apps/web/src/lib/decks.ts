@@ -5,7 +5,7 @@ import { SORT_LABELS, type CardKind, type DeckOrder } from "./deck-schemas";
 
 /**
  * What the order needs to know of a card. `id` is the card's id in its
- * deck's own table, a design's card_stocks or a story deck's deck_cards; it
+ * deck's own table, a design's card_designs or a story deck's deck_cards; it
  * breaks ties, so two cards alike in every sort key keep one order.
  */
 export type SortableCard = {

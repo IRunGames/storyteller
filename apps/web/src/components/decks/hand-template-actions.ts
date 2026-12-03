@@ -21,7 +21,7 @@ import { idSchema } from "@/lib/schemas";
 const { handTemplates } = schema;
 
 // A deck's hand templates, the hands it deals into. Each deck has its own, a
-// design's (hand_templates.id_deck_stock) or a story deck's (id_deck), so
+// design's (hand_templates.id_deck_design) or a story deck's (id_deck), so
 // they are kept by whoever keeps the deck: the administrators for a design,
 // the story's storyteller for a story's deck (editableDeck), its copies of
 // the design's templates included. A change to a deck's templates is an edit
@@ -37,7 +37,7 @@ const TEMPLATE_GONE = "That hand template no longer exists.";
 const NAME_TAKEN = "This deck already has a hand of that name.";
 
 const ownerColumn = (owner: DeckOwner) =>
-  "design" in owner ? handTemplates.idDeckStock : handTemplates.idDeck;
+  "design" in owner ? handTemplates.idDeckDesign : handTemplates.idDeck;
 
 /** The deck's hand templates by name; none for anyone who may not edit the deck. */
 export async function sa_listHandTemplates(
@@ -98,7 +98,7 @@ export async function sa_saveHandTemplate(
       const [created] = await tx
         .insert(handTemplates)
         .values({
-          ...("design" in o.data ? { idDeckStock: idDeck.data } : { idDeck: idDeck.data }),
+          ...("design" in o.data ? { idDeckDesign: idDeck.data } : { idDeck: idDeck.data }),
           ...values,
           idCreatedByUser: user.id,
           idUpdatedByUser: user.id,

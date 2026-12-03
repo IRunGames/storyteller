@@ -1339,15 +1339,19 @@ describeWithDb("attachment actions", { email: TEST_USER_EMAIL }, (suite) => {
       ownCard = await makeCard(storyId);
       otherCard = await makeCard(OTHER_STORY_ID);
       const [design] = await db
-        .insert(tables.deckStocks)
+        .insert(tables.deckDesigns)
         .values({ name: "Attachment fixture design", idCreatedByUser: testUser })
-        .returning({ id: tables.deckStocks.idDeckStock });
+        .returning({ id: tables.deckDesigns.idDeckDesign });
       designId = design.id;
-      const [stock] = await db
-        .insert(tables.cardStocks)
-        .values({ idDeckStock: designId, title: "Attachment fixture card", idCreatedByUser: testUser })
-        .returning({ id: tables.cardStocks.idCardStock });
-      designCard = stock.id;
+      const [cardRow] = await db
+        .insert(tables.cardDesigns)
+        .values({
+          idDeckDesign: designId,
+          title: "Attachment fixture card",
+          idCreatedByUser: testUser,
+        })
+        .returning({ id: tables.cardDesigns.idCardDesign });
+      designCard = cardRow.id;
     });
 
     after(async () => {
@@ -1355,7 +1359,7 @@ describeWithDb("attachment actions", { email: TEST_USER_EMAIL }, (suite) => {
         await db.delete(tables.decks).where(inArray(tables.decks.idDeck, deckIds));
       }
       if (designId) {
-        await db.delete(tables.deckStocks).where(eq(tables.deckStocks.idDeckStock, designId));
+        await db.delete(tables.deckDesigns).where(eq(tables.deckDesigns.idDeckDesign, designId));
       }
     });
 
@@ -1390,9 +1394,9 @@ describeWithDb("attachment actions", { email: TEST_USER_EMAIL }, (suite) => {
         ok: true,
         url: "https://example.com/picked.jpg",
       });
-      expect(
-        (await usesOf(file.id)).filter((use) => use.kind === "DECK_CARD"),
-      ).toEqual([expect.objectContaining({ idExternal: ownCard, tags: ["cover"] })]);
+      expect((await usesOf(file.id)).filter((use) => use.kind === "DECK_CARD")).toEqual([
+        expect.objectContaining({ idExternal: ownCard, tags: ["cover"] }),
+      ]);
       expect(await actions.sa_detachFromHolder("DECK_CARD", ownCard, [file.id])).toEqual({
         ok: true,
         detached: [file.id],
@@ -1433,7 +1437,7 @@ describeWithDb("attachment actions", { email: TEST_USER_EMAIL }, (suite) => {
     it("a design's card is refused for now", async () => {
       await expect(
         actions.sa_createAttachment({
-          kind: "CARD_STOCK",
+          kind: "CARD_DESIGN",
           idExternal: designCard,
           url: "https://example.com/design.jpg",
         }),
@@ -1454,7 +1458,7 @@ describeWithDb("attachment actions", { email: TEST_USER_EMAIL }, (suite) => {
       await expect(
         db.insert(tables.attachmentUses).values({
           idAttachment: file.id,
-          kind: "CARD_STOCK",
+          kind: "CARD_DESIGN",
           idExternal: designCard,
           tags: [],
           idCreatedByUser: testUser,

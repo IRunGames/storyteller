@@ -5,16 +5,13 @@ import { idSchema } from "@/lib/schemas";
 import { db, schema } from "@/db";
 import { requireAdmin } from "@/lib/authorize";
 import { isUniqueViolation } from "@/lib/db-errors";
-import {
-  parseDefinitionToSave,
-  readStatBlockDefinition,
-} from "@/lib/stat-block-schemas";
+import { parseDefinitionToSave, readStatBlockDefinition } from "@/lib/stat-block-schemas";
 import type { StatBlockDefinition } from "@/lib/stat-blocks";
 import { systemLabel } from "@/lib/stories";
 import { systemFieldsSchema } from "@/lib/system-schemas";
 import { formErrors } from "@/lib/forms";
 
-const { systems, stories, userSystems, systemDeckStocks } = schema;
+const { systems, stories, userSystems, systemDeckDesigns } = schema;
 
 // The administrators' Systems page: every game system, and the stat block
 // definition of each (lib/stat-blocks.ts). Every action here starts with
@@ -60,7 +57,7 @@ const statCount = sql<number>`(
 // it interpolates, which would leave both sides of the WHERE naming the inner
 // table and count every system's rows for every system.
 const outerIdSystem = sql.raw('"systems"."id_system"');
-const deckCount = sql<number>`(SELECT count(*) FROM ${systemDeckStocks} WHERE ${systemDeckStocks.idSystem} = ${outerIdSystem})`;
+const deckCount = sql<number>`(SELECT count(*) FROM ${systemDeckDesigns} WHERE ${systemDeckDesigns.idSystem} = ${outerIdSystem})`;
 
 /** Every system, by name then version and variant, with the size of its definition. */
 export async function sa_listAdminSystems(): Promise<AdminSystem[]> {
@@ -93,9 +90,7 @@ export async function sa_listAdminSystems(): Promise<AdminSystem[]> {
 }
 
 /** One system with its definition read through the schema, or null when there is no such row. */
-export async function sa_getAdminSystem(
-  idSystem: number,
-): Promise<AdminSystemDetail | null> {
+export async function sa_getAdminSystem(idSystem: number): Promise<AdminSystemDetail | null> {
   await requireAdmin();
   const id = idSchema.safeParse(idSystem);
   if (!id.success) return null;
@@ -123,8 +118,7 @@ export async function sa_getAdminSystem(
 }
 
 export type CreateSystemResult =
-  | { ok: true; system: AdminSystem }
-  | { ok: false; errors: Record<string, string> };
+  { ok: true; system: AdminSystem } | { ok: false; errors: Record<string, string> };
 
 /**
  * The New system dialog: a system from its name, version and variant, with
@@ -135,9 +129,7 @@ export type CreateSystemResult =
  * returning is what says so; the message goes on the name, the field most
  * likely to be mistyped.
  */
-export async function sa_createSystem(
-  input: unknown,
-): Promise<CreateSystemResult> {
+export async function sa_createSystem(input: unknown): Promise<CreateSystemResult> {
   const admin = await requireAdmin();
   const parsed = systemFieldsSchema.safeParse(input);
   if (!parsed.success) {
@@ -187,8 +179,7 @@ export async function sa_updateSystem(
 ): Promise<UpdateSystemResult> {
   const admin = await requireAdmin();
   const id = idSchema.safeParse(idSystem);
-  if (!id.success)
-    return { ok: false, errors: { root: "That system is no longer there." } };
+  if (!id.success) return { ok: false, errors: { root: "That system is no longer there." } };
   const parsed = systemFieldsSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, errors: formErrors(parsed.error) };
@@ -224,32 +215,21 @@ export type DeleteSystemResult = { ok: true } | { ok: false; error: string };
  * it anyway. Either refusal says how many, so the administrator knows what
  * would have to move first.
  */
-export async function sa_deleteSystem(
-  idSystem: number,
-): Promise<DeleteSystemResult> {
+export async function sa_deleteSystem(idSystem: number): Promise<DeleteSystemResult> {
   await requireAdmin();
   const id = idSchema.safeParse(idSystem);
-  if (!id.success)
-    return { ok: false, error: "That system is no longer there." };
+  if (!id.success) return { ok: false, error: "That system is no longer there." };
 
   const [[inStories], [onLists]] = await Promise.all([
-    db
-      .select({ n: count() })
-      .from(stories)
-      .where(eq(stories.idSystem, id.data)),
-    db
-      .select({ n: count() })
-      .from(userSystems)
-      .where(eq(userSystems.idSystem, id.data)),
+    db.select({ n: count() }).from(stories).where(eq(stories.idSystem, id.data)),
+    db.select({ n: count() }).from(userSystems).where(eq(userSystems.idSystem, id.data)),
   ]);
   if (inStories.n > 0) {
-    const stories =
-      inStories.n === 1 ? "1 story is" : `${inStories.n} stories are`;
+    const stories = inStories.n === 1 ? "1 story is" : `${inStories.n} stories are`;
     return { ok: false, error: `${stories} run in it, so it stays.` };
   }
   if (onLists.n > 0) {
-    const people =
-      onLists.n === 1 ? "1 person has" : `${onLists.n} people have`;
+    const people = onLists.n === 1 ? "1 person has" : `${onLists.n} people have`;
     return {
       ok: false,
       error: `${people} it among their systems, so it stays.`,
@@ -260,13 +240,11 @@ export async function sa_deleteSystem(
     .delete(systems)
     .where(eq(systems.idSystem, id.data))
     .returning({ idSystem: systems.idSystem });
-  if (gone.length === 0)
-    return { ok: false, error: "That system is no longer there." };
+  if (gone.length === 0) return { ok: false, error: "That system is no longer there." };
   return { ok: true };
 }
 
-export type SetDefinitionResult =
-  { ok: true } | { ok: false; errors: Record<string, string> };
+export type SetDefinitionResult = { ok: true } | { ok: false; errors: Record<string, string> };
 
 /**
  * Saves the editor's definition over a system, whole: the editor holds
@@ -282,8 +260,7 @@ export async function sa_setSystemStatBlockDefinition(
 ): Promise<SetDefinitionResult> {
   const admin = await requireAdmin();
   const id = idSchema.safeParse(idSystem);
-  if (!id.success)
-    return { ok: false, errors: { root: "That system is no longer there." } };
+  if (!id.success) return { ok: false, errors: { root: "That system is no longer there." } };
 
   const parsed = parseDefinitionToSave(input);
   if (!parsed.ok) return parsed;

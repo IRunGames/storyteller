@@ -83,8 +83,7 @@ describeWithDb("hand access and reads", { email: OWNER_EMAIL }, (suite) => {
         idStory: tables.stories.idStory,
         title: tables.stories.title,
       });
-    const idOf = (title: string) =>
-      stories.find((s) => s.title === title)!.idStory;
+    const idOf = (title: string) => stories.find((s) => s.title === title)!.idStory;
     myStory = idOf("Fixture hands db — mine");
     secondStory = idOf("Fixture hands db — mine too");
     theirStory = idOf("Fixture hands db — theirs");
@@ -131,12 +130,8 @@ describeWithDb("hand access and reads", { email: OWNER_EMAIL }, (suite) => {
         idStoryScene: tables.storyScenes.idStoryScene,
         sceneTitle: tables.storyScenes.sceneTitle,
       });
-    idScene = scenes.find(
-      (s) => s.sceneTitle === "Fixture hands open",
-    )!.idStoryScene;
-    idLockedScene = scenes.find(
-      (s) => s.sceneTitle === "Fixture hands locked",
-    )!.idStoryScene;
+    idScene = scenes.find((s) => s.sceneTitle === "Fixture hands open")!.idStoryScene;
+    idLockedScene = scenes.find((s) => s.sceneTitle === "Fixture hands locked")!.idStoryScene;
     const links = await db
       .insert(tables.sceneElements)
       .values([
@@ -152,9 +147,7 @@ describeWithDb("hand access and reads", { email: OWNER_EMAIL }, (suite) => {
         idStoryScene: tables.sceneElements.idStoryScene,
       });
     openCopy = links.find((l) => l.idStoryScene === idScene)!.idSceneElement;
-    lockedCopy = links.find(
-      (l) => l.idStoryScene === idLockedScene,
-    )!.idSceneElement;
+    lockedCopy = links.find((l) => l.idStoryScene === idLockedScene)!.idSceneElement;
 
     const deckRows = await db
       .insert(tables.decks)
@@ -173,8 +166,7 @@ describeWithDb("hand access and reads", { email: OWNER_EMAIL }, (suite) => {
         },
       ])
       .returning({ idDeck: tables.decks.idDeck, name: tables.decks.name });
-    const deckOf = (name: string) =>
-      deckRows.find((d) => d.name === name)!.idDeck;
+    const deckOf = (name: string) => deckRows.find((d) => d.name === name)!.idDeck;
     standardDeck = deckOf("Fixture Hands Standard");
     supplyDeck = deckOf("Fixture Hands Supply");
     unlimitedDeck = deckOf("Fixture Hands Unlimited");
@@ -194,8 +186,7 @@ describeWithDb("hand access and reads", { email: OWNER_EMAIL }, (suite) => {
         idDeckCard: tables.deckCards.idDeckCard,
         title: tables.deckCards.title,
       });
-    const cardOf = (title: string) =>
-      deckCards.find((c) => c.title === title)!.idDeckCard;
+    const cardOf = (title: string) => deckCards.find((c) => c.title === title)!.idDeckCard;
     standardCard = cardOf("Fixture Sword");
     supplyCard = cardOf("Fixture Arrow");
     unlimitedCard = cardOf("Fixture Coin");
@@ -203,16 +194,14 @@ describeWithDb("hand access and reads", { email: OWNER_EMAIL }, (suite) => {
     // A Standard design of one card, copied into my story twice by the one
     // copy routine, as two Add a deck choices of it would be.
     const [design] = await db
-      .insert(tables.deckStocks)
+      .insert(tables.deckDesigns)
       .values({ name: "Fixture Hands Design", kind: "STANDARD" })
-      .returning({ idDeckStock: tables.deckStocks.idDeckStock });
-    idDesign = design.idDeckStock;
-    await db
-      .insert(tables.cardStocks)
-      .values({ idDeckStock: idDesign, title: "Fixture Shield" });
+      .returning({ idDeckDesign: tables.deckDesigns.idDeckDesign });
+    idDesign = design.idDeckDesign;
+    await db.insert(tables.cardDesigns).values({ idDeckDesign: idDesign, title: "Fixture Shield" });
     const copy = async () => {
       const { rows } = await db.execute<{ id_deck: number }>(
-        sql`select instantiate_deck_stock(${idDesign}::integer, ${myStory}::integer, ${owner}::uuid) as id_deck`,
+        sql`select instantiate_deck_design(${idDesign}::integer, ${myStory}::integer, ${owner}::uuid) as id_deck`,
       );
       return rows[0].id_deck;
     };
@@ -255,8 +244,7 @@ describeWithDb("hand access and reads", { email: OWNER_EMAIL }, (suite) => {
         },
       ])
       .returning({ idHand: tables.hands.idHand, name: tables.hands.name });
-    const handOf = (name: string) =>
-      handRows.find((h) => h.name === name)!.idHand;
+    const handOf = (name: string) => handRows.find((h) => h.name === name)!.idHand;
     handOnElement = handOf("Fixture on element");
     handOnCopy = handOf("Fixture on copy");
     handOnLockedCopy = handOf("Fixture on locked copy");
@@ -266,71 +254,43 @@ describeWithDb("hand access and reads", { email: OWNER_EMAIL }, (suite) => {
   after(async () => {
     if (!db) return;
     const storyIds = [myStory, secondStory, theirStory];
-    await db
-      .delete(tables.cards)
-      .where(inArray(tables.cards.idStory, storyIds));
-    await db
-      .delete(tables.hands)
-      .where(inArray(tables.hands.idStory, storyIds));
+    await db.delete(tables.cards).where(inArray(tables.cards.idStory, storyIds));
+    await db.delete(tables.hands).where(inArray(tables.hands.idStory, storyIds));
     // The decks take their deck cards with them.
     await db.delete(tables.decks).where(inArray(tables.decks.idStory, storyIds));
     if (idDesign)
-      await db
-        .delete(tables.deckStocks)
-        .where(eq(tables.deckStocks.idDeckStock, idDesign));
+      await db.delete(tables.deckDesigns).where(eq(tables.deckDesigns.idDeckDesign, idDesign));
     await db
       .delete(tables.sceneElements)
-      .where(
-        inArray(tables.sceneElements.idSceneElement, [openCopy, lockedCopy]),
-      );
-    await db
-      .delete(tables.storyScenes)
-      .where(inArray(tables.storyScenes.idStory, storyIds));
-    await db
-      .delete(tables.elements)
-      .where(inArray(tables.elements.idStory, storyIds));
-    await db
-      .delete(tables.stories)
-      .where(inArray(tables.stories.idStory, storyIds));
-    await db
-      .delete(tables.systems)
-      .where(eq(tables.systems.idSystem, idSystem));
+      .where(inArray(tables.sceneElements.idSceneElement, [openCopy, lockedCopy]));
+    await db.delete(tables.storyScenes).where(inArray(tables.storyScenes.idStory, storyIds));
+    await db.delete(tables.elements).where(inArray(tables.elements.idStory, storyIds));
+    await db.delete(tables.stories).where(inArray(tables.stories.idStory, storyIds));
+    await db.delete(tables.systems).where(eq(tables.systems.idSystem, idSystem));
   });
 
   it("lets a storyteller touch the hands of their own element", async () => {
-    expect(
-      await access.handOwnerAccess(owner, { idElement: myElement }),
-    ).toEqual({
+    expect(await access.handOwnerAccess(owner, { idElement: myElement })).toEqual({
       idStory: myStory,
       canEdit: true,
     });
   });
 
   it("answers null for another storyteller's element", async () => {
-    expect(
-      await access.handOwnerAccess(owner, { idElement: theirElement }),
-    ).toBeNull();
-    expect(
-      await access.handOwnerAccess(other, { idElement: myElement }),
-    ).toBeNull();
+    expect(await access.handOwnerAccess(owner, { idElement: theirElement })).toBeNull();
+    expect(await access.handOwnerAccess(other, { idElement: myElement })).toBeNull();
   });
 
   it("lets a scene copy be read in a complete scene but not changed", async () => {
-    expect(
-      await access.handOwnerAccess(owner, { idSceneElement: openCopy }),
-    ).toEqual({
+    expect(await access.handOwnerAccess(owner, { idSceneElement: openCopy })).toEqual({
       idStory: myStory,
       canEdit: true,
     });
-    expect(
-      await access.handOwnerAccess(owner, { idSceneElement: lockedCopy }),
-    ).toEqual({
+    expect(await access.handOwnerAccess(owner, { idSceneElement: lockedCopy })).toEqual({
       idStory: myStory,
       canEdit: false,
     });
-    expect(
-      await access.handOwnerAccess(other, { idSceneElement: openCopy }),
-    ).toBeNull();
+    expect(await access.handOwnerAccess(other, { idSceneElement: openCopy })).toBeNull();
   });
 
   it("finds a hand through its owner", async () => {
@@ -434,18 +394,14 @@ describeWithDb("hand access and reads", { email: OWNER_EMAIL }, (suite) => {
     let inside: unknown;
     try {
       await db.transaction(async (tx) => {
-        await tx
-          .insert(tables.cards)
-          .values({ idDeckCard: supplyCard, idStory: myStory });
+        await tx.insert(tables.cards).values({ idDeckCard: supplyCard, idStory: myStory });
         inside = await hands.deckCardsLeft(myStory, supplyDeck, tx);
         throw ROLLBACK;
       });
     } catch (error) {
       if (error !== ROLLBACK) throw error;
     }
-    expect(inside).toEqual([
-      { idDeckCard: supplyCard, left: 1, tags: ["ammo"] },
-    ]);
+    expect(inside).toEqual([{ idDeckCard: supplyCard, left: 1, tags: ["ammo"] }]);
     expect(await hands.deckCardsLeft(myStory, supplyDeck)).toEqual([
       { idDeckCard: supplyCard, left: 2, tags: ["ammo"] },
     ]);
@@ -494,9 +450,9 @@ describeWithDb("hand access and reads", { email: OWNER_EMAIL }, (suite) => {
         inHands: 1,
         discard: 0,
       });
-      expect(
-        (await hands.deckDiscard(myStory, copyA)).map((c) => [c.idCard, c.id]),
-      ).toEqual([[pileA.idCard, shieldA]]);
+      expect((await hands.deckDiscard(myStory, copyA)).map((c) => [c.idCard, c.id])).toEqual([
+        [pileA.idCard, shieldA],
+      ]);
       expect(await hands.deckDiscard(myStory, copyB)).toEqual([]);
       // Another story's discard pile of the deck is no pile at all.
       expect(await hands.deckDiscard(theirStory, copyA)).toEqual([]);
@@ -574,27 +530,20 @@ describeWithDb("hand access and reads", { email: OWNER_EMAIL }, (suite) => {
       idDeck: supplyDeck,
       canEdit: true,
     });
-    expect(hand!.cards.map((c) => c.title).sort()).toEqual([
-      "Fixture Arrow",
-      "Fixture Coin",
-    ]);
+    expect(hand!.cards.map((c) => c.title).sort()).toEqual(["Fixture Arrow", "Fixture Coin"]);
     expect(hand!.cards.find((c) => c.title === "Fixture Coin")).toMatchObject({
       id: unlimitedCard,
       isTapped: true,
       counter: null,
       idDeck: unlimitedDeck,
     });
-    expect(hand!.decks.map((d) => d.idDeck).sort()).toEqual(
-      [supplyDeck, unlimitedDeck].sort(),
-    );
+    expect(hand!.decks.map((d) => d.idDeck).sort()).toEqual([supplyDeck, unlimitedDeck].sort());
     expect(hand!.decks[0]).toMatchObject({
       kind: "SUPPLY",
       spentReturnsDirectly: false,
     });
     expect(hand!.decks[0].order).toMatchObject({ sortColumn: "title" });
-    expect(
-      hand!.decks.map((d) => [d.idDeck, d.statBlockNeeds]).sort(),
-    ).toEqual(
+    expect(hand!.decks.map((d) => [d.idDeck, d.statBlockNeeds]).sort()).toEqual(
       [
         [supplyDeck, []],
         [unlimitedDeck, [{ idSystem, group: "stats" }]],
@@ -669,13 +618,8 @@ describeWithDb("hand access and reads", { email: OWNER_EMAIL }, (suite) => {
         .where(eq(tables.cards.idCard, selected));
       expect(row.isSelected).toBe(true);
     } finally {
-      await db
-        .delete(tables.cards)
-        .where(inArray(tables.cards.idCard, [selected, slotted]));
-      await db
-        .update(tables.hands)
-        .set({ slots: [] })
-        .where(eq(tables.hands.idHand, handOnCopy));
+      await db.delete(tables.cards).where(inArray(tables.cards.idCard, [selected, slotted]));
+      await db.update(tables.hands).set({ slots: [] }).where(eq(tables.hands.idHand, handOnCopy));
     }
   });
 
@@ -708,16 +652,9 @@ describeWithDb("hand access and reads", { email: OWNER_EMAIL }, (suite) => {
       if (error !== ROLLBACK) throw error;
     } finally {
       const outside = await hands.readHand(handOnCopy, true);
-      expect(outside!.cards.find((c) => c.idCard === dealt.idCard)?.slot).toBe(
-        null,
-      );
-      await db
-        .delete(tables.cards)
-        .where(eq(tables.cards.idCard, dealt.idCard));
-      await db
-        .update(tables.hands)
-        .set({ slots: [] })
-        .where(eq(tables.hands.idHand, handOnCopy));
+      expect(outside!.cards.find((c) => c.idCard === dealt.idCard)?.slot).toBe(null);
+      await db.delete(tables.cards).where(eq(tables.cards.idCard, dealt.idCard));
+      await db.update(tables.hands).set({ slots: [] }).where(eq(tables.hands.idHand, handOnCopy));
     }
     expect(inside).toBe("Head");
   });
@@ -733,9 +670,7 @@ describeWithDb("hand access and reads", { email: OWNER_EMAIL }, (suite) => {
       .returning({ idHand: tables.hands.idHand });
     const read = await hands.readHands({ idElement: myElement }, true);
     expect(read.map((h) => h.idHand)).toEqual([handOnElement, second.idHand]);
-    expect(
-      await hands.readHands({ idSceneElement: openCopy }, true),
-    ).toHaveLength(1);
+    expect(await hands.readHands({ idSceneElement: openCopy }, true)).toHaveLength(1);
   });
 
   it("puts a hand with a higher sort order after a newer one", async () => {

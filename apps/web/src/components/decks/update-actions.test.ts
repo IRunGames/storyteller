@@ -2,7 +2,7 @@
 // unset. Update and Take everything on a story's copy of a deck design
 // (update-actions.ts). Each test makes its own design (two card types and five
 // spells, a Supply of 3 copies each, as one save so it starts at version 1),
-// copies it into the test user's story with instantiate_deck_stock, and moves
+// copies it into the test user's story with instantiate_deck_design, and moves
 // the design and the copy on with plain writes, each one save as an editor
 // makes it. Cards are dealt by inserting them into the cards table, as a deal
 // leaves them, into the deck's discard pile. The stories take their decks
@@ -62,7 +62,7 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     // a design takes its cards and card types.
     await removeStoryPair(suite, pair);
     if (designs.length) {
-      await db.delete(tables.deckStocks).where(inArray(tables.deckStocks.idDeckStock, designs));
+      await db.delete(tables.deckDesigns).where(inArray(tables.deckDesigns.idDeckDesign, designs));
     }
   });
 
@@ -70,30 +70,30 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
   async function makeDesign(): Promise<Design> {
     return db.transaction(async (tx) => {
       const [deck] = await tx
-        .insert(tables.deckStocks)
+        .insert(tables.deckDesigns)
         .values({ name: "Fixture Update Spells", kind: "SUPPLY" })
-        .returning({ id: tables.deckStocks.idDeckStock });
+        .returning({ id: tables.deckDesigns.idDeckDesign });
       designs.push(deck.id);
       const types = await tx
         .insert(tables.sCardTypes)
         .values([
-          { idDeckStock: deck.id, typeTitle: "Cleric" },
-          { idDeckStock: deck.id, typeTitle: "Magic User" },
+          { idDeckDesign: deck.id, typeTitle: "Cleric" },
+          { idDeckDesign: deck.id, typeTitle: "Magic User" },
         ])
         .returning({ id: tables.sCardTypes.idCardType, title: tables.sCardTypes.typeTitle });
       const typeIds = Object.fromEntries(types.map((one) => [one.title, one.id]));
       const cards = await tx
-        .insert(tables.cardStocks)
+        .insert(tables.cardDesigns)
         .values(
           SPELLS.map(([title, type]) => ({
-            idDeckStock: deck.id,
+            idDeckDesign: deck.id,
             title,
             description: `${title}, as the rule book words it.`,
             idCardType: typeIds[type],
             copies: 3,
           })),
         )
-        .returning({ id: tables.cardStocks.idCardStock, title: tables.cardStocks.title });
+        .returning({ id: tables.cardDesigns.idCardDesign, title: tables.cardDesigns.title });
       return {
         id: deck.id,
         types: typeIds,
@@ -106,9 +106,9 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
   async function editDesign(design: Design, edit: (tx: Tx) => Promise<unknown>) {
     await db.transaction(async (tx) => {
       await tx
-        .select({ id: tables.deckStocks.idDeckStock })
-        .from(tables.deckStocks)
-        .where(eq(tables.deckStocks.idDeckStock, design.id))
+        .select({ id: tables.deckDesigns.idDeckDesign })
+        .from(tables.deckDesigns)
+        .where(eq(tables.deckDesigns.idDeckDesign, design.id))
         .for("update");
       await edit(tx);
     });
@@ -117,15 +117,15 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
   /** A design card added in a save, filed under one of the design's card types (or none). */
   const addDesignCard = (tx: Tx, design: Design, title: string, idCardType: number | null) =>
     tx
-      .insert(tables.cardStocks)
+      .insert(tables.cardDesigns)
       .values({
-        idDeckStock: design.id,
+        idDeckDesign: design.id,
         title,
         description: `${title}, new in the design.`,
         idCardType,
         copies: 3,
       })
-      .returning({ id: tables.cardStocks.idCardStock })
+      .returning({ id: tables.cardDesigns.idCardDesign })
       .then(([row]) => {
         design.cards[title] = row.id;
         return row.id;
@@ -133,14 +133,14 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
 
   const rewordDesignCard = (tx: Tx, design: Design, title: string, description: string) =>
     tx
-      .update(tables.cardStocks)
+      .update(tables.cardDesigns)
       .set({ description })
-      .where(eq(tables.cardStocks.idCardStock, design.cards[title]));
+      .where(eq(tables.cardDesigns.idCardDesign, design.cards[title]));
 
   /** The design copied into a story (the test user's by default), as Add a deck makes it. */
   async function copyInto(design: Design, idStory = pair!.mine): Promise<number> {
     const { rows } = await db.execute<{ id_deck: number }>(
-      sql`select instantiate_deck_stock(${design.id}::integer, ${idStory}::integer) as id_deck`,
+      sql`select instantiate_deck_design(${design.id}::integer, ${idStory}::integer) as id_deck`,
     );
     return rows[0].id_deck;
   }
@@ -149,7 +149,7 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     db
       .select({
         id: tables.deckCards.idDeckCard,
-        source: tables.deckCards.idCardStock,
+        source: tables.deckCards.idCardDesign,
         title: tables.deckCards.title,
         description: tables.deckCards.description,
         idCardType: tables.deckCards.idCardType,
@@ -194,13 +194,13 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
   /**
    * The copy's rows whose source_snapshot is not, as text, what the snapshot
    * function makes of their source now: what an update leaves must agree
-   * with instantiate_deck_stock byte for byte.
+   * with instantiate_deck_design byte for byte.
    */
   async function snapshotsBehindDesign(idDeck: number) {
     const { rows } = await db.execute<{ part: string; id: number }>(sql`
       select 'card' as part, dc.id_deck_card as id
       from deck_cards dc
-               join card_stocks cs on cs.id_card_stock = dc.id_card_stock
+               join card_designs cs on cs.id_card_design = dc.id_card_design
       where dc.id_deck = ${idDeck}
         and dc.source_snapshot::text is distinct from card_snapshot(cs)::text
       union all
@@ -212,7 +212,7 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
       union all
       select 'settings', d.id_deck
       from decks d
-               join deck_stocks ds on ds.id_deck_stock = d.id_deck_stock
+               join deck_designs ds on ds.id_deck_design = d.id_deck_design
       where d.id_deck = ${idDeck}
         and d.source_snapshot::text is distinct from deck_settings_snapshot(ds)::text`);
     return rows;
@@ -223,7 +223,7 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     const { rows } = await db.execute<{ alike: boolean }>(sql`
       select deck_settings_snapshot(d)::text = deck_settings_snapshot(ds)::text as alike
       from decks d
-               join deck_stocks ds on ds.id_deck_stock = d.id_deck_stock
+               join deck_designs ds on ds.id_deck_design = d.id_deck_design
       where d.id_deck = ${idDeck}`);
     return rows[0]?.alike ?? false;
   }
@@ -237,10 +237,10 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     const { rows } = await db.execute<{ title: string }>(sql`
       select dc.title
       from deck_cards dc
-               left join card_stocks cs on cs.id_card_stock = dc.id_card_stock
+               left join card_designs cs on cs.id_card_design = dc.id_card_design
                left join s_card_types ct on ct.id_card_type = dc.id_card_type
       where dc.id_deck = ${idDeck}
-        and (cs.id_card_stock is null
+        and (cs.id_card_design is null
           or (card_snapshot(dc) || jsonb_build_object('id_card_type', ct.id_card_type_source))::text
              is distinct from card_snapshot(cs)::text)`);
     return rows.map((row) => row.title);
@@ -248,9 +248,9 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
 
   const designVersion = async (design: Design) => {
     const [row] = await db
-      .select({ version: tables.deckStocks.version })
-      .from(tables.deckStocks)
-      .where(eq(tables.deckStocks.idDeckStock, design.id));
+      .select({ version: tables.deckDesigns.version })
+      .from(tables.deckDesigns)
+      .where(eq(tables.deckDesigns.idDeckDesign, design.id));
     return row.version;
   };
 
@@ -276,19 +276,19 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
       );
     await editDesign(design, async (tx) => {
       await tx
-        .update(tables.deckStocks)
+        .update(tables.deckDesigns)
         .set({ description: "Every spell of the Basic rules." })
-        .where(eq(tables.deckStocks.idDeckStock, design.id));
+        .where(eq(tables.deckDesigns.idDeckDesign, design.id));
       const light = await addDesignCard(tx, design, "Light", design.types.Cleric);
       await tx
-        .update(tables.cardStocks)
+        .update(tables.cardDesigns)
         .set({ sortOrder: 4 })
-        .where(eq(tables.cardStocks.idCardStock, light));
+        .where(eq(tables.cardDesigns.idCardDesign, light));
       await addDesignCard(tx, design, "Charm Person", design.types["Magic User"]);
       await tx
-        .update(tables.cardStocks)
+        .update(tables.cardDesigns)
         .set({ description: "Heals 1d6+1 points of damage.", sortOrder: 3 })
-        .where(eq(tables.cardStocks.idCardStock, design.cards["Cure Light Wounds"]));
+        .where(eq(tables.cardDesigns.idCardDesign, design.cards["Cure Light Wounds"]));
     });
 
     const update = await actions.sa_getDeckUpdate(idDeck);
@@ -314,7 +314,7 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     expect(applied.deck.version).toBe(before.version + 1);
     expect(applied.deck.source).toMatchObject({ copiedVersion: 2, currentVersion: 2 });
     const after = await deckRow(idDeck);
-    expect(after).toMatchObject({ version: before.version + 1, deckStockVersion: 2 });
+    expect(after).toMatchObject({ version: before.version + 1, deckDesignVersion: 2 });
     // The settings were skipped: the copy keeps its own, and its snapshot is
     // the design's now.
     expect(after.description).toBeNull();
@@ -343,9 +343,9 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     const idDeck = await copyInto(design);
     await editDesign(design, async (tx) => {
       await tx
-        .update(tables.deckStocks)
+        .update(tables.deckDesigns)
         .set({ description: "First wording." })
-        .where(eq(tables.deckStocks.idDeckStock, design.id));
+        .where(eq(tables.deckDesigns.idDeckDesign, design.id));
       await rewordDesignCard(tx, design, "Bless", "+1 to hit.");
       await addDesignCard(tx, design, "Read Magic", design.types["Magic User"]);
     });
@@ -368,7 +368,7 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     expect(skipped.ok).toBe(true);
     expect(await deckRow(idDeck)).toMatchObject({
       version: version + 1,
-      deckStockVersion: first!.designVersion,
+      deckDesignVersion: first!.designVersion,
     });
     // Kept as it was, Bless now differs from the design's as the storyteller
     // chose, so Take everything would overwrite it; Read Magic, skipped, is
@@ -405,9 +405,9 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
 
     await editDesign(design, (tx) =>
       tx
-        .update(tables.deckStocks)
+        .update(tables.deckDesigns)
         .set({ description: "Second wording." })
-        .where(eq(tables.deckStocks.idDeckStock, design.id)),
+        .where(eq(tables.deckDesigns.idDeckDesign, design.id)),
     );
     expect((await actions.sa_getDeckUpdate(idDeck))?.items.map((item) => item.key)).toEqual([
       "settings",
@@ -424,8 +424,8 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     const [kept] = await deal(cure.id);
     await editDesign(design, (tx) =>
       tx
-        .delete(tables.cardStocks)
-        .where(eq(tables.cardStocks.idCardStock, design.cards["Protection from Evil"])),
+        .delete(tables.cardDesigns)
+        .where(eq(tables.cardDesigns.idCardDesign, design.cards["Protection from Evil"])),
     );
 
     const update = await actions.sa_getDeckUpdate(idDeck);
@@ -564,7 +564,7 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     expect(replaced.deck.version).toBe(before.version + 1);
     expect(await deckRow(idDeck)).toMatchObject({
       version: before.version + 1,
-      deckStockVersion: update!.designVersion,
+      deckDesignVersion: update!.designVersion,
     });
     const cards = await copyCards(idDeck);
     expect(cards.map((card) => card.source).sort()).toEqual(Object.values(design.cards).sort());
@@ -598,7 +598,7 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
       rewordDesignCard(tx, design, "Sleep", "Puts 2d8 HD to sleep."),
     );
     const update = await actions.sa_getDeckUpdate(idDeck);
-    await db.delete(tables.deckStocks).where(eq(tables.deckStocks.idDeckStock, design.id));
+    await db.delete(tables.deckDesigns).where(eq(tables.deckDesigns.idDeckDesign, design.id));
     const before = await deckRow(idDeck);
 
     expect(await actions.sa_getDeckUpdate(idDeck)).toBeNull();
@@ -673,9 +673,9 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     await deal((await copyCard(idDeck, "Cure Light Wounds")).id, 3);
     await editDesign(design, async (tx) => {
       await tx
-        .update(tables.cardStocks)
+        .update(tables.cardDesigns)
         .set({ copies: 1 })
-        .where(eq(tables.cardStocks.idCardStock, design.cards["Cure Light Wounds"]));
+        .where(eq(tables.cardDesigns.idCardDesign, design.cards["Cure Light Wounds"]));
       await addDesignCard(tx, design, "Light", design.types.Cleric);
     });
     const update = await actions.sa_getDeckUpdate(idDeck);
@@ -714,9 +714,9 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     expect((await deckRow(idDeck)).sourceSnapshot).not.toHaveProperty("source_text");
     await editDesign(design, (tx) =>
       tx
-        .update(tables.deckStocks)
+        .update(tables.deckDesigns)
         .set({ description: "Every spell of the Basic rules." })
-        .where(eq(tables.deckStocks.idDeckStock, design.id)),
+        .where(eq(tables.deckDesigns.idDeckDesign, design.id)),
     );
 
     const update = await actions.sa_getDeckUpdate(idDeck);
@@ -753,13 +753,13 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     const rolls = [{ label: "Heal", dice: "1d6+1", stat: "stats.str" }];
     await editDesign(design, async (tx) => {
       await tx
-        .update(tables.deckStocks)
+        .update(tables.deckDesigns)
         .set({ statBlockNeeds: needs })
-        .where(eq(tables.deckStocks.idDeckStock, design.id));
+        .where(eq(tables.deckDesigns.idDeckDesign, design.id));
       await tx
-        .update(tables.cardStocks)
+        .update(tables.cardDesigns)
         .set({ rolls })
-        .where(eq(tables.cardStocks.idCardStock, design.cards["Bless"]));
+        .where(eq(tables.cardDesigns.idCardDesign, design.cards["Bless"]));
     });
 
     const update = await actions.sa_getDeckUpdate(idDeck);
@@ -794,9 +794,9 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
       .where(eq(tables.deckCards.idDeckCard, (await copyCard(idDeck, "Bless")).id));
     await editDesign(design, (tx) =>
       tx
-        .update(tables.deckStocks)
+        .update(tables.deckDesigns)
         .set({ description: "Every spell of the Basic rules." })
-        .where(eq(tables.deckStocks.idDeckStock, design.id)),
+        .where(eq(tables.deckDesigns.idDeckDesign, design.id)),
     );
     const again = await actions.sa_getDeckUpdate(idDeck);
     const replaced = await actions.sa_replaceDeckFromDesign(
@@ -844,13 +844,13 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     // in the same save.
     await editDesign(design, async (tx) => {
       await tx
-        .update(tables.deckStocks)
+        .update(tables.deckDesigns)
         .set({ kind: "STANDARD" })
-        .where(eq(tables.deckStocks.idDeckStock, design.id));
+        .where(eq(tables.deckDesigns.idDeckDesign, design.id));
       await tx
-        .update(tables.cardStocks)
+        .update(tables.cardDesigns)
         .set({ copies: null })
-        .where(eq(tables.cardStocks.idDeckStock, design.id));
+        .where(eq(tables.cardDesigns.idDeckDesign, design.id));
     });
     const update = await actions.sa_getDeckUpdate(idDeck);
     expect(update?.items[0]).toMatchObject({
@@ -887,7 +887,7 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     await editDesign(design, async (tx) => {
       [{ id: druid }] = await tx
         .insert(tables.sCardTypes)
-        .values({ idDeckStock: design.id, typeTitle: "Druid" })
+        .values({ idDeckDesign: design.id, typeTitle: "Druid" })
         .returning({ id: tables.sCardTypes.idCardType });
       await addDesignCard(tx, design, "Entangle", druid);
     });
@@ -988,7 +988,7 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     expect(first).toBe("waiting");
     // The edit committed first, so the apply finds the design past the review.
     expect(await applying).toEqual({ ok: false, error: DESIGN_CHANGED });
-    expect((await deckRow(idDeck)).deckStockVersion).toBe(1);
+    expect((await deckRow(idDeck)).deckDesignVersion).toBe(1);
   });
 
   it("cannot deadlock with deleting the design: the update waits for the deletion, then finds the design gone", async () => {
@@ -1015,13 +1015,13 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     // FOR UPDATE, then deleted.
     const deletion = db.transaction(async (tx) => {
       await tx
-        .select({ id: tables.deckStocks.idDeckStock })
-        .from(tables.deckStocks)
-        .where(eq(tables.deckStocks.idDeckStock, design.id))
+        .select({ id: tables.deckDesigns.idDeckDesign })
+        .from(tables.deckDesigns)
+        .where(eq(tables.deckDesigns.idDeckDesign, design.id))
         .for("update");
       holding();
       await released;
-      await tx.delete(tables.deckStocks).where(eq(tables.deckStocks.idDeckStock, design.id));
+      await tx.delete(tables.deckDesigns).where(eq(tables.deckDesigns.idDeckDesign, design.id));
     });
     await held;
 
@@ -1043,12 +1043,12 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     expect(await applying).toEqual({ ok: false, error: DESIGN_GONE });
     // The deletion cleared the copy's link (and stamped updated_at); what the
     // update would have written is as it was.
-    const { version, editedAt, deckStockVersion, sourceSnapshot } = before.deck;
+    const { version, editedAt, deckDesignVersion, sourceSnapshot } = before.deck;
     expect(await deckRow(idDeck)).toMatchObject({
-      idDeckStock: null,
+      idDeckDesign: null,
       version,
       editedAt,
-      deckStockVersion,
+      deckDesignVersion,
       sourceSnapshot,
     });
     expect(await copyCards(idDeck)).toEqual(before.cards);
@@ -1106,9 +1106,9 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     await editDesign(design, async (tx) => {
       for (const [at, [title]] of SPELLS.entries()) {
         await tx
-          .update(tables.cardStocks)
+          .update(tables.cardDesigns)
           .set({ sortOrder: SPELLS.length - at })
-          .where(eq(tables.cardStocks.idCardStock, design.cards[title]));
+          .where(eq(tables.cardDesigns.idCardDesign, design.cards[title]));
       }
     });
 
@@ -1125,7 +1125,7 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     await editDesign(design, async (tx) => {
       [{ id: illusionist }] = await tx
         .insert(tables.sCardTypes)
-        .values({ idDeckStock: design.id, typeTitle: "Illusionist" })
+        .values({ idDeckDesign: design.id, typeTitle: "Illusionist" })
         .returning({ id: tables.sCardTypes.idCardType });
     });
     const idDeck = await copyInto(design);
@@ -1137,18 +1137,18 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     // renamed, and the Illusionist card type, which no card carries, removed.
     await editDesign(design, async (tx) => {
       await tx
-        .update(tables.deckStocks)
+        .update(tables.deckDesigns)
         .set({
           kind: "STANDARD",
           description: "Every spell of the Basic rules.",
           sourceText: "Rules Cyclopedia",
           sourceLink: "https://example.com/rules-cyclopedia.pdf",
         })
-        .where(eq(tables.deckStocks.idDeckStock, design.id));
+        .where(eq(tables.deckDesigns.idDeckDesign, design.id));
       await tx
-        .update(tables.cardStocks)
+        .update(tables.cardDesigns)
         .set({ copies: null })
-        .where(eq(tables.cardStocks.idDeckStock, design.id));
+        .where(eq(tables.cardDesigns.idDeckDesign, design.id));
       await tx
         .update(tables.sCardTypes)
         .set({ typeTitle: "Magic-User", details: "Arcane casters." })
@@ -1243,9 +1243,9 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
       .where(eq(tables.decks.idDeck, idDeck));
     await editDesign(design, (tx) =>
       tx
-        .update(tables.deckStocks)
+        .update(tables.deckDesigns)
         .set({ description: "Every spell of the Basic rules." })
-        .where(eq(tables.deckStocks.idDeckStock, design.id)),
+        .where(eq(tables.deckDesigns.idDeckDesign, design.id)),
     );
     const update = await actions.sa_getDeckUpdate(idDeck);
     expect(update?.items).toEqual([
@@ -1281,7 +1281,7 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     const design = await makeDesign();
     const idDeck = await copyInto(design);
     await editDesign(design, (tx) =>
-      tx.delete(tables.cardStocks).where(eq(tables.cardStocks.idCardStock, design.cards.Sleep)),
+      tx.delete(tables.cardDesigns).where(eq(tables.cardDesigns.idCardDesign, design.cards.Sleep)),
     );
     const update = await actions.sa_getDeckUpdate(idDeck);
     expect(update?.items).toEqual([
@@ -1319,7 +1319,7 @@ describeWithDb("deck update actions", { email: "deck-update@example.test" }, (su
     await editDesign(design, async (tx) => {
       [{ id }] = await tx
         .insert(tables.handTemplates)
-        .values({ idDeckStock: design.id, ...values })
+        .values({ idDeckDesign: design.id, ...values })
         .returning({ id: tables.handTemplates.idHandTemplate });
     });
     return id;

@@ -4,10 +4,7 @@ import { useId, useState } from "react";
 import { Button, Card, Heading, HStack, Stack, Text } from "@chakra-ui/react";
 import { Import, RefreshCw } from "lucide-react";
 import { FormError } from "@/components/forms/form-error";
-import {
-  sa_getStorySystemDecks,
-  type StorySystemDecks,
-} from "@/components/stories/actions";
+import { sa_getStorySystemDecks, type StorySystemDecks } from "@/components/stories/actions";
 import { designLabel } from "@/lib/decks";
 import { sa_addDeck } from "./actions";
 import { UpdateDeckDialog } from "./update-deck-dialog";
@@ -117,11 +114,11 @@ export function SystemDecksSection({
     }
   }
 
-  async function importDesign(idDeckStock: number, name: string) {
+  async function importDesign(idDeckDesign: number, name: string) {
     setBusy(true);
     setError(null);
     try {
-      const result = await sa_addDeck(idStory, idDeckStock);
+      const result = await sa_addDeck(idStory, idDeckDesign);
       if (!result.ok) {
         setError(result.error);
         return;
@@ -140,15 +137,12 @@ export function SystemDecksSection({
       <Card.Header>
         <Stack gap="1">
           <Heading id={headingId} size="md">
-            {systemLabel === null
-              ? "The system's decks"
-              : `${systemLabel}'s decks`}
+            {systemLabel === null ? "The system's decks" : `${systemLabel}'s decks`}
           </Heading>
           {designs.length > 0 && (
             <Text textStyle="sm" color="fg.muted">
-              A new story of {systemLabel} gets a copy of each. Import adds
-              another copy to this story; Update takes what a design changed
-              since its copy was made.
+              A new story of {systemLabel} gets a copy of each. Import adds another copy to this
+              story; Update takes what a design changed since its copy was made.
             </Text>
           )}
         </Stack>
@@ -167,15 +161,11 @@ export function SystemDecksSection({
           ) : (
             designs.map((entry) => (
               <DesignRow
-                key={entry.design.idDeckStock}
+                key={entry.design.idDeckDesign}
                 entry={entry}
                 busy={busy}
-                onImport={() =>
-                  void importDesign(entry.design.idDeckStock, entry.design.name)
-                }
-                onUpdate={(copy) =>
-                  setUpdating({ copy, designName: entry.design.name })
-                }
+                onImport={() => void importDesign(entry.design.idDeckDesign, entry.design.name)}
+                onUpdate={(copy) => setUpdating({ copy, designName: entry.design.name })}
               />
             ))
           )}

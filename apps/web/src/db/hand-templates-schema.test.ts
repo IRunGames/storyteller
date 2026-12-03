@@ -54,15 +54,15 @@ describeWithDb(
       await removeStoryPair(suite, pair);
       if (idsDesigns.length)
         await suite.db
-          .delete(suite.tables.deckStocks)
-          .where(inArray(suite.tables.deckStocks.idDeckStock, idsDesigns));
+          .delete(suite.tables.deckDesigns)
+          .where(inArray(suite.tables.deckDesigns.idDeckDesign, idsDesigns));
     });
 
     async function makeDesign() {
       const [{ id }] = await suite.db
-        .insert(suite.tables.deckStocks)
+        .insert(suite.tables.deckDesigns)
         .values({ name: "Template design" })
-        .returning({ id: suite.tables.deckStocks.idDeckStock });
+        .returning({ id: suite.tables.deckDesigns.idDeckDesign });
       idsDesigns.push(id);
       return id;
     }
@@ -77,17 +77,17 @@ describeWithDb(
 
     let named = 0;
     function insertTemplate(
-      owner: { idDeckStock?: number | null; idDeck?: number | null },
+      owner: { idDeckDesign?: number | null; idDeck?: number | null },
       extra: { name?: string; startingDraw?: number } = {},
     ) {
       return suite.db.execute<{ id: number }>(sql`
-      INSERT INTO hand_templates (id_deck_stock, id_deck, name, starting_draw)
-      VALUES (${owner.idDeckStock ?? null}, ${owner.idDeck ?? null},
+      INSERT INTO hand_templates (id_deck_design, id_deck, name, starting_draw)
+      VALUES (${owner.idDeckDesign ?? null}, ${owner.idDeck ?? null},
               ${extra.name ?? `Template ${named++}`}, ${extra.startingDraw ?? 0})
       RETURNING id_hand_template AS id`);
     }
 
-    async function makeTemplate(owner: { idDeckStock?: number; idDeck?: number }, name?: string) {
+    async function makeTemplate(owner: { idDeckDesign?: number; idDeck?: number }, name?: string) {
       const { rows } = await insertTemplate(owner, { name });
       return rows[0].id;
     }
@@ -117,7 +117,7 @@ describeWithDb(
       const design = await makeDesign();
       const deck = await makeDeck();
       await expect(
-        refused(insertTemplate({ idDeckStock: design, idDeck: deck })),
+        refused(insertTemplate({ idDeckDesign: design, idDeck: deck })),
       ).rejects.toMatchObject({ constraint: "hand_templates_one_owner" });
       await expect(refused(insertTemplate({}))).rejects.toMatchObject({
         constraint: "hand_templates_one_owner",
@@ -128,20 +128,20 @@ describeWithDb(
       const design = await makeDesign();
       for (const startingDraw of [21, -1]) {
         await expect(
-          refused(insertTemplate({ idDeckStock: design }, { startingDraw })),
+          refused(insertTemplate({ idDeckDesign: design }, { startingDraw })),
         ).rejects.toMatchObject({ constraint: "hand_templates_starting_draw" });
       }
-      await insertTemplate({ idDeckStock: design }, { startingDraw: 20 });
+      await insertTemplate({ idDeckDesign: design }, { startingDraw: 20 });
     });
 
     it("a name is once per deck", async () => {
       const design = await makeDesign();
       const other = await makeDesign();
-      await makeTemplate({ idDeckStock: design }, "Spells");
+      await makeTemplate({ idDeckDesign: design }, "Spells");
       await expect(
-        refused(insertTemplate({ idDeckStock: design }, { name: "Spells" })),
+        refused(insertTemplate({ idDeckDesign: design }, { name: "Spells" })),
       ).rejects.toMatchObject({ code: "23505" });
-      await makeTemplate({ idDeckStock: other }, "Spells");
+      await makeTemplate({ idDeckDesign: other }, "Spells");
       const deck = await makeDeck();
       await makeTemplate({ idDeck: deck }, "Spells");
     });
@@ -152,7 +152,7 @@ describeWithDb(
       const design = await makeDesign();
       const ofA = await makeTemplate({ idDeck: deckA });
       const ofB = await makeTemplate({ idDeck: deckB });
-      const ofDesign = await makeTemplate({ idDeckStock: design });
+      const ofDesign = await makeTemplate({ idDeckDesign: design });
 
       const { rows } = await insertHand({ idDeck: deckA, idHandTemplate: ofA, idElement });
       expect(await handRow(rows[0].id)).toEqual({ id_deck: deckA, id_hand_template: ofA });

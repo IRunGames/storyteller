@@ -42,7 +42,7 @@ BEGIN
             FROM scene_elements se
                      JOIN story_scenes s ON s.id_story_scene = se.id_story_scene
             WHERE se.id_scene_element = NEW.external_id;
-        WHEN 'CARD_STOCK' THEN
+        WHEN 'CARD_DESIGN' THEN
             -- A deck design's card. A design belongs to no story, and its
             -- cards use a face image address until designs can hold
             -- uploaded pictures, so the use is refused here rather than

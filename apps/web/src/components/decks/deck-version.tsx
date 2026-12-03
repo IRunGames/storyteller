@@ -33,11 +33,7 @@ export function DeckSourceLine({
   children,
   ...text
 }: { source: DeckSource; children?: ReactNode } & TextProps) {
-  if (
-    source.idDeckStock === null ||
-    source.name === null ||
-    source.currentVersion === null
-  ) {
+  if (source.idDeckDesign === null || source.name === null || source.currentVersion === null) {
     return <Text {...text}>Copied from a deleted design</Text>;
   }
   const moved = source.currentVersion > source.copiedVersion;

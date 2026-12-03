@@ -100,7 +100,7 @@ export type CopyHandTemplate = CopyCardType & { following: number };
 
 /** A story's copy of a design: the design version it was copied from or last updated to, and its parts. */
 export type CopyState = {
-  deckStockVersion: number;
+  deckDesignVersion: number;
   settings: { content: Snapshot; snapshot: Snapshot | null };
   cardTypes: CopyCardType[];
   cards: CopyCard[];
@@ -447,7 +447,7 @@ function cardTypeOffers(ctx: Context): Offer[] {
     // A design card type the copy has not got: new when the design added it
     // after the copy's version; otherwise the storyteller removed it, and it
     // is not offered back.
-    if (ctx.copyTypeBySource.has(now.id) || now.addedInVersion <= ctx.copy.deckStockVersion) {
+    if (ctx.copyTypeBySource.has(now.id) || now.addedInVersion <= ctx.copy.deckDesignVersion) {
       continue;
     }
     offers.push({
@@ -523,7 +523,7 @@ function handTemplateOffers(ctx: Context): Offer[] {
   for (const now of ctx.design.handTemplates) {
     // As for card types: new after the copy's version, or deleted by the
     // storyteller and not offered back.
-    if (ctx.copyTemplateBySource.has(now.id) || now.addedInVersion <= ctx.copy.deckStockVersion) {
+    if (ctx.copyTemplateBySource.has(now.id) || now.addedInVersion <= ctx.copy.deckDesignVersion) {
       continue;
     }
     offers.push({
@@ -597,7 +597,7 @@ function cardOffers(ctx: Context): Offer[] {
   for (const now of ctx.design.cards) {
     // As for card types: new after the copy's version, or removed by the
     // storyteller and not offered back, whatever the design did to it since.
-    if (ctx.copyCardSources.has(now.id) || now.addedInVersion <= ctx.copy.deckStockVersion) {
+    if (ctx.copyCardSources.has(now.id) || now.addedInVersion <= ctx.copy.deckDesignVersion) {
       continue;
     }
     offers.push({
@@ -819,7 +819,7 @@ export function deckReplaceLosses(copy: CopyState, design: DesignState): Replace
     }
   }
   losses.restored = design.cards.filter(
-    (now) => !ctx.copyCardSources.has(now.id) && now.addedInVersion <= copy.deckStockVersion,
+    (now) => !ctx.copyCardSources.has(now.id) && now.addedInVersion <= copy.deckDesignVersion,
   ).length;
   // The templates that go: the story's own, and those the design removed.
   for (const template of copy.handTemplates) {

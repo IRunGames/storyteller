@@ -4,12 +4,12 @@ The one copy routine: a new story's copies of its system's set, Add a deck,
 Import, and the migration that gave existing stories their system's set.
 
 The copy is a deck of the story's own, with
-- the design's settings, its id_deck_stock, the design's version as
-  deck_stock_version, and the settings as source_snapshot;
+- the design's settings, its id_deck_design, the design's version as
+  deck_design_version, and the settings as source_snapshot;
 - a copy of each of the design's card types, remembering its source
   (id_card_type_source) and content (source_snapshot);
 - a copy of each of the design's cards, remembering its source
-  (id_card_stock) and content (source_snapshot), and filed under the copy's
+  (id_card_design) and content (source_snapshot), and filed under the copy's
   own card type copied from its design card's type, never the design's;
 - a copy of each of the design's hand templates, remembering its source
   (id_hand_template_source) and content (source_snapshot).
@@ -30,31 +30,31 @@ until the transaction commits.
 
 p_id_user, when given, is recorded as the copy's creator and last updater.
 */
-CREATE OR REPLACE FUNCTION instantiate_deck_stock(p_id_deck_stock integer, p_id_story integer,
-                                             p_id_user uuid DEFAULT NULL)
+CREATE OR REPLACE FUNCTION instantiate_deck_design(p_id_deck_design integer, p_id_story integer,
+                                                   p_id_user uuid DEFAULT NULL)
     RETURNS integer
     LANGUAGE plpgsql
 AS
 $$
 DECLARE
-    design  deck_stocks;
+    design  deck_designs;
     copy_id integer;
 BEGIN
     SELECT *
     INTO design
-    FROM deck_stocks
-    WHERE id_deck_stock = p_id_deck_stock
+    FROM deck_designs
+    WHERE id_deck_design = p_id_deck_design
         FOR SHARE;
 
     IF NOT FOUND THEN
         RAISE EXCEPTION 'That deck design no longer exists.';
     END IF;
 
-    INSERT INTO decks (id_story, id_deck_stock, deck_stock_version, name, description,
+    INSERT INTO decks (id_story, id_deck_design, deck_design_version, name, description,
                        source_text, source_link, kind, spent_returns_directly, sort_by_tags,
                        sort_tags, sort_column, sort_descending, stat_block_needs,
                        source_snapshot, id_created_by_user, id_updated_by_user)
-    VALUES (p_id_story, design.id_deck_stock, design.version, design.name, design.description,
+    VALUES (p_id_story, design.id_deck_design, design.version, design.name, design.description,
             design.source_text, design.source_link, design.kind::text::decks_kind,
             design.spent_returns_directly, design.sort_by_tags, design.sort_tags,
             design.sort_column, design.sort_descending, design.stat_block_needs,
@@ -72,16 +72,16 @@ BEGIN
            p_id_user,
            p_id_user
     FROM s_card_types t
-    WHERE t.id_deck_stock = p_id_deck_stock
+    WHERE t.id_deck_design = p_id_deck_design
     ORDER BY t.id_card_type;
 
     -- The copy's card types, keyed by their sources, are the map from the
     -- design's card type ids to the copy's.
-    INSERT INTO deck_cards (id_deck, id_card_stock, title, description, kind, tags, id_card_type,
+    INSERT INTO deck_cards (id_deck, id_card_design, title, description, kind, tags, id_card_type,
                             copies, counter_max, is_selectable, face_image_url, sort_order, rolls,
                             properties, source_snapshot, id_created_by_user, id_updated_by_user)
     SELECT copy_id,
-           cs.id_card_stock,
+           cs.id_card_design,
            cs.title,
            cs.description,
            cs.kind::text::deck_cards_kind,
@@ -97,12 +97,12 @@ BEGIN
            card_snapshot(cs),
            p_id_user,
            p_id_user
-    FROM card_stocks cs
+    FROM card_designs cs
              LEFT JOIN s_card_types copy_type
                        ON copy_type.id_deck = copy_id
                            AND copy_type.id_card_type_source = cs.id_card_type
-    WHERE cs.id_deck_stock = p_id_deck_stock
-    ORDER BY cs.id_card_stock;
+    WHERE cs.id_deck_design = p_id_deck_design
+    ORDER BY cs.id_card_design;
 
     INSERT INTO hand_templates (id_deck, name, id_hand_type, slots, starting_draw,
                                 id_hand_template_source, source_snapshot, id_created_by_user,
@@ -117,7 +117,7 @@ BEGIN
            p_id_user,
            p_id_user
     FROM hand_templates ht
-    WHERE ht.id_deck_stock = p_id_deck_stock
+    WHERE ht.id_deck_design = p_id_deck_design
     ORDER BY ht.id_hand_template;
 
     RETURN copy_id;

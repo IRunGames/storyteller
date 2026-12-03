@@ -14,7 +14,7 @@ export function setLabels(
     designs
       .filter((design) => design.systemIds.length > 0)
       .map((design) => [
-        design.idDeckStock,
+        design.idDeckDesign,
         design.systemIds
           .flatMap((idSystem) => labels.get(idSystem) ?? [])
           .sort((a, b) => a.localeCompare(b)),

@@ -132,7 +132,7 @@ const own = (id: number, content: Snapshot, dealt = 0): CopyCard => ({
  */
 function clericCopy(over: Partial<CopyState> = {}): CopyState {
   return {
-    deckStockVersion: 1,
+    deckDesignVersion: 1,
     settings: { content: V1_SETTINGS, snapshot: V1_SETTINGS },
     cardTypes: [copiedType(CLERIC), copiedType(MAGIC_USER)],
     cards: [copied(CURE), copied(PROTECTION)],
@@ -534,7 +534,7 @@ describe("deckUpdateItems", () => {
     const ILLUSIONIST = 14;
     const ELF = 15;
     const copy = clericCopy({
-      deckStockVersion: 2,
+      deckDesignVersion: 2,
       cardTypes: [
         copiedType(CLERIC),
         copiedType(MAGIC_USER),
@@ -685,7 +685,7 @@ describe("deckUpdateItems", () => {
         dealt: 0,
       };
     };
-    const copy = clericCopy({ deckStockVersion: 4, cards: [synced(CURE), synced(PROTECTION)] });
+    const copy = clericCopy({ deckDesignVersion: 4, cards: [synced(CURE), synced(PROTECTION)] });
 
     expect(deckUpdateItems(copy, design)).toEqual([]);
   });

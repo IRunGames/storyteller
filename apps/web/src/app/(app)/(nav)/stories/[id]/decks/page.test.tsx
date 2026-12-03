@@ -19,7 +19,7 @@ const story = {
 const decks = [{ idDeck: 30, name: "Cleric spells" }] as Deck[];
 const designs: DesignChoice[] = [
   {
-    idDeckStock: -1,
+    idDeckDesign: -1,
     name: "Basic D&D Spells",
     version: 3,
     cardCount: 201,
@@ -81,14 +81,12 @@ describe("StoryDecksPage", () => {
       screen.getByRole("heading", { name: "The Keep on the Borderlands" }),
     ).toBeInTheDocument();
     expect(sa_listDecks.mock.calls[0].arguments).toEqual([{ idStory: 4 }]);
-    expect(JSON.parse(screen.getByText(/"owner"/).textContent ?? "{}")).toEqual(
-      {
-        owner: { idStory: 4 },
-        decks,
-        initialDeckId: 30,
-        addDeck: { idSystem: -122, systemLabel: "Basic D&D", designs },
-      },
-    );
+    expect(JSON.parse(screen.getByText(/"owner"/).textContent ?? "{}")).toEqual({
+      owner: { idStory: 4 },
+      decks,
+      initialDeckId: 30,
+      addDeck: { idSystem: -122, systemLabel: "Basic D&D", designs },
+    });
   });
 
   it("is the storyteller's only", async () => {

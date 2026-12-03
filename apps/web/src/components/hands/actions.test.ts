@@ -211,7 +211,7 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
     // The decks take their deck cards with them; the copies are decks too.
     await db.delete(tables.decks).where(inArray(tables.decks.idStory, storyIds));
     if (designs.length)
-      await db.delete(tables.deckStocks).where(inArray(tables.deckStocks.idDeckStock, designs));
+      await db.delete(tables.deckDesigns).where(inArray(tables.deckDesigns.idDeckDesign, designs));
     await db
       .delete(tables.sceneElements)
       .where(inArray(tables.sceneElements.idStoryScene, [idScene, idLockedScene]));
@@ -468,18 +468,18 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
    */
   async function twoCopies(titles: string[]) {
     const [design] = await db
-      .insert(tables.deckStocks)
+      .insert(tables.deckDesigns)
       .values({
         name: `Fixture deal design ${designs.length}`,
         kind: "STANDARD",
       })
-      .returning({ idDeckStock: tables.deckStocks.idDeckStock });
-    designs.push(design.idDeckStock);
+      .returning({ idDeckDesign: tables.deckDesigns.idDeckDesign });
+    designs.push(design.idDeckDesign);
     await db
-      .insert(tables.cardStocks)
-      .values(titles.map((title) => ({ idDeckStock: design.idDeckStock, title })));
+      .insert(tables.cardDesigns)
+      .values(titles.map((title) => ({ idDeckDesign: design.idDeckDesign, title })));
     const copy = async () => {
-      const added = await decksActions.sa_addDeck(myStory, design.idDeckStock);
+      const added = await decksActions.sa_addDeck(myStory, design.idDeckDesign);
       if (!added.ok) throw new Error(added.error);
       const rows = await db
         .select({
@@ -1480,21 +1480,26 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
   /** A design with a "Spells" template (Select, 3 starting cards) and ten cards, copied into my story. */
   async function spellsCopy() {
     const [design] = await db
-      .insert(tables.deckStocks)
+      .insert(tables.deckDesigns)
       .values({ name: "Fixture Basic Spells", kind: "STANDARD" })
-      .returning({ idDeckStock: tables.deckStocks.idDeckStock });
-    designs.push(design.idDeckStock);
-    await db.insert(tables.cardStocks).values(
+      .returning({ idDeckDesign: tables.deckDesigns.idDeckDesign });
+    designs.push(design.idDeckDesign);
+    await db.insert(tables.cardDesigns).values(
       Array.from({ length: 10 }, (_, at) => ({
-        idDeckStock: design.idDeckStock,
+        idDeckDesign: design.idDeckDesign,
         title: `Spell ${at}`,
       })),
     );
     const [designSpells] = await db
       .insert(tables.handTemplates)
-      .values({ idDeckStock: design.idDeckStock, name: "Spells", idHandType: -5, startingDraw: 3 })
+      .values({
+        idDeckDesign: design.idDeckDesign,
+        name: "Spells",
+        idHandType: -5,
+        startingDraw: 3,
+      })
       .returning({ id: tables.handTemplates.idHandTemplate });
-    const added = await decksActions.sa_addDeck(myStory, design.idDeckStock);
+    const added = await decksActions.sa_addDeck(myStory, design.idDeckDesign);
     if (!added.ok) throw new Error(added.error);
     const [copied] = await db
       .select({ id: tables.handTemplates.idHandTemplate })

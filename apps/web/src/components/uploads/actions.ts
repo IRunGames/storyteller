@@ -92,7 +92,7 @@ async function holderStory(
     }
     case "DECK_CARD":
       return found((await ownedDeckCard(userId, idExternal))?.idStory);
-    case "CARD_STOCK":
+    case "CARD_DESIGN":
       // A design's card: a design belongs to the application, not to a
       // story, and its cards take face image addresses until designs can
       // hold pictures, so no storyteller attaches to one. The database

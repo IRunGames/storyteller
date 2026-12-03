@@ -778,10 +778,11 @@ export const attachmentAnnotations = pgTable("attachment_annotations", {
 });
 
 // Deck designs and the stories' decks (db/migrations/..._rename_decks_to_deck_stocks.sql
-// and the migrations after it, db/custom/create_decks_table.sql and
-// create_deck_cards_table.sql). A deck design (deckStocks, its cards
-// cardStocks) belongs to the application: administrators keep it, a system's
-// set lists it (systemDeckStocks), and it is never dealt from. A story's deck
+// and the migrations after it, ..._rename_deck_stocks_to_deck_designs.sql among them,
+// db/custom/create_decks_table.sql and
+// create_deck_cards_table.sql). A deck design (deckDesigns, its cards
+// cardDesigns) belongs to the application: administrators keep it, a system's
+// set lists it (systemDeckDesigns), and it is never dealt from. A story's deck
 // (decks, its cards deckCards) is the story's own copy of a design, or one
 // made from nothing; dealing draws from it (cards, hands). A card type
 // (sCardTypes) belongs to one design or one story deck.
@@ -790,18 +791,18 @@ export const attachmentAnnotations = pgTable("attachment_annotations", {
 // _p_update_tables_kinds builds from the kind_values on each table's _tables
 // row; the pgEnums below mirror them so a kind reads as its values. Nothing
 // here creates them: dbmate owns the schema (drizzle.config.ts).
-export const deckStocksKind = pgEnum("deck_stocks_kind", ["STANDARD", "SUPPLY"]);
+export const deckDesignsKind = pgEnum("deck_designs_kind", ["STANDARD", "SUPPLY"]);
 export const decksKind = pgEnum("decks_kind", ["STANDARD", "SUPPLY"]);
-export const cardStocksKind = pgEnum("card_stocks_kind", ["STATIC", "SPENDABLE", "TAPPABLE"]);
+export const cardDesignsKind = pgEnum("card_designs_kind", ["STATIC", "SPENDABLE", "TAPPABLE"]);
 export const deckCardsKind = pgEnum("deck_cards_kind", ["STATIC", "SPENDABLE", "TAPPABLE"]);
 
 // A deck design. version counts its saves from 1 and editedAt is when the
 // last was made; a trigger keeps both (spec Schema 11).
-export const deckStocks = pgTable("deck_stocks", {
-  idDeckStock: integer("id_deck_stock").primaryKey().generatedByDefaultAsIdentity(),
+export const deckDesigns = pgTable("deck_designs", {
+  idDeckDesign: integer("id_deck_design").primaryKey().generatedByDefaultAsIdentity(),
   name: text("name").notNull(),
   description: text("description"),
-  kind: deckStocksKind("kind").notNull().default("STANDARD"),
+  kind: deckDesignsKind("kind").notNull().default("STANDARD"),
   spentReturnsDirectly: boolean("spent_returns_directly").notNull().default(false),
   sortByTags: boolean("sort_by_tags").notNull().default(true),
   sortTags: text("sort_tags")
@@ -830,12 +831,12 @@ export const deckStocks = pgTable("deck_stocks", {
 
 // A card of a design. addedInVersion is the design's version the card was
 // added in, which tells Update a card new in the design since a copy.
-export const cardStocks = pgTable("card_stocks", {
-  idCardStock: integer("id_card_stock").primaryKey().generatedByDefaultAsIdentity(),
-  idDeckStock: integer("id_deck_stock").notNull(),
+export const cardDesigns = pgTable("card_designs", {
+  idCardDesign: integer("id_card_design").primaryKey().generatedByDefaultAsIdentity(),
+  idDeckDesign: integer("id_deck_design").notNull(),
   title: text("title").notNull(),
   description: text("description"),
-  kind: cardStocksKind("kind").notNull().default("STATIC"),
+  kind: cardDesignsKind("kind").notNull().default("STATIC"),
   idCardType: integer("id_card_type"),
   isSelectable: boolean("is_selectable").notNull().default(false),
   faceImageUrl: text("face_image_url"),
@@ -845,7 +846,7 @@ export const cardStocks = pgTable("card_stocks", {
     .notNull()
     .default(sql`'[]'::jsonb`),
   // Whatever else the card carries, as one JSON object; the database refuses
-  // anything but an object (card_stocks_properties_is_object).
+  // anything but an object (card_designs_properties_is_object).
   properties: jsonb("properties")
     .$type<Record<string, unknown>>()
     .notNull()
@@ -856,7 +857,7 @@ export const cardStocks = pgTable("card_stocks", {
     .notNull()
     .default(sql`'{}'`),
   // title, description and tags joined for the deck editor's filter, built by
-  // the database from the search_fields recipe on the card_stocks row of
+  // the database from the search_fields recipe on the card_designs row of
   // _tables (db/migrations/..._add_card_stocks_search_text.sql). Generated,
   // so an insert or update never names it.
   searchText: text("search_text").generatedAlwaysAs(
@@ -874,30 +875,30 @@ export const cardStocks = pgTable("card_stocks", {
 
 // A system's set of designs: a new story of the system gets a copy of each.
 // One row per design in the set; sortOrder is the order the set lists them.
-export const systemDeckStocks = pgTable(
-  "system_deck_stocks",
+export const systemDeckDesigns = pgTable(
+  "system_deck_designs",
   {
     idSystem: integer("id_system").notNull(),
-    idDeckStock: integer("id_deck_stock").notNull(),
+    idDeckDesign: integer("id_deck_design").notNull(),
     sortOrder: integer("sort_order"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
     idCreatedByUser: uuid("id_created_by_user"),
     idUpdatedByUser: uuid("id_updated_by_user"),
   },
-  (table) => [primaryKey({ columns: [table.idSystem, table.idDeckStock] })],
+  (table) => [primaryKey({ columns: [table.idSystem, table.idDeckDesign] })],
 );
 
 // One of a story's decks: a copy of a design, or made from nothing. It has a
 // design's columns, plus the design it was copied from and that design's
-// version then (both null when made from nothing; idDeckStock alone is
+// version then (both null when made from nothing; idDeckDesign alone is
 // cleared when the design is deleted), and sourceSnapshot, the design's
 // settings as they stood then, which Update compares against.
 export const decks = pgTable("decks", {
   idDeck: integer("id_deck").primaryKey().generatedByDefaultAsIdentity(),
   idStory: integer("id_story").notNull(),
-  idDeckStock: integer("id_deck_stock"),
-  deckStockVersion: integer("deck_stock_version"),
+  idDeckDesign: integer("id_deck_design"),
+  deckDesignVersion: integer("deck_design_version"),
   name: text("name").notNull(),
   description: text("description"),
   kind: decksKind("kind").notNull().default("STANDARD"),
@@ -915,7 +916,7 @@ export const decks = pgTable("decks", {
   statBlockNeeds: jsonb("stat_block_needs")
     .notNull()
     .default(sql`'[]'::jsonb`),
-  // As deckStocks.sourceText and sourceLink: copied from the design.
+  // As deckDesigns.sourceText and sourceLink: copied from the design.
   sourceText: text("source_text"),
   sourceLink: text("source_link"),
   version: integer("version").notNull().default(1),
@@ -930,14 +931,14 @@ export const decks = pgTable("decks", {
   idUpdatedByUser: uuid("id_updated_by_user"),
 });
 
-// A card of a story's deck, with a design card's columns. idCardStock is the
+// A card of a story's deck, with a design card's columns. idCardDesign is the
 // design card it was copied from, kept (not a foreign key) when the design
 // deletes it; sourceSnapshot is that card's content as it stood then. Both
 // are null for a card the storyteller made.
 export const deckCards = pgTable("deck_cards", {
   idDeckCard: integer("id_deck_card").primaryKey().generatedByDefaultAsIdentity(),
   idDeck: integer("id_deck").notNull(),
-  idCardStock: integer("id_card_stock"),
+  idCardDesign: integer("id_card_design"),
   title: text("title").notNull(),
   description: text("description"),
   kind: deckCardsKind("kind").notNull().default("STATIC"),
@@ -949,7 +950,7 @@ export const deckCards = pgTable("deck_cards", {
   rolls: jsonb("rolls")
     .notNull()
     .default(sql`'[]'::jsonb`),
-  // As cardStocks.properties (deck_cards_properties_is_object).
+  // As cardDesigns.properties (deck_cards_properties_is_object).
   properties: jsonb("properties")
     .$type<Record<string, unknown>>()
     .notNull()
@@ -959,7 +960,7 @@ export const deckCards = pgTable("deck_cards", {
     .array()
     .notNull()
     .default(sql`'{}'`),
-  // As cardStocks.searchText, from the deck_cards row of _tables.
+  // As cardDesigns.searchText, from the deck_cards row of _tables.
   searchText: text("search_text").generatedAlwaysAs(
     sql`immutable_concat_ws(' ', title, description, immutable_array_to_string(tags, ' '))`,
   ),
@@ -1021,7 +1022,7 @@ export const hands = pgTable("hands", {
   idUpdatedByUser: uuid("id_updated_by_user"),
 });
 
-// A deck's hand templates, the hands it deals into: a design's (idDeckStock)
+// A deck's hand templates, the hands it deals into: a design's (idDeckDesign)
 // or a story deck's (idDeck), exactly one (hand_templates_one_owner), a name
 // once per deck. idHandType is the layout, slots an Equipment hand's slots,
 // startingDraw (0 to 20) the cards a hand made from it is dealt. The copy
@@ -1030,7 +1031,7 @@ export const hands = pgTable("hands", {
 // (sourceSnapshot), for Update.
 export const handTemplates = pgTable("hand_templates", {
   idHandTemplate: integer("id_hand_template").primaryKey().generatedByDefaultAsIdentity(),
-  idDeckStock: integer("id_deck_stock"),
+  idDeckDesign: integer("id_deck_design"),
   idDeck: integer("id_deck"),
   name: text("name").notNull(),
   idHandType: integer("id_hand_type").notNull().default(-1),
@@ -1049,13 +1050,13 @@ export const handTemplates = pgTable("hand_templates", {
 });
 
 // A deck's own card types, which its cards may be filed under: a design's
-// (idDeckStock) or a story deck's (idDeck), exactly one (s_card_types_one_owner),
-// a title once per deck. addedInVersion is as on cardStocks; a story deck's
+// (idDeckDesign) or a story deck's (idDeck), exactly one (s_card_types_one_owner),
+// a title once per deck. addedInVersion is as on cardDesigns; a story deck's
 // type copied from a design's keeps that type's id (idCardTypeSource, not a
 // foreign key) and its content then (sourceSnapshot), for Update.
 export const sCardTypes = pgTable("s_card_types", {
   idCardType: integer("id_card_type").primaryKey().generatedByDefaultAsIdentity(),
-  idDeckStock: integer("id_deck_stock"),
+  idDeckDesign: integer("id_deck_design"),
   idDeck: integer("id_deck"),
   typeTitle: text("type_title").notNull(),
   details: text("details"),
@@ -1313,7 +1314,7 @@ export const accountRelations = relations(account, ({ one }) => ({
 }));
 
 export const systemsRelations = relations(systems, ({ many }) => ({
-  deckStocks: many(systemDeckStocks),
+  deckDesigns: many(systemDeckDesigns),
 }));
 
 export const storiesRelations = relations(stories, ({ one, many }) => ({
@@ -1480,33 +1481,33 @@ export const invitationsRelations = relations(invitations, ({ one }) => ({
   }),
 }));
 
-export const deckStocksRelations = relations(deckStocks, ({ many }) => ({
-  cardStocks: many(cardStocks),
+export const deckDesignsRelations = relations(deckDesigns, ({ many }) => ({
+  cardDesigns: many(cardDesigns),
   cardTypes: many(sCardTypes),
   handTemplates: many(handTemplates),
-  systemSets: many(systemDeckStocks),
+  systemSets: many(systemDeckDesigns),
   copies: many(decks),
 }));
 
-export const cardStocksRelations = relations(cardStocks, ({ one }) => ({
-  deckStock: one(deckStocks, {
-    fields: [cardStocks.idDeckStock],
-    references: [deckStocks.idDeckStock],
+export const cardDesignsRelations = relations(cardDesigns, ({ one }) => ({
+  deckDesign: one(deckDesigns, {
+    fields: [cardDesigns.idDeckDesign],
+    references: [deckDesigns.idDeckDesign],
   }),
   cardType: one(sCardTypes, {
-    fields: [cardStocks.idCardType],
+    fields: [cardDesigns.idCardType],
     references: [sCardTypes.idCardType],
   }),
 }));
 
-export const systemDeckStocksRelations = relations(systemDeckStocks, ({ one }) => ({
+export const systemDeckDesignsRelations = relations(systemDeckDesigns, ({ one }) => ({
   system: one(systems, {
-    fields: [systemDeckStocks.idSystem],
+    fields: [systemDeckDesigns.idSystem],
     references: [systems.idSystem],
   }),
-  deckStock: one(deckStocks, {
-    fields: [systemDeckStocks.idDeckStock],
-    references: [deckStocks.idDeckStock],
+  deckDesign: one(deckDesigns, {
+    fields: [systemDeckDesigns.idDeckDesign],
+    references: [deckDesigns.idDeckDesign],
   }),
 }));
 
@@ -1515,9 +1516,9 @@ export const decksRelations = relations(decks, ({ one, many }) => ({
     fields: [decks.idStory],
     references: [stories.idStory],
   }),
-  deckStock: one(deckStocks, {
-    fields: [decks.idDeckStock],
-    references: [deckStocks.idDeckStock],
+  deckDesign: one(deckDesigns, {
+    fields: [decks.idDeckDesign],
+    references: [deckDesigns.idDeckDesign],
   }),
   deckCards: many(deckCards),
   cardTypes: many(sCardTypes),
@@ -1535,19 +1536,19 @@ export const deckCardsRelations = relations(deckCards, ({ one, many }) => ({
 }));
 
 export const sCardTypesRelations = relations(sCardTypes, ({ one, many }) => ({
-  deckStock: one(deckStocks, {
-    fields: [sCardTypes.idDeckStock],
-    references: [deckStocks.idDeckStock],
+  deckDesign: one(deckDesigns, {
+    fields: [sCardTypes.idDeckDesign],
+    references: [deckDesigns.idDeckDesign],
   }),
   deck: one(decks, { fields: [sCardTypes.idDeck], references: [decks.idDeck] }),
-  cardStocks: many(cardStocks),
+  cardDesigns: many(cardDesigns),
   deckCards: many(deckCards),
 }));
 
 export const handTemplatesRelations = relations(handTemplates, ({ one, many }) => ({
-  deckStock: one(deckStocks, {
-    fields: [handTemplates.idDeckStock],
-    references: [deckStocks.idDeckStock],
+  deckDesign: one(deckDesigns, {
+    fields: [handTemplates.idDeckDesign],
+    references: [deckDesigns.idDeckDesign],
   }),
   deck: one(decks, { fields: [handTemplates.idDeck], references: [decks.idDeck] }),
   hands: many(hands),

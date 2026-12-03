@@ -11,7 +11,7 @@ import type { Deck, DesignChoice } from "@/components/decks/actions";
 const spells = { idDeck: -1, name: "Basic D&D Spells" } as Deck;
 const designs: DesignChoice[] = [
   {
-    idDeckStock: -1,
+    idDeckDesign: -1,
     name: "Basic D&D Spells",
     version: 3,
     cardCount: 201,

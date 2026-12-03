@@ -31,7 +31,7 @@ const deck = (over: Partial<Deck> = {}): Deck => ({
 });
 
 const design = (over: Partial<DesignChoice> = {}): DesignChoice => ({
-  idDeckStock: -1,
+  idDeckDesign: -1,
   name: "Basic D&D Spells",
   version: 3,
   cardCount: 201,
@@ -43,7 +43,7 @@ const systemDecks: StorySystemDecks = {
   systemLabel: "Basic D&D",
   designs: [
     { design: design(), copies: [] },
-    { design: design({ idDeckStock: -2, name: "Loot", version: 1, cardCount: 4 }), copies: [] },
+    { design: design({ idDeckDesign: -2, name: "Loot", version: 1, cardCount: 4 }), copies: [] },
   ],
 };
 
@@ -52,7 +52,7 @@ const spells = deck({ idDeck: 2, name: "Basic D&D Spells" });
 
 let onServer: Deck[] = [];
 const sa_listDecks = mock.fn(async (_owner: DeckOwner) => onServer);
-const sa_addDeck = mock.fn(async (_idStory: number, _idDeckStock: number | null) => ({
+const sa_addDeck = mock.fn(async (_idStory: number, _idDeckDesign: number | null) => ({
   ok: true as const,
   idDeck: 2,
 }));

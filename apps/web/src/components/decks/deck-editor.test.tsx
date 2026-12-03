@@ -70,7 +70,7 @@ const cardType = (over: Partial<CardType> = {}): CardType => ({
 });
 
 const design = (over: Partial<DesignChoice> = {}): DesignChoice => ({
-  idDeckStock: -1,
+  idDeckDesign: -1,
   name: "Basic D&D Spells",
   version: 3,
   cardCount: 201,
@@ -110,7 +110,7 @@ const sa_searchCards = mock.fn(async (_owner: DeckOwner, idDeck: number, needle:
     .map((one) => one.id),
 );
 const sa_addDeck = mock.fn(
-  async (_idStory: number, _idDeckStock: number | null): Promise<unknown> => ({
+  async (_idStory: number, _idDeckDesign: number | null): Promise<unknown> => ({
     ok: true,
     idDeck: 30,
   }),
@@ -794,7 +794,7 @@ describe("DeckEditor", () => {
         owner: STORY,
         name: "Cleric spells",
         source: {
-          idDeckStock: -1,
+          idDeckDesign: -1,
           name: "Basic D&D Spells",
           copiedVersion: 3,
           currentVersion: 5,
@@ -811,7 +811,7 @@ describe("DeckEditor", () => {
       const copy = deck({
         owner: STORY,
         source: {
-          idDeckStock: -1,
+          idDeckDesign: -1,
           name: "Basic D&D Spells",
           copiedVersion: 3,
           currentVersion: 3,
@@ -827,7 +827,7 @@ describe("DeckEditor", () => {
       const copy = deck({
         owner: STORY,
         source: {
-          idDeckStock: null,
+          idDeckDesign: null,
           name: null,
           copiedVersion: 3,
           currentVersion: null,
@@ -841,7 +841,7 @@ describe("DeckEditor", () => {
 
     it("Update on a copy's line opens the Update dialog, and the deck is read again once it took something", async () => {
       const source = {
-        idDeckStock: -1,
+        idDeckDesign: -1,
         name: "Basic D&D Spells",
         copiedVersion: 3,
         currentVersion: 5,
@@ -914,7 +914,7 @@ describe("DeckEditor", () => {
 
     it("reads the piles again once the deck's version changes, so cards the dialog returned are not shown dealt", async () => {
       const source = {
-        idDeckStock: -1,
+        idDeckDesign: -1,
         name: "Basic D&D Spells",
         copiedVersion: 3,
         currentVersion: 5,
@@ -974,7 +974,7 @@ describe("DeckEditor", () => {
         owner: STORY,
         name: "Cleric spells",
         source: {
-          idDeckStock: -1,
+          idDeckDesign: -1,
           name: "Basic D&D Spells",
           copiedVersion: 5,
           currentVersion: 5,
@@ -1086,12 +1086,12 @@ describe("DeckEditor", () => {
       systemLabel: "Basic D&D",
       designs: [
         design({
-          idDeckStock: -3,
+          idDeckDesign: -3,
           name: "Arcane relics",
           version: 1,
           cardCount: 12,
         }),
-        design({ idDeckStock: -1, name: "Basic D&D Spells", systemIds: [5] }),
+        design({ idDeckDesign: -1, name: "Basic D&D Spells", systemIds: [5] }),
       ],
     };
 
@@ -1197,7 +1197,7 @@ describe("DeckEditor", () => {
         idDeck: 30,
         name: "Basic D&D Spells",
         source: {
-          idDeckStock: -1,
+          idDeckDesign: -1,
           name: "Basic D&D Spells",
           copiedVersion: 3,
           currentVersion: 3,

@@ -14,7 +14,7 @@ export const attachmentKindSchema = z.enum([
   "STORY_SCENE",
   "ELEMENT",
   "SCENE_ELEMENT",
-  "CARD_STOCK",
+  "CARD_DESIGN",
   "DECK_CARD",
 ]);
 
@@ -24,7 +24,7 @@ export const attachHolderKindSchema = z.enum([
   "STORY_SCENE",
   "ELEMENT",
   "SCENE_ELEMENT",
-  "CARD_STOCK",
+  "CARD_DESIGN",
   "DECK_CARD",
 ]);
 

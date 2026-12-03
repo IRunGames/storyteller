@@ -66,7 +66,7 @@ describe("attachmentKindSchema", () => {
 
   it("knows a story deck's card as well as a design's", () => {
     expect(attachmentKindSchema.safeParse("DECK_CARD").success).toBe(true);
-    expect(attachmentKindSchema.safeParse("CARD_STOCK").success).toBe(true);
+    expect(attachmentKindSchema.safeParse("CARD_DESIGN").success).toBe(true);
   });
 });
 

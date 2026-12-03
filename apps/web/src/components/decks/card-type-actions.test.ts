@@ -74,18 +74,16 @@ describeWithDb("card type actions", {}, (suite) => {
       .returning({ id: tables.decks.idDeck });
     idTheirDeck = theirs.id;
     const [design] = await db
-      .insert(tables.deckStocks)
+      .insert(tables.deckDesigns)
       .values({ name: "Fixture typed design" })
-      .returning({ id: tables.deckStocks.idDeckStock });
+      .returning({ id: tables.deckDesigns.idDeckDesign });
     idDesign = design.id;
     suite.caller = teller;
   });
 
   after(async () => {
-    await db
-      .delete(tables.stories)
-      .where(inArray(tables.stories.idStory, [idStory, idOtherStory]));
-    await db.delete(tables.deckStocks).where(eq(tables.deckStocks.idDeckStock, idDesign));
+    await db.delete(tables.stories).where(inArray(tables.stories.idStory, [idStory, idOtherStory]));
+    await db.delete(tables.deckDesigns).where(eq(tables.deckDesigns.idDeckDesign, idDesign));
   });
 
   it("a storyteller adds, renames and deletes a card type of their story's deck", async () => {
@@ -115,9 +113,9 @@ describeWithDb("card type actions", {}, (suite) => {
       ...fields("Incantation"),
     });
     expect(renamed.ok && renamed.cardType.typeTitle).toBe("Incantation");
-    expect(
-      (await actions.sa_listCardTypes(owner, idDeck)).map((type) => type.typeTitle),
-    ).toEqual(["Incantation"]);
+    expect((await actions.sa_listCardTypes(owner, idDeck)).map((type) => type.typeTitle)).toEqual([
+      "Incantation",
+    ]);
     // Each deck has its own.
     expect(await actions.sa_listCardTypes(owner, idOtherDeck)).toEqual([]);
 
@@ -158,9 +156,8 @@ describeWithDb("card type actions", {}, (suite) => {
       .returning({ id: tables.deckCards.idDeckCard });
 
     expect(
-      (await actions.sa_listCardTypes(owner, idDeck)).find(
-        (type) => type.idCardType === idCardType,
-      )?.cardCount,
+      (await actions.sa_listCardTypes(owner, idDeck)).find((type) => type.idCardType === idCardType)
+        ?.cardCount,
     ).toBe(1);
     expect(await actions.sa_deleteCardType(owner, idCardType)).toEqual({
       ok: true,
@@ -240,9 +237,9 @@ describeWithDb("card type actions", {}, (suite) => {
           )
         ).ok,
       ).toBe(false);
-      expect(
-        await actions.sa_deleteCardType({ idStory }, mine.cardType.idCardType),
-      ).toMatchObject({ ok: false });
+      expect(await actions.sa_deleteCardType({ idStory }, mine.cardType.idCardType)).toMatchObject({
+        ok: false,
+      });
     }
     suite.caller = teller;
     expect(

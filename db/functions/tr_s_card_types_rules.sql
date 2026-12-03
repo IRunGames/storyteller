@@ -1,7 +1,7 @@
 /*
-A card type stays with the deck it was made in: a design's (id_deck_stock)
+A card type stays with the deck it was made in: a design's (id_deck_design)
 or a story deck's (id_deck). The cards filed under it are that deck's
-(tr_card_stocks_rules, tr_deck_cards_rules), and moving the type would take
+(tr_card_designs_rules, tr_deck_cards_rules), and moving the type would take
 it out from under them. s_card_types_one_owner and the per-deck title
 UNIQUEs keep the rest.
 */
@@ -10,7 +10,7 @@ CREATE OR REPLACE FUNCTION tr_s_card_types_rules() RETURNS trigger
 AS
 $$
 BEGIN
-    IF NEW.id_deck_stock IS DISTINCT FROM OLD.id_deck_stock
+    IF NEW.id_deck_design IS DISTINCT FROM OLD.id_deck_design
         OR NEW.id_deck IS DISTINCT FROM OLD.id_deck THEN
         RAISE EXCEPTION 'A card type stays with its deck.';
     END IF;

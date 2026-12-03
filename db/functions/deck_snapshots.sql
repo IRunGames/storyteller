@@ -1,17 +1,17 @@
 /*
 What a deck design or a story's deck holds, as jsonb objects keyed by the
 content columns' SQL (snake_case) names: what a copy records of its source in
-source_snapshot when it is made (instantiate_deck_stock) or updated from its
+source_snapshot when it is made (instantiate_deck_design) or updated from its
 design, and what Update compares. One function per kind, overloaded for a
 design's row and a story deck's, so the copy function, the update actions and
 the tests all build a snapshot the same way.
 
-- deck_settings_snapshot(deck_stocks | decks): name, description,
+- deck_settings_snapshot(deck_designs | decks): name, description,
   source_text, source_link, kind, spent_returns_directly, sort_by_tags,
   sort_tags, sort_column, sort_descending, stat_block_needs. A copy made
   before source_text and source_link were added has neither key, which
   Update reads as null, what the design held then.
-- card_snapshot(card_stocks | deck_cards): title, description, kind, tags,
+- card_snapshot(card_designs | deck_cards): title, description, kind, tags,
   id_card_type, copies, counter_max, is_selectable, face_image_url,
   sort_order, rolls, properties. id_card_type is the row's own: a design
   card's names one of the design's card types, so a copy's source_snapshot
@@ -23,14 +23,14 @@ the tests all build a snapshot the same way.
   design and its copies, so it compares as it is.
 
 A kind reads as its label, so a design's snapshot and its copy's compare equal
-though their enums differ (deck_stocks_kind / decks_kind, card_stocks_kind /
+though their enums differ (deck_designs_kind / decks_kind, card_designs_kind /
 deck_cards_kind).
 
 The file is named for the group: there is no deck_snapshots function, so
 the DROP FUNCTION that `just function` writes drops nothing, each function is
 created or replaced on its own, and the migration can run again.
 */
-CREATE OR REPLACE FUNCTION deck_settings_snapshot(deck deck_stocks) RETURNS jsonb
+CREATE OR REPLACE FUNCTION deck_settings_snapshot(deck deck_designs) RETURNS jsonb
     LANGUAGE sql
     STABLE
 AS
@@ -68,7 +68,7 @@ SELECT jsonb_build_object(
                'stat_block_needs', deck.stat_block_needs)
 $$;
 
-CREATE OR REPLACE FUNCTION card_snapshot(card card_stocks) RETURNS jsonb
+CREATE OR REPLACE FUNCTION card_snapshot(card card_designs) RETURNS jsonb
     LANGUAGE sql
     STABLE
 AS

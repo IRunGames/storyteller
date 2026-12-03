@@ -11,12 +11,7 @@ import { needLabel } from "@/lib/card-rolls";
 import { SCENE_LOCKED_STATUS } from "@/lib/status";
 import type { StatBlockDefinition, StatDefinition } from "@/lib/stat-blocks";
 import type { DeckOwner } from "@/lib/deck-schemas";
-import {
-  describeWithDb,
-  type Db,
-  type DbSuite,
-  type Tables,
-} from "@/test/db-suite";
+import { describeWithDb, type Db, type DbSuite, type Tables } from "@/test/db-suite";
 
 const ADMIN_EMAIL = "decks-admin@example.test";
 const TELLER_EMAIL = "decks-teller@example.test";
@@ -50,10 +45,7 @@ const order = {
   sortDescending: false,
 };
 
-const stat = (
-  name: string,
-  overrides: Partial<StatDefinition> = {},
-): StatDefinition => ({
+const stat = (name: string, overrides: Partial<StatDefinition> = {}): StatDefinition => ({
   name,
   label: "",
   description: "",
@@ -141,17 +133,13 @@ async function makeDeck(
   extra: Parameters<typeof deckFields>[1] = {},
 ) {
   const saved = await actions.sa_saveDeck({ owner, ...deckFields(name, extra) });
-  if (!saved.ok)
-    throw new Error(`could not make deck: ${JSON.stringify(saved.errors)}`);
+  if (!saved.ok) throw new Error(`could not make deck: ${JSON.stringify(saved.errors)}`);
   if ("design" in owner) designs.push(saved.deck.idDeck);
   return saved.deck;
 }
 
 /** A design, made by the administrator; the caller is put back after. */
-async function design(
-  name: string,
-  extra: Parameters<typeof deckFields>[1] = {},
-) {
+async function design(name: string, extra: Parameters<typeof deckFields>[1] = {}) {
   const caller = suite.caller;
   suite.caller = admin;
   try {
@@ -175,8 +163,7 @@ async function card(
     idDeck,
     ...cardFields(title, extra),
   });
-  if (!saved.ok)
-    throw new Error(`could not make card: ${JSON.stringify(saved.errors)}`);
+  if (!saved.ok) throw new Error(`could not make card: ${JSON.stringify(saved.errors)}`);
   return saved.card;
 }
 
@@ -202,22 +189,13 @@ describeWithDb("deck actions", {}, (harness) => {
     admin = await suite.makeUser(ADMIN_EMAIL);
     teller = await suite.makeUser(TELLER_EMAIL);
     otherTeller = await suite.makeUser(OTHER_TELLER_EMAIL);
-    await db
-      .update(tables.user)
-      .set({ idUserType: -100 })
-      .where(eq(tables.user.id, admin));
+    await db.update(tables.user).set({ idUserType: -100 }).where(eq(tables.user.id, admin));
     await db
       .update(tables.user)
       .set({ idUserType: -25 })
       .where(inArray(tables.user.id, [teller, otherTeller]));
-    for (const name of [
-      SYSTEM_NAME,
-      OTHER_SYSTEM_NAME,
-      "Fixture Deck Throwaway System",
-    ]) {
-      await db
-        .delete(tables.systems)
-        .where(eq(tables.systems.systemName, name));
+    for (const name of [SYSTEM_NAME, OTHER_SYSTEM_NAME, "Fixture Deck Throwaway System"]) {
+      await db.delete(tables.systems).where(eq(tables.systems.systemName, name));
     }
     const [system] = await db
       .insert(tables.systems)
@@ -249,16 +227,12 @@ describeWithDb("deck actions", {}, (harness) => {
   after(async () => {
     // Deleting a story takes its decks, their cards and card types, and the
     // cards dealt of them; deleting a system takes its set.
-    await db
-      .delete(tables.stories)
-      .where(inArray(tables.stories.idStory, [idStory, idOtherStory]));
+    await db.delete(tables.stories).where(inArray(tables.stories.idStory, [idStory, idOtherStory]));
     await db
       .delete(tables.systems)
       .where(inArray(tables.systems.idSystem, [idSystem, idOtherSystem]));
     if (designs.length) {
-      await db
-        .delete(tables.deckStocks)
-        .where(inArray(tables.deckStocks.idDeckStock, designs));
+      await db.delete(tables.deckDesigns).where(inArray(tables.deckDesigns.idDeckDesign, designs));
     }
   });
 
@@ -274,9 +248,7 @@ describeWithDb("deck actions", {}, (harness) => {
       source: null,
     });
     expect(made.editedAt).toBeInstanceOf(Date);
-    expect(
-      (await actions.sa_listDecks(DESIGN)).map((one) => one.idDeck),
-    ).toContain(made.idDeck);
+    expect((await actions.sa_listDecks(DESIGN)).map((one) => one.idDeck)).toContain(made.idDeck);
 
     const renamed = await actions.sa_saveDeck({
       owner: DESIGN,
@@ -333,9 +305,7 @@ describeWithDb("deck actions", {}, (harness) => {
     const orphan = await storyDeck("Needs orphan", {
       statBlockNeeds: [{ idSystem: gone.idSystem, group: "stats" }],
     });
-    await db
-      .delete(tables.systems)
-      .where(eq(tables.systems.idSystem, gone.idSystem));
+    await db.delete(tables.systems).where(eq(tables.systems.idSystem, gone.idSystem));
     expect((await read({ idStory }, orphan.idDeck))?.statBlockNeeds).toEqual([
       { idSystem: gone.idSystem, group: "stats", label: "A deleted system · stats" },
     ]);
@@ -354,8 +324,7 @@ describeWithDb("deck actions", {}, (harness) => {
     expect(result).toEqual({
       ok: false,
       errors: {
-        "statBlockNeeds.1.group":
-          "This deck already needs a stat block named stats.",
+        "statBlockNeeds.1.group": "This deck already needs a stat block named stats.",
       },
     });
   });
@@ -393,7 +362,11 @@ describeWithDb("deck actions", {}, (harness) => {
   it("a story whose template has no stat blocks lists none, and the design list leaves out a system with no stats", async () => {
     const [bare] = await db
       .insert(tables.stories)
-      .values({ title: "Fixture Deck Bare Story", idSystem: idOtherSystem, idCreatedByUser: teller })
+      .values({
+        title: "Fixture Deck Bare Story",
+        idSystem: idOtherSystem,
+        idCreatedByUser: teller,
+      })
       .returning({ idStory: tables.stories.idStory });
     try {
       expect(await actions.sa_listStatBlockChoices({ idStory: bare.idStory })).toEqual([]);
@@ -427,9 +400,10 @@ describeWithDb("deck actions", {}, (harness) => {
     suite.caller = teller;
     expect(await actions.sa_listDecks(DESIGN)).toEqual([]);
     expect(await actions.sa_getDeck(DESIGN, made.idDeck)).toBeNull();
-    expect(
-      await actions.sa_saveDeck({ owner: DESIGN, ...deckFields("Mine now") }),
-    ).toMatchObject({ ok: false, errors: { root: expect.any(String) } });
+    expect(await actions.sa_saveDeck({ owner: DESIGN, ...deckFields("Mine now") })).toMatchObject({
+      ok: false,
+      errors: { root: expect.any(String) },
+    });
     expect(
       await actions.sa_saveDeck({
         owner: DESIGN,
@@ -458,16 +432,16 @@ describeWithDb("deck actions", {}, (harness) => {
 
     const [row] = await db
       .select()
-      .from(tables.deckStocks)
-      .where(eq(tables.deckStocks.idDeckStock, made.idDeck));
+      .from(tables.deckDesigns)
+      .where(eq(tables.deckDesigns.idDeckDesign, made.idDeck));
     expect(row).toMatchObject({
       name: `${DECK_PREFIX}Design B`,
       version: before?.version,
     });
     const cards = await db
-      .select({ title: tables.cardStocks.title })
-      .from(tables.cardStocks)
-      .where(eq(tables.cardStocks.idDeckStock, made.idDeck));
+      .select({ title: tables.cardDesigns.title })
+      .from(tables.cardDesigns)
+      .where(eq(tables.cardDesigns.idDeckDesign, made.idDeck));
     expect(cards).toEqual([{ title: "Kept" }]);
   });
 
@@ -480,17 +454,15 @@ describeWithDb("deck actions", {}, (harness) => {
       version: 1,
       source: null,
     });
-    expect(
-      (await actions.sa_listDecks({ idStory })).map((one) => one.idDeck),
-    ).toContain(mine.idDeck);
+    expect((await actions.sa_listDecks({ idStory })).map((one) => one.idDeck)).toContain(
+      mine.idDeck,
+    );
     const renamed = await actions.sa_saveDeck({
       owner: { idStory },
       idDeck: mine.idDeck,
       ...deckFields("Story A renamed"),
     });
-    expect(renamed.ok && renamed.deck.name).toBe(
-      `${DECK_PREFIX}Story A renamed`,
-    );
+    expect(renamed.ok && renamed.deck.name).toBe(`${DECK_PREFIX}Story A renamed`);
     expect(
       await actions.sa_saveDeck({
         owner: { idStory },
@@ -516,12 +488,8 @@ describeWithDb("deck actions", {}, (harness) => {
         }),
       ).toMatchObject({ ok: false });
       expect(
-        (
-          await actions.sa_saveCard(
-            { idStory },
-            { idDeck: mine.idDeck, ...cardFields("Planted") },
-          )
-        ).ok,
+        (await actions.sa_saveCard({ idStory }, { idDeck: mine.idDeck, ...cardFields("Planted") }))
+          .ok,
       ).toBe(false);
       expect(await actions.sa_deleteCard({ idStory }, kept.id)).toMatchObject({
         ok: false,
@@ -534,9 +502,7 @@ describeWithDb("deck actions", {}, (harness) => {
 
     // Nor through a story of one's own: the deck is not that story's.
     suite.caller = otherTeller;
-    expect(
-      await actions.sa_getDeck({ idStory: idOtherStory }, mine.idDeck),
-    ).toBeNull();
+    expect(await actions.sa_getDeck({ idStory: idOtherStory }, mine.idDeck)).toBeNull();
     expect(
       await actions.sa_saveDeck({
         owner: { idStory: idOtherStory },
@@ -544,9 +510,9 @@ describeWithDb("deck actions", {}, (harness) => {
         ...deckFields("Hijacked"),
       }),
     ).toMatchObject({ ok: false });
-    expect(
-      await actions.sa_deleteDeck({ idStory: idOtherStory }, mine.idDeck),
-    ).toMatchObject({ ok: false });
+    expect(await actions.sa_deleteDeck({ idStory: idOtherStory }, mine.idDeck)).toMatchObject({
+      ok: false,
+    });
 
     suite.caller = teller;
     const [row] = await db
@@ -566,7 +532,7 @@ describeWithDb("deck actions", {}, (harness) => {
     suite.caller = admin;
     const [type] = await db
       .insert(tables.sCardTypes)
-      .values({ idDeckStock: spells.idDeck, typeTitle: "Cleric" })
+      .values({ idDeckDesign: spells.idDeck, typeTitle: "Cleric" })
       .returning({ id: tables.sCardTypes.idCardType });
     await card(DESIGN, spells.idDeck, "Bless", { idCardType: type.id, copies: 2 });
     await card(DESIGN, spells.idDeck, "Light");
@@ -600,7 +566,7 @@ describeWithDb("deck actions", {}, (harness) => {
       version: 1,
       cardCount: 2,
       source: {
-        idDeckStock: spells.idDeck,
+        idDeckDesign: spells.idDeck,
         name: designed.name,
         copiedVersion: designed.version,
         currentVersion: designed.version,
@@ -635,8 +601,7 @@ describeWithDb("deck actions", {}, (harness) => {
       ok: false,
     });
     expect(
-      (await db.select().from(tables.decks).where(eq(tables.decks.idStory, idStory)))
-        .length,
+      (await db.select().from(tables.decks).where(eq(tables.decks.idStory, idStory))).length,
     ).toBe(before);
   });
 
@@ -671,9 +636,7 @@ describeWithDb("deck actions", {}, (harness) => {
     });
     expect(standard.ok && standard.deck.version).toBe(6);
     expect(
-      (await actions.sa_getDeck({ idStory }, deck.idDeck))?.cards.map(
-        (one) => one.copies,
-      ),
+      (await actions.sa_getDeck({ idStory }, deck.idDeck))?.cards.map((one) => one.copies),
     ).toEqual([null, null]);
 
     expect(await actions.sa_deleteCard({ idStory }, potion.id)).toEqual({ ok: true });
@@ -714,7 +677,7 @@ describeWithDb("deck actions", {}, (harness) => {
       version: 1,
       cardCount: 0,
       source: {
-        idDeckStock: made.idDeck,
+        idDeckDesign: made.idDeck,
         name: `${DECK_PREFIX}Moved on`,
         copiedVersion: 1,
         currentVersion: 3,
@@ -729,7 +692,7 @@ describeWithDb("deck actions", {}, (harness) => {
       version: 1,
       editedAt: listed?.editedAt,
       source: {
-        idDeckStock: null,
+        idDeckDesign: null,
         name: null,
         copiedVersion: 1,
         currentVersion: null,
@@ -742,17 +705,15 @@ describeWithDb("deck actions", {}, (harness) => {
     suite.caller = admin;
     await card(DESIGN, made.idDeck, "One");
     await card(DESIGN, made.idDeck, "Two");
-    await db.insert(tables.systemDeckStocks).values([
-      { idSystem, idDeckStock: made.idDeck },
-      { idSystem: idOtherSystem, idDeckStock: made.idDeck },
+    await db.insert(tables.systemDeckDesigns).values([
+      { idSystem, idDeckDesign: made.idDeck },
+      { idSystem: idOtherSystem, idDeckDesign: made.idDeck },
     ]);
 
     suite.caller = teller;
-    const listed = (await actions.sa_listDesigns()).find(
-      (one) => one.idDeckStock === made.idDeck,
-    );
+    const listed = (await actions.sa_listDesigns()).find((one) => one.idDeckDesign === made.idDeck);
     expect(listed).toEqual({
-      idDeckStock: made.idDeck,
+      idDeckDesign: made.idDeck,
       name: `${DECK_PREFIX}Listed`,
       version: 3,
       cardCount: 2,
@@ -777,11 +738,8 @@ describeWithDb("deck actions", {}, (harness) => {
       tags: ["level 2"],
     });
     const search = async (needle: string) =>
-      (await actions.sa_searchCards(mine, deck.idDeck, needle))?.sort(
-        (a, b) => a - b,
-      );
-    const ids = (...cards: { id: number }[]) =>
-      cards.map((one) => one.id).sort((a, b) => a - b);
+      (await actions.sa_searchCards(mine, deck.idDeck, needle))?.sort((a, b) => a - b);
+    const ids = (...cards: { id: number }[]) => cards.map((one) => one.id).sort((a, b) => a - b);
 
     expect(await search("cURE")).toEqual(ids(cure));
     expect(await search("ball of")).toEqual(ids(light));
@@ -791,16 +749,12 @@ describeWithDb("deck actions", {}, (harness) => {
     expect(await search("50%")).toEqual(ids(bless));
     expect(await search("%")).toEqual(ids(bless));
     expect(await search("  ")).toEqual(ids(cure, light, bless));
-    expect(
-      await actions.sa_searchCards(mine, deck.idDeck, "x".repeat(201)),
-    ).toBeNull();
+    expect(await actions.sa_searchCards(mine, deck.idDeck, "x".repeat(201))).toBeNull();
 
     const made = await design("Searched design");
     suite.caller = admin;
     const shared = await card(DESIGN, made.idDeck, "Shared light");
-    expect(await actions.sa_searchCards(DESIGN, made.idDeck, "light")).toEqual([
-      shared.id,
-    ]);
+    expect(await actions.sa_searchCards(DESIGN, made.idDeck, "light")).toEqual([shared.id]);
 
     suite.caller = otherTeller;
     expect(await actions.sa_searchCards(mine, deck.idDeck, "light")).toBeNull();
@@ -841,10 +795,7 @@ describeWithDb("deck actions", {}, (harness) => {
         kind: "Return every card of this deck before changing its kind.",
       },
     });
-    const [row] = await db
-      .select()
-      .from(tables.decks)
-      .where(eq(tables.decks.idDeck, deck.idDeck));
+    const [row] = await db.select().from(tables.decks).where(eq(tables.decks.idDeck, deck.idDeck));
     // Refused whole: nothing of the save was written, so it is no edit.
     expect(row).toMatchObject({ kind: "STANDARD", version: before?.version });
 
@@ -886,16 +837,14 @@ describeWithDb("deck actions", {}, (harness) => {
 
     // A standard deck's card keeps no copies of its own.
     const standard = await storyDeck("Standard copies");
-    expect(
-      (await card({ idStory }, standard.idDeck, "One", { copies: 4 })).copies,
-    ).toBeNull();
+    expect((await card({ idStory }, standard.idDeck, "One", { copies: 4 })).copies).toBeNull();
 
     // A design is never dealt from.
     const made = await design("Never dealt", { kind: "SUPPLY" });
     suite.caller = admin;
-    const stock = await card(DESIGN, made.idDeck, "Stock", { copies: 4 });
+    const designCard = await card(DESIGN, made.idDeck, "Design card", { copies: 4 });
     expect(await actions.sa_cardsOut(DESIGN, made.idDeck)).toBe(0);
-    expect(await actions.sa_cardsOutOfCard(DESIGN, stock.id)).toBe(0);
+    expect(await actions.sa_cardsOutOfCard(DESIGN, designCard.id)).toBe(0);
 
     suite.caller = otherTeller;
     expect(await actions.sa_cardsOut({ idStory }, deck.idDeck)).toBe(0);
@@ -967,15 +916,13 @@ describeWithDb("deck actions", {}, (harness) => {
     suite.caller = admin;
     const [type] = await db
       .insert(tables.sCardTypes)
-      .values({ idDeckStock: made.idDeck, typeTitle: "Count type" })
+      .values({ idDeckDesign: made.idDeck, typeTitle: "Count type" })
       .returning({ id: tables.sCardTypes.idCardType });
     await card(DESIGN, made.idDeck, "One", { idCardType: type.id });
     await card(DESIGN, made.idDeck, "Two", { idCardType: type.id });
     await card(DESIGN, made.idDeck, "Plain");
 
-    const listed = (await actions.sa_listDecks(DESIGN)).find(
-      (one) => one.idDeck === made.idDeck,
-    );
+    const listed = (await actions.sa_listDecks(DESIGN)).find((one) => one.idDeck === made.idDeck);
     expect(listed).toMatchObject({
       cardCount: 3,
       cardTypeCounts: [{ title: "Count type", count: 2 }],
@@ -1023,13 +970,11 @@ describeWithDb("deck actions", {}, (harness) => {
     const rolls = [{ label: " Damage ", dice: "2D6", stat: "stats.str" }];
     const tidy = [{ label: "Damage", dice: "2d6", stat: "stats.str" }];
 
-    const stock = await design("Rolls design", { statBlockNeeds: needs });
+    const rollsDesign = await design("Rolls design", { statBlockNeeds: needs });
     suite.caller = admin;
-    const stocked = await card(DESIGN, stock.idDeck, "Strike", { rolls });
-    expect(stocked.rolls).toEqual(tidy);
-    expect(
-      (await actions.sa_getDeck(DESIGN, stock.idDeck))?.cards[0].rolls,
-    ).toEqual(tidy);
+    const strike = await card(DESIGN, rollsDesign.idDeck, "Strike", { rolls });
+    expect(strike.rolls).toEqual(tidy);
+    expect((await actions.sa_getDeck(DESIGN, rollsDesign.idDeck))?.cards[0].rolls).toEqual(tidy);
     suite.caller = teller;
 
     const mine = await storyDeck("Rolls story", { statBlockNeeds: needs });
@@ -1041,9 +986,7 @@ describeWithDb("deck actions", {}, (harness) => {
       { idDeck: mine.idDeck, id: saved.id, ...cardFields("Strike", { rolls }) },
     );
     expect(changed).toMatchObject({ ok: true, card: { rolls: tidy } });
-    expect((await read({ idStory }, mine.idDeck))?.version).toBe(
-      before!.version + 1,
-    );
+    expect((await read({ idStory }, mine.idDeck))?.version).toBe(before!.version + 1);
   });
 
   it("a roll's stat must be of a stat block the deck needs", async () => {
@@ -1070,10 +1013,10 @@ describeWithDb("deck actions", {}, (harness) => {
   it("blank dice with a stat that has no die is refused, for a design and a story deck alike", async () => {
     const needs = [{ idSystem, group: "stats" }];
     const blank = (stat: string) => [{ label: "Hit", dice: "", stat }];
-    const stock = await design("Rolls blank design", { statBlockNeeds: needs });
+    const rollsDesign = await design("Rolls blank design", { statBlockNeeds: needs });
     const mine = await storyDeck("Rolls blank story", { statBlockNeeds: needs });
     for (const [owner, idDeck, caller] of [
-      [DESIGN, stock.idDeck, admin],
+      [DESIGN, rollsDesign.idDeck, admin],
       [{ idStory }, mine.idDeck, teller],
     ] as const) {
       suite.caller = caller;
@@ -1126,17 +1069,14 @@ describeWithDb("deck actions", {}, (harness) => {
     const refs = (listed: Awaited<ReturnType<typeof actions.sa_listRollStats>>) =>
       listed?.map((need) => need.stats?.map((one) => one.ref) ?? null);
 
-    const stock = await design("Rolls listed design", { statBlockNeeds: needs });
+    const rollsDesign = await design("Rolls listed design", { statBlockNeeds: needs });
     suite.caller = admin;
-    const listed = await actions.sa_listRollStats(DESIGN, stock.idDeck);
+    const listed = await actions.sa_listRollStats(DESIGN, rollsDesign.idDeck);
     expect(listed?.map((need) => need.label)).toEqual([
       needLabel(SYSTEM_NAME, "stats"),
       needLabel(SYSTEM_NAME, "attack"),
     ]);
-    expect(refs(listed)).toEqual([
-      ["stats.str", "stats.ac", "stats.hd"],
-      ["attack.damage"],
-    ]);
+    expect(refs(listed)).toEqual([["stats.str", "stats.ac", "stats.hd"], ["attack.damage"]]);
     suite.caller = teller;
 
     const mine = await storyDeck("Rolls listed story", { statBlockNeeds: needs });
@@ -1148,9 +1088,10 @@ describeWithDb("deck actions", {}, (harness) => {
       .set({ statBlockDefinition: own })
       .where(eq(tables.stories.idStory, idStory));
     try {
-      expect(
-        refs(await actions.sa_listRollStats({ idStory }, mine.idDeck)),
-      ).toEqual([["stats.hd"], null]);
+      expect(refs(await actions.sa_listRollStats({ idStory }, mine.idDeck))).toEqual([
+        ["stats.hd"],
+        null,
+      ]);
     } finally {
       await db
         .update(tables.stories)
@@ -1160,14 +1101,18 @@ describeWithDb("deck actions", {}, (harness) => {
 
     suite.caller = otherTeller;
     expect(await actions.sa_listRollStats({ idStory }, mine.idDeck)).toBeNull();
-    expect(await actions.sa_listRollStats(DESIGN, stock.idDeck)).toBeNull();
+    expect(await actions.sa_listRollStats(DESIGN, rollsDesign.idDeck)).toBeNull();
     suite.caller = teller;
   });
 
   it("lists no stats for a story deck whose story has no template at all", async () => {
     const [bare] = await db
       .insert(tables.stories)
-      .values({ title: "Fixture Deck Bare Story", idSystem: idOtherSystem, idCreatedByUser: teller })
+      .values({
+        title: "Fixture Deck Bare Story",
+        idSystem: idOtherSystem,
+        idCreatedByUser: teller,
+      })
       .returning({ idStory: tables.stories.idStory });
     try {
       const mine = await makeDeck({ idStory: bare.idStory }, "Rolls no template", {
@@ -1221,9 +1166,10 @@ describeWithDb("deck actions", {}, (harness) => {
     const first = await card(DESIGN, made.idDeck, "First");
     await card(DESIGN, made.idDeck, "Second");
     expect(await actions.sa_moveCard(DESIGN, first.id, 1)).toEqual({ ok: true });
-    expect(
-      (await actions.sa_getDeck(DESIGN, made.idDeck))?.cards.map((x) => x.title),
-    ).toEqual(["Second", "First"]);
+    expect((await actions.sa_getDeck(DESIGN, made.idDeck))?.cards.map((x) => x.title)).toEqual([
+      "Second",
+      "First",
+    ]);
   });
 
   it("saving a card leaves its sort order alone, even from a stale form", async () => {
@@ -1254,9 +1200,10 @@ describeWithDb("deck actions", {}, (harness) => {
     });
     expect(saved.ok).toBe(true);
     expect(await numberOf(a.id)).toBe(before);
-    expect(
-      (await actions.sa_getDeck(mine, deck.idDeck))?.cards.map((x) => x.title),
-    ).toEqual(["B", "A renamed"]);
+    expect((await actions.sa_getDeck(mine, deck.idDeck))?.cards.map((x) => x.title)).toEqual([
+      "B",
+      "A renamed",
+    ]);
   });
 
   it("Manual order follows the order shown: tag groups and descending", async () => {
@@ -1296,11 +1243,7 @@ describeWithDb("deck actions", {}, (harness) => {
   it("a card of another's deck cannot be changed through one's own", async () => {
     suite.caller = otherTeller;
     const theirs = await makeDeck({ idStory: idOtherStory }, "Theirs");
-    const theirCard = await card(
-      { idStory: idOtherStory },
-      theirs.idDeck,
-      "Theirs",
-    );
+    const theirCard = await card({ idStory: idOtherStory }, theirs.idDeck, "Theirs");
 
     suite.caller = teller;
     const mine = await storyDeck("Mine");
@@ -1371,10 +1314,7 @@ describeWithDb("deck actions", {}, (harness) => {
     db
       .select({ idHand: tables.cards.idHand })
       .from(tables.cards)
-      .innerJoin(
-        tables.deckCards,
-        eq(tables.deckCards.idDeckCard, tables.cards.idDeckCard),
-      )
+      .innerJoin(tables.deckCards, eq(tables.deckCards.idDeckCard, tables.cards.idDeckCard))
       .where(eq(tables.deckCards.idDeck, idDeck));
 
   /** A story deck's only card, as its storyteller's editor reads it. */
@@ -1397,8 +1337,7 @@ describeWithDb("deck actions", {}, (harness) => {
       if (!added.ok) throw new Error(`could not copy: ${added.error}`);
       const coin = await onlyCard({ idStory }, added.idDeck);
       const hand = await makeHand(idStory);
-      for (const h of [hand, hand, null, null, null])
-        await dealIn(idStory, coin, h);
+      for (const h of [hand, hand, null, null, null]) await dealIn(idStory, coin, h);
       copies.push(added.idDeck);
     }
     return { a: copies[0], b: copies[1] };
@@ -1479,8 +1418,7 @@ describeWithDb("deck actions", {}, (harness) => {
     const element = await makeHand(idStory);
     const open = await makeSceneHand(idStory);
     const done = await makeSceneHand(idStory, SCENE_LOCKED_STATUS);
-    for (const h of [element, open, done, null])
-      await dealIn(idStory, coin.id, h);
+    for (const h of [element, open, done, null]) await dealIn(idStory, coin.id, h);
 
     expect(await actions.sa_resetDeck(idStory, deck.idDeck)).toEqual({
       ok: true,
@@ -1499,9 +1437,7 @@ describeWithDb("deck actions", {}, (harness) => {
       ok: false,
       error: "That deck is not in play in this story.",
     };
-    expect(await actions.sa_shuffleDiscardIn(idOtherStory, a)).toEqual(
-      notInPlay,
-    );
+    expect(await actions.sa_shuffleDiscardIn(idOtherStory, a)).toEqual(notInPlay);
     expect(await actions.sa_resetDeck(idOtherStory, a)).toEqual(notInPlay);
     expect(await actions.sa_resetDeck(idOtherStory, 0)).toEqual(notInPlay);
     suite.caller = teller;

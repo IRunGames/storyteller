@@ -6,9 +6,9 @@
 
 -- The deck itself, before the row is written: the change and the new version
 -- go in together.
-DROP TRIGGER IF EXISTS tr_bu_deck_stocks_version ON deck_stocks;
-CREATE TRIGGER tr_bu_deck_stocks_version
-    BEFORE UPDATE ON deck_stocks
+DROP TRIGGER IF EXISTS tr_bu_deck_designs_version ON deck_designs;
+CREATE TRIGGER tr_bu_deck_designs_version
+    BEFORE UPDATE ON deck_designs
     FOR EACH ROW EXECUTE FUNCTION tr_deck_version();
 
 DROP TRIGGER IF EXISTS tr_bu_decks_version ON decks;
@@ -21,14 +21,14 @@ CREATE TRIGGER tr_bu_decks_version
 -- added_in_version; an update or a delete raises it after, once the row is
 -- as written. A story deck's cards and card types go the same way, though
 -- they keep no added_in_version.
-DROP TRIGGER IF EXISTS tr_bi_card_stocks_version ON card_stocks;
-CREATE TRIGGER tr_bi_card_stocks_version
-    BEFORE INSERT ON card_stocks
+DROP TRIGGER IF EXISTS tr_bi_card_designs_version ON card_designs;
+CREATE TRIGGER tr_bi_card_designs_version
+    BEFORE INSERT ON card_designs
     FOR EACH ROW EXECUTE FUNCTION tr_deck_version_contents();
 
-DROP TRIGGER IF EXISTS tr_aud_card_stocks_version ON card_stocks;
-CREATE TRIGGER tr_aud_card_stocks_version
-    AFTER UPDATE OR DELETE ON card_stocks
+DROP TRIGGER IF EXISTS tr_aud_card_designs_version ON card_designs;
+CREATE TRIGGER tr_aud_card_designs_version
+    AFTER UPDATE OR DELETE ON card_designs
     FOR EACH ROW EXECUTE FUNCTION tr_deck_version_contents();
 
 DROP TRIGGER IF EXISTS tr_bi_deck_cards_version ON deck_cards;

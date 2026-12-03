@@ -16,9 +16,9 @@ import type { SortableCard } from "@/lib/decks";
 import { systemLabel } from "@/lib/stories";
 import { statBlockSystems, storyTemplate } from "@/db/stat-block-systems";
 import {
-  cardStocks,
+  cardDesigns,
   deckCards,
-  deckStocks,
+  deckDesigns,
   decks,
   sCardTypes,
   stories,
@@ -26,7 +26,7 @@ import {
 } from "@/db/schema";
 
 // The decks of both owners, read and locked the one way. A deck design
-// (deck_stocks, its cards card_stocks) belongs to the application and its
+// (deck_designs, its cards card_designs) belongs to the application and its
 // administrators; a story's deck (decks, its cards deck_cards) is the
 // story's own copy of a design, or one made from nothing. The two are made of
 // the same fields, so the editor, its actions and these reads take an owner
@@ -48,13 +48,13 @@ export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export function deckTables(owner: DeckOwner) {
   if ("design" in owner) {
     return {
-      deck: deckStocks,
-      deckId: deckStocks.idDeckStock,
-      card: cardStocks,
-      cardId: cardStocks.idCardStock,
-      cardDeckId: cardStocks.idDeckStock,
-      cardTypeDeckId: sCardTypes.idDeckStock,
-      attachmentKind: "CARD_STOCK" as const,
+      deck: deckDesigns,
+      deckId: deckDesigns.idDeckDesign,
+      card: cardDesigns,
+      cardId: cardDesigns.idCardDesign,
+      cardDeckId: cardDesigns.idDeckDesign,
+      cardTypeDeckId: sCardTypes.idDeckDesign,
+      attachmentKind: "CARD_DESIGN" as const,
       ofOwner: undefined,
     };
   }
@@ -76,7 +76,7 @@ export function deckTables(owner: DeckOwner) {
  * copy was made from, or last updated to.
  */
 export type DeckSource = {
-  idDeckStock: number | null;
+  idDeckDesign: number | null;
   name: string | null;
   copiedVersion: number;
   currentVersion: number | null;
@@ -84,7 +84,7 @@ export type DeckSource = {
 
 /** A deck as the editors list it, of either owner. */
 export type Deck = {
-  /** The deck's id in its owner's table: deck_stocks for a design, decks for a story's deck. */
+  /** The deck's id in its owner's table: deck_designs for a design, decks for a story's deck. */
   idDeck: number;
   owner: DeckOwner;
   name: string;
@@ -129,10 +129,7 @@ export type CardType = {
 };
 
 /** A card row as readDeckCards selects it, before it is DeckCardData. */
-export type DeckCardRow = Omit<
-  DeckCardData,
-  "description" | "createdAt" | "rolls"
-> & {
+export type DeckCardRow = Omit<DeckCardData, "description" | "createdAt" | "rolls"> & {
   description: string | null;
   createdAt: Date | null;
   rolls: unknown;
@@ -155,10 +152,7 @@ type DeckCounts = Pick<Deck, "cardCount" | "cardTypeCounts">;
  * type (by type title, a type no card of the deck carries left out). One
  * query, counted by deck and type together.
  */
-async function cardCounts(
-  owner: DeckOwner,
-  idDecks: number[],
-): Promise<Map<number, DeckCounts>> {
+async function cardCounts(owner: DeckOwner, idDecks: number[]): Promise<Map<number, DeckCounts>> {
   if (!idDecks.length) return new Map();
   const t = deckTables(owner);
   const rows = await db
@@ -183,20 +177,20 @@ async function cardCounts(
 /**
  * The sources of a story's decks, by deck id, for those copied from a
  * design. The design is left-joined, so a copy whose design was deleted
- * (decks.id_deck_stock set null) still says which version it was made from.
+ * (decks.id_deck_design set null) still says which version it was made from.
  */
 async function copySources(idDecks: number[]): Promise<Map<number, DeckSource>> {
   if (!idDecks.length) return new Map();
   const rows = await db
     .select({
       idDeck: decks.idDeck,
-      idDeckStock: decks.idDeckStock,
-      copiedVersion: decks.deckStockVersion,
-      name: deckStocks.name,
-      currentVersion: deckStocks.version,
+      idDeckDesign: decks.idDeckDesign,
+      copiedVersion: decks.deckDesignVersion,
+      name: deckDesigns.name,
+      currentVersion: deckDesigns.version,
     })
     .from(decks)
-    .leftJoin(deckStocks, eq(deckStocks.idDeckStock, decks.idDeckStock))
+    .leftJoin(deckDesigns, eq(deckDesigns.idDeckDesign, decks.idDeckDesign))
     .where(inArray(decks.idDeck, idDecks));
   const sources = new Map<number, DeckSource>();
   for (const { idDeck, copiedVersion, ...source } of rows) {
@@ -206,9 +200,7 @@ async function copySources(idDecks: number[]): Promise<Map<number, DeckSource>> 
 }
 
 /** The labels of the systems the needs name, by system id, in one query; a deleted system has none. */
-async function needSystemLabels(
-  needs: { idSystem: number }[],
-): Promise<Map<number, string>> {
+async function needSystemLabels(needs: { idSystem: number }[]): Promise<Map<number, string>> {
   const ids = [...new Set(needs.map((need) => need.idSystem))];
   if (!ids.length) return new Map();
   const rows = await db
@@ -220,16 +212,11 @@ async function needSystemLabels(
     })
     .from(systems)
     .where(inArray(systems.idSystem, ids));
-  return new Map(
-    rows.map((row) => [row.idSystem, systemLabel(row) ?? String(row.idSystem)]),
-  );
+  return new Map(rows.map((row) => [row.idSystem, systemLabel(row) ?? String(row.idSystem)]));
 }
 
 /** A need with its label, from the labels of its systems (needSystemLabels). */
-function shownNeed(
-  need: StatBlockNeed,
-  systemLabels: Map<number, string>,
-): ShownNeed {
+function shownNeed(need: StatBlockNeed, systemLabels: Map<number, string>): ShownNeed {
   return {
     ...need,
     label: needLabel(systemLabels.get(need.idSystem) ?? null, need.group),
@@ -266,9 +253,7 @@ export async function readDecks(owner: DeckOwner, ids?: number[]): Promise<Deck[
     .where(and(t.ofOwner, ids ? inArray(t.deckId, ids) : undefined))
     .orderBy(asc(t.deck.name), asc(t.deckId));
   const idDecks = rows.map((row) => row.idDeck);
-  const needsOf = new Map(
-    rows.map((row) => [row.idDeck, readStatBlockNeeds(row.statBlockNeeds)]),
-  );
+  const needsOf = new Map(rows.map((row) => [row.idDeck, readStatBlockNeeds(row.statBlockNeeds)]));
   const [counts, sources, systemLabels] = await Promise.all([
     cardCounts(owner, idDecks),
     "design" in owner ? new Map<number, DeckSource>() : copySources(idDecks),
@@ -287,9 +272,7 @@ export async function readDecks(owner: DeckOwner, ids?: number[]): Promise<Deck[
       sortColumn: row.sortColumn as DeckOrder["sortColumn"],
       sortDescending: row.sortDescending,
     },
-    statBlockNeeds: needsOf
-      .get(row.idDeck)!
-      .map((need) => shownNeed(need, systemLabels)),
+    statBlockNeeds: needsOf.get(row.idDeck)!.map((need) => shownNeed(need, systemLabels)),
     version: row.version,
     editedAt: row.editedAt,
     source: sources.get(row.idDeck) ?? null,
@@ -306,10 +289,7 @@ export async function readDecks(owner: DeckOwner, ids?: number[]): Promise<Deck[
  * template lacks the stat block, or there is none. For a caller that has
  * found the deck is one it may read; [] for a deck that does not exist.
  */
-export async function readNeedStats(
-  owner: DeckOwner,
-  idDeck: number,
-): Promise<NeedStats[]> {
+export async function readNeedStats(owner: DeckOwner, idDeck: number): Promise<NeedStats[]> {
   const t = deckTables(owner);
   const [row] = await db
     .select({ statBlockNeeds: t.deck.statBlockNeeds })
@@ -345,7 +325,7 @@ async function needDefinitions(owner: DeckOwner) {
 
 /**
  * The columns a card of the owner's is read with, as a DeckCardRow: its own,
- * its card type's title, and its cover picture (the CARD_STOCK or DECK_CARD
+ * its card type's title, and its cover picture (the CARD_DESIGN or DECK_CARD
  * holder's cover, found as every other holder's is). For a select from the
  * owner's card table left-joined to s_card_types on the card's type; the
  * hands (db/hands.ts) read a dealt card's deck card with them, so a card in a
@@ -426,7 +406,7 @@ export async function readCardTypes(owner: DeckOwner, idDeck: number): Promise<C
  * of deadlocking: the version triggers update the deck row
  * (db/functions/tr_deck_version.sql), and a deal holding it FOR SHARE would
  * otherwise meet an edit that had already locked a card. A design is locked
- * FOR UPDATE alone; instantiate_deck_stock holds it FOR SHARE, so an edit and a
+ * FOR UPDATE alone; instantiate_deck_design holds it FOR SHARE, so an edit and a
  * copy wait for each other. Under the deck lock no card of it can be dealt,
  * so the cards out counted after it stay counted.
  */
@@ -464,7 +444,7 @@ export async function lockDeckForEdit(
 
 /**
  * Copies a design into a story, as the story's own deck, and answers the new
- * deck's id: instantiate_deck_stock (db/functions), the one copy routine, which
+ * deck's id: instantiate_deck_design (db/functions), the one copy routine, which
  * locks the design FOR SHARE and raises "That deck design no longer exists."
  * for one that is gone. The caller holds the story first (FOR SHARE, or as
  * the row its transaction just made), the lock order of every edit of a
@@ -472,12 +452,12 @@ export async function lockDeckForEdit(
  */
 export async function copyDesign(
   tx: Tx,
-  idDeckStock: number,
+  idDeckDesign: number,
   idStory: number,
   userId: string,
 ): Promise<number> {
   const { rows } = await tx.execute<{ id_deck: number }>(
-    sql`select instantiate_deck_stock(${idDeckStock}::integer, ${idStory}::integer, ${userId}::uuid) as id_deck`,
+    sql`select instantiate_deck_design(${idDeckDesign}::integer, ${idStory}::integer, ${userId}::uuid) as id_deck`,
   );
   return rows[0].id_deck;
 }

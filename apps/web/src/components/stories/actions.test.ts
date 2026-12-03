@@ -916,27 +916,27 @@ describeWithDb("stories actions", { email: TEST_USER_EMAIL }, (suite) => {
       .values({ systemName: "Fixture Basic Set System" })
       .returning({ id: tables.systems.idSystem });
     const designs = await db
-      .insert(tables.deckStocks)
+      .insert(tables.deckDesigns)
       .values([{ name: "Fixture H spells" }, { name: "Fixture H wandering monsters" }])
-      .returning({ id: tables.deckStocks.idDeckStock, name: tables.deckStocks.name });
+      .returning({ id: tables.deckDesigns.idDeckDesign, name: tables.deckDesigns.name });
     const spells = designs.find((row) => row.name === "Fixture H spells")!.id;
     const monsters = designs.find((row) => row.name === "Fixture H wandering monsters")!.id;
     const ids = designs.map((row) => row.id);
-    await db.insert(tables.cardStocks).values([
-      { idDeckStock: spells, title: "Sleep" },
-      { idDeckStock: spells, title: "Charm Person" },
+    await db.insert(tables.cardDesigns).values([
+      { idDeckDesign: spells, title: "Sleep" },
+      { idDeckDesign: spells, title: "Charm Person" },
     ]);
     // The set lists the monsters first, which is neither the designs' name
     // order nor their id order: the copies are made in the set's order.
-    await db.insert(tables.systemDeckStocks).values([
-      { idSystem: system.id, idDeckStock: spells, sortOrder: 2 },
-      { idSystem: system.id, idDeckStock: monsters, sortOrder: 1 },
+    await db.insert(tables.systemDeckDesigns).values([
+      { idSystem: system.id, idDeckDesign: spells, sortOrder: 2 },
+      { idSystem: system.id, idDeckDesign: monsters, sortOrder: 1 },
     ]);
     // Adding the cards raised the spells' version; the copy records it.
     const versions = await db
-      .select({ id: tables.deckStocks.idDeckStock, version: tables.deckStocks.version })
-      .from(tables.deckStocks)
-      .where(inArray(tables.deckStocks.idDeckStock, ids));
+      .select({ id: tables.deckDesigns.idDeckDesign, version: tables.deckDesigns.version })
+      .from(tables.deckDesigns)
+      .where(inArray(tables.deckDesigns.idDeckDesign, ids));
     const designVersion = (id: number) => versions.find((row) => row.id === id)!.version;
     const story = (storyTitle: string, idSystem: number | null) => ({
       title: storyTitle,
@@ -950,8 +950,8 @@ describeWithDb("stories actions", { email: TEST_USER_EMAIL }, (suite) => {
     const decksOf = async (storyTitle: string) =>
       db
         .select({
-          idDeckStock: tables.decks.idDeckStock,
-          deckStockVersion: tables.decks.deckStockVersion,
+          idDeckDesign: tables.decks.idDeckDesign,
+          deckDesignVersion: tables.decks.deckDesignVersion,
           name: tables.decks.name,
           version: tables.decks.version,
           idCreatedByUser: tables.decks.idCreatedByUser,
@@ -967,16 +967,16 @@ describeWithDb("stories actions", { email: TEST_USER_EMAIL }, (suite) => {
       );
       expect(await decksOf(title)).toEqual([
         {
-          idDeckStock: monsters,
-          deckStockVersion: 1,
+          idDeckDesign: monsters,
+          deckDesignVersion: 1,
           name: "Fixture H wandering monsters",
           version: 1,
           idCreatedByUser: testUser,
           cards: 0,
         },
         {
-          idDeckStock: spells,
-          deckStockVersion: designVersion(spells),
+          idDeckDesign: spells,
+          deckDesignVersion: designVersion(spells),
           name: "Fixture H spells",
           version: 1,
           idCreatedByUser: testUser,
@@ -995,7 +995,7 @@ describeWithDb("stories actions", { email: TEST_USER_EMAIL }, (suite) => {
       // The stories take their copies with them; the system takes its set.
       await db.delete(tables.stories).where(inArray(tables.stories.title, [title, bare]));
       await db.delete(tables.systems).where(eq(tables.systems.idSystem, system.id));
-      await db.delete(tables.deckStocks).where(inArray(tables.deckStocks.idDeckStock, ids));
+      await db.delete(tables.deckDesigns).where(inArray(tables.deckDesigns.idDeckDesign, ids));
     }
   });
 
@@ -1019,31 +1019,35 @@ describeWithDb("stories actions", { email: TEST_USER_EMAIL }, (suite) => {
     const other = systemId("Fixture I Other System");
     const bare = systemId("Fixture I Bare System");
     const designRows = await db
-      .insert(tables.deckStocks)
-      .values([{ name: "Fixture I monsters" }, { name: "Fixture I spells" }, { name: "Fixture I loot" }])
-      .returning({ id: tables.deckStocks.idDeckStock, name: tables.deckStocks.name });
+      .insert(tables.deckDesigns)
+      .values([
+        { name: "Fixture I monsters" },
+        { name: "Fixture I spells" },
+        { name: "Fixture I loot" },
+      ])
+      .returning({ id: tables.deckDesigns.idDeckDesign, name: tables.deckDesigns.name });
     const designId = (name: string) => designRows.find((row) => row.name === name)!.id;
     const spells = designId("Fixture I spells");
     const monsters = designId("Fixture I monsters");
     const loot = designId("Fixture I loot");
-    await db.insert(tables.cardStocks).values([
-      { idDeckStock: spells, title: "Sleep" },
-      { idDeckStock: spells, title: "Charm Person" },
+    await db.insert(tables.cardDesigns).values([
+      { idDeckDesign: spells, title: "Sleep" },
+      { idDeckDesign: spells, title: "Charm Person" },
     ]);
     // The set lists the spells first, which is neither the designs' name
     // order nor their id order; the spells are in the other system's set as
     // well, and the loot only there.
-    await db.insert(tables.systemDeckStocks).values([
-      { idSystem: withSet, idDeckStock: spells, sortOrder: 1 },
-      { idSystem: withSet, idDeckStock: monsters, sortOrder: 2 },
-      { idSystem: other, idDeckStock: spells, sortOrder: 1 },
-      { idSystem: other, idDeckStock: loot, sortOrder: 2 },
+    await db.insert(tables.systemDeckDesigns).values([
+      { idSystem: withSet, idDeckDesign: spells, sortOrder: 1 },
+      { idSystem: withSet, idDeckDesign: monsters, sortOrder: 2 },
+      { idSystem: other, idDeckDesign: spells, sortOrder: 1 },
+      { idSystem: other, idDeckDesign: loot, sortOrder: 2 },
     ]);
     // Adding the cards raised the spells' version.
     const [spellsNow] = await db
-      .select({ version: tables.deckStocks.version })
-      .from(tables.deckStocks)
-      .where(eq(tables.deckStocks.idDeckStock, spells));
+      .select({ version: tables.deckDesigns.version })
+      .from(tables.deckDesigns)
+      .where(eq(tables.deckDesigns.idDeckDesign, spells));
     const storyRows = await db
       .insert(tables.stories)
       .values([
@@ -1064,17 +1068,17 @@ describeWithDb("stories actions", { email: TEST_USER_EMAIL }, (suite) => {
         {
           idStory: story,
           name: "Night elf spells",
-          idDeckStock: spells,
-          deckStockVersion: spellsNow.version,
+          idDeckDesign: spells,
+          deckDesignVersion: spellsNow.version,
         },
-        { idStory: story, name: "Cleric spells", idDeckStock: spells, deckStockVersion: 1 },
-        { idStory: story, name: "Loot copy", idDeckStock: loot, deckStockVersion: 1 },
+        { idStory: story, name: "Cleric spells", idDeckDesign: spells, deckDesignVersion: 1 },
+        { idStory: story, name: "Loot copy", idDeckDesign: loot, deckDesignVersion: 1 },
         { idStory: story, name: "Blank deck" },
         {
           idStory: storyId(titles.others),
           name: "Their spells",
-          idDeckStock: spells,
-          deckStockVersion: 1,
+          idDeckDesign: spells,
+          deckDesignVersion: 1,
         },
       ])
       .returning({ id: tables.decks.idDeck, name: tables.decks.name });
@@ -1087,7 +1091,7 @@ describeWithDb("stories actions", { email: TEST_USER_EMAIL }, (suite) => {
         designs: [
           {
             design: {
-              idDeckStock: spells,
+              idDeckDesign: spells,
               name: "Fixture I spells",
               version: spellsNow.version,
               cardCount: 2,
@@ -1104,7 +1108,7 @@ describeWithDb("stories actions", { email: TEST_USER_EMAIL }, (suite) => {
           },
           {
             design: {
-              idDeckStock: monsters,
+              idDeckDesign: monsters,
               name: "Fixture I monsters",
               version: 1,
               cardCount: 0,
@@ -1127,12 +1131,15 @@ describeWithDb("stories actions", { email: TEST_USER_EMAIL }, (suite) => {
       expect(await actions.sa_getStorySystemDecks(2 ** 40)).toBeNull();
     } finally {
       // The stories take their decks with them; the systems take their sets.
-      const ids = { stories: storyRows.map((row) => row.id), systems: systemRows.map((row) => row.id) };
+      const ids = {
+        stories: storyRows.map((row) => row.id),
+        systems: systemRows.map((row) => row.id),
+      };
       await db.delete(tables.stories).where(inArray(tables.stories.idStory, ids.stories));
       await db.delete(tables.systems).where(inArray(tables.systems.idSystem, ids.systems));
-      await db.delete(tables.deckStocks).where(
+      await db.delete(tables.deckDesigns).where(
         inArray(
-          tables.deckStocks.idDeckStock,
+          tables.deckDesigns.idDeckDesign,
           designRows.map((row) => row.id),
         ),
       );

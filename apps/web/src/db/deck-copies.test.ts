@@ -6,7 +6,7 @@
 //   transaction that changes the deck, its cards or its card types, never by
 //   play;
 // - the snapshots a copy records of its source (db/functions/deck_snapshots.sql);
-// - the copy function (db/functions/instantiate_deck_stock.sql);
+// - the copy function (db/functions/instantiate_deck_design.sql);
 // - the one-time migration that copied each system's set into that system's
 //   existing stories (db/migrations/*_copy_system_sets_into_stories.sql).
 //
@@ -103,9 +103,14 @@ async function attemptWhileHeld(
 }
 
 // The up section of the migration that copied each system's set into that
-// system's existing stories, read from its file so the test runs what ran.
+// system's existing stories, read from its file so the test runs what ran,
+// under the names the designs' tables, columns and copy function have had
+// since (..._rename_deck_stocks_to_deck_designs.sql).
 function copySetsMigration(): string {
-  return upSection("_copy_system_sets_into_stories.sql");
+  return upSection("_copy_system_sets_into_stories.sql")
+    .replaceAll("system_deck_stocks", "system_deck_designs")
+    .replaceAll("id_deck_stock", "id_deck_design")
+    .replaceAll("instantiate_deck_stock", "instantiate_deck_design");
 }
 
 // The up section of the migration that gave existing copies' settings
@@ -148,7 +153,9 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     await removeStoryPair(suite, pair);
     const { db, tables } = suite;
     if (idsDesigns.length)
-      await db.delete(tables.deckStocks).where(inArray(tables.deckStocks.idDeckStock, idsDesigns));
+      await db
+        .delete(tables.deckDesigns)
+        .where(inArray(tables.deckDesigns.idDeckDesign, idsDesigns));
     if (idsSystems.length)
       await db.delete(tables.systems).where(inArray(tables.systems.idSystem, idsSystems));
   });
@@ -166,9 +173,9 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
 
   // ---- Fixtures --------------------------------------------------------
 
-  type DesignValues = Partial<Tables["deckStocks"]["$inferInsert"]>;
+  type DesignValues = Partial<Tables["deckDesigns"]["$inferInsert"]>;
   type DeckValues = Partial<Tables["decks"]["$inferInsert"]>;
-  type CardStockValues = Partial<Tables["cardStocks"]["$inferInsert"]>;
+  type CardDesignValues = Partial<Tables["cardDesigns"]["$inferInsert"]>;
   type DeckCardValues = Partial<Tables["deckCards"]["$inferInsert"]>;
   type CardTypeValues = Partial<Tables["sCardTypes"]["$inferInsert"]>;
 
@@ -176,14 +183,14 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
   // save that makes a design with its cards does.
   async function makeDesign(
     values: DesignValues = {},
-    fill?: (tx: Tx, idDeckStock: number) => Promise<unknown>,
+    fill?: (tx: Tx, idDeckDesign: number) => Promise<unknown>,
   ) {
-    const { deckStocks } = suite.tables;
+    const { deckDesigns } = suite.tables;
     const id = await suite.db.transaction(async (tx) => {
       const [{ id }] = await tx
-        .insert(deckStocks)
+        .insert(deckDesigns)
         .values({ name: "Fixture design", ...values })
-        .returning({ id: deckStocks.idDeckStock });
+        .returning({ id: deckDesigns.idDeckDesign });
       await fill?.(tx, id);
       return id;
     });
@@ -209,12 +216,12 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     });
   }
 
-  async function addCardStock(db: Writer, idDeckStock: number, values: CardStockValues = {}) {
-    const { cardStocks } = suite.tables;
+  async function addCardDesign(db: Writer, idDeckDesign: number, values: CardDesignValues = {}) {
+    const { cardDesigns } = suite.tables;
     const [{ id }] = await db
-      .insert(cardStocks)
-      .values({ idDeckStock, title: "Fixture design card", ...values })
-      .returning({ id: cardStocks.idCardStock });
+      .insert(cardDesigns)
+      .values({ idDeckDesign, title: "Fixture design card", ...values })
+      .returning({ id: cardDesigns.idCardDesign });
     return id;
   }
 
@@ -229,7 +236,7 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
 
   async function addCardType(
     db: Writer,
-    owner: { idDeckStock: number } | { idDeck: number },
+    owner: { idDeckDesign: number } | { idDeck: number },
     typeTitle: string,
     values: CardTypeValues = {},
   ) {
@@ -259,15 +266,15 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
         sortDescending: true,
       },
       async (tx, id) => {
-        const cleric = await addCardType(tx, { idDeckStock: id }, "Cleric", {
+        const cleric = await addCardType(tx, { idDeckDesign: id }, "Cleric", {
           details: "Divine spells",
           tags: ["holy"],
         });
-        const mage = await addCardType(tx, { idDeckStock: id }, "Magic-User", {
+        const mage = await addCardType(tx, { idDeckDesign: id }, "Magic-User", {
           details: "Arcane spells",
           tags: ["arcane"],
         });
-        await addCardStock(tx, id, {
+        await addCardDesign(tx, id, {
           title: "Cure Light Wounds",
           description: "Heals 1d6+1.",
           kind: "SPENDABLE",
@@ -281,24 +288,24 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
           rolls: [{ label: "Heal", dice: "1d6+1" }],
           properties: { range: "touch" },
         });
-        await addCardStock(tx, id, {
+        await addCardDesign(tx, id, {
           title: "Magic Missile",
           kind: "TAPPABLE",
           tags: ["level 1"],
           idCardType: mage,
           sortOrder: 1,
         });
-        await addCardStock(tx, id, { title: "Typeless", copies: 1 });
+        await addCardDesign(tx, id, { title: "Typeless", copies: 1 });
       },
     );
   }
 
-  async function designStamp(idDeckStock: number) {
-    const { deckStocks } = suite.tables;
+  async function designStamp(idDeckDesign: number) {
+    const { deckDesigns } = suite.tables;
     const [row] = await suite.db
-      .select({ version: deckStocks.version, editedAt: deckStocks.editedAt })
-      .from(deckStocks)
-      .where(eq(deckStocks.idDeckStock, idDeckStock));
+      .select({ version: deckDesigns.version, editedAt: deckDesigns.editedAt })
+      .from(deckDesigns)
+      .where(eq(deckDesigns.idDeckDesign, idDeckDesign));
     return row;
   }
 
@@ -315,15 +322,15 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
   // design FOR UPDATE before touching it, its cards or its card types.
   // Answers the design's version as the transaction ends, and whether its
   // edited_at is that transaction's now().
-  function editDesign(idDeckStock: number, edit: (tx: Tx) => Promise<unknown>) {
+  function editDesign(idDeckDesign: number, edit: (tx: Tx) => Promise<unknown>) {
     return suite.db.transaction(async (tx) => {
       await tx.execute(
-        sql`select 1 from deck_stocks where id_deck_stock = ${idDeckStock} for update`,
+        sql`select 1 from deck_designs where id_deck_design = ${idDeckDesign} for update`,
       );
       await edit(tx);
       const { rows } = await tx.execute<{ version: number; stamped: boolean }>(sql`
           select version, edited_at = now() as stamped
-          from deck_stocks where id_deck_stock = ${idDeckStock}`);
+          from deck_designs where id_deck_design = ${idDeckDesign}`);
       return rows[0];
     });
   }
@@ -345,11 +352,11 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     });
   }
 
-  async function copy(db: Writer, idDeckStock: number, idStory: number, idUser?: string) {
+  async function copy(db: Writer, idDeckDesign: number, idStory: number, idUser?: string) {
     const { rows } = await db.execute<{ id: number }>(
       idUser === undefined
-        ? sql`select instantiate_deck_stock(${idDeckStock}, ${idStory}) as id`
-        : sql`select instantiate_deck_stock(${idDeckStock}, ${idStory}, ${idUser}::uuid) as id`,
+        ? sql`select instantiate_deck_design(${idDeckDesign}, ${idStory}) as id`
+        : sql`select instantiate_deck_design(${idDeckDesign}, ${idStory}, ${idUser}::uuid) as id`,
     );
     return rows[0].id;
   }
@@ -376,24 +383,24 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
   // source's content now, and its card type's deck and source.
   async function copiedCards(idDeck: number) {
     const { rows } = await suite.db.execute<{
-      idCardStock: number;
+      idCardDesign: number;
       copied: Snapshot;
       snapshot: Snapshot;
       source: Snapshot;
       typeDeck: number | null;
       typeSource: number | null;
     }>(sql`
-        select dc.id_card_stock as "idCardStock",
+        select dc.id_card_design as "idCardDesign",
                card_snapshot(dc) as copied,
                dc.source_snapshot as snapshot,
                card_snapshot(cs) as source,
                t.id_deck as "typeDeck",
                t.id_card_type_source as "typeSource"
         from deck_cards dc
-                 join card_stocks cs on cs.id_card_stock = dc.id_card_stock
+                 join card_designs cs on cs.id_card_design = dc.id_card_design
                  left join s_card_types t on t.id_card_type = dc.id_card_type
         where dc.id_deck = ${idDeck}
-        order by dc.id_card_stock`);
+        order by dc.id_card_design`);
     return rows;
   }
 
@@ -420,7 +427,7 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     const { tables } = suite;
     let card = 0;
     const design = await makeDesign({}, async (tx, id) => {
-      card = await addCardStock(tx, id);
+      card = await addCardDesign(tx, id);
     });
     const before = await designStamp(design);
     expect(before.version).toBe(1);
@@ -428,9 +435,9 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     expect(
       await editDesign(design, (tx) =>
         tx
-          .update(tables.cardStocks)
+          .update(tables.cardDesigns)
           .set({ title: "Reworded" })
-          .where(eq(tables.cardStocks.idCardStock, card)),
+          .where(eq(tables.cardDesigns.idCardDesign, card)),
       ),
     ).toEqual({ version: 2, stamped: true });
     const after = await designStamp(design);
@@ -439,9 +446,9 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
 
     // A single statement on its own is a save too.
     await suite.db
-      .update(tables.cardStocks)
+      .update(tables.cardDesigns)
       .set({ description: "Reworded again." })
-      .where(eq(tables.cardStocks.idCardStock, card));
+      .where(eq(tables.cardDesigns.idCardDesign, card));
     expect((await designStamp(design)).version).toBe(3);
   });
 
@@ -450,13 +457,13 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     const design = await makeDesign();
     expect(
       await editDesign(design, async (tx) => {
-        for (let i = 1; i <= 20; i++) await addCardStock(tx, design, { title: `Card ${i}` });
+        for (let i = 1; i <= 20; i++) await addCardDesign(tx, design, { title: `Card ${i}` });
       }),
     ).toEqual({ version: 2, stamped: true });
     const added = await db
-      .select({ addedInVersion: tables.cardStocks.addedInVersion })
-      .from(tables.cardStocks)
-      .where(eq(tables.cardStocks.idDeckStock, design));
+      .select({ addedInVersion: tables.cardDesigns.addedInVersion })
+      .from(tables.cardDesigns)
+      .where(eq(tables.cardDesigns.idDeckDesign, design));
     expect(added).toHaveLength(20);
     expect(new Set(added.map((card) => card.addedInVersion))).toEqual(new Set([2]));
   });
@@ -466,29 +473,29 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     const design = await makeRichDesign();
     expect((await designStamp(design)).version).toBe(1);
     const cards = await db
-      .select({ addedInVersion: tables.cardStocks.addedInVersion })
-      .from(tables.cardStocks)
-      .where(eq(tables.cardStocks.idDeckStock, design));
+      .select({ addedInVersion: tables.cardDesigns.addedInVersion })
+      .from(tables.cardDesigns)
+      .where(eq(tables.cardDesigns.idDeckDesign, design));
     const types = await db
       .select({ addedInVersion: tables.sCardTypes.addedInVersion })
       .from(tables.sCardTypes)
-      .where(eq(tables.sCardTypes.idDeckStock, design));
+      .where(eq(tables.sCardTypes.idDeckDesign, design));
     expect([...cards, ...types].map((row) => row.addedInVersion)).toEqual([1, 1, 1, 1, 1]);
   });
 
   it("a new card or card type of a design is added in the design's new version", async () => {
     const { db, tables } = suite;
     const design = await makeDesign();
-    const druid = await addCardType(db, { idDeckStock: design }, "Druid");
-    const entangle = await addCardStock(db, design, { idCardType: druid });
+    const druid = await addCardType(db, { idDeckDesign: design }, "Druid");
+    const entangle = await addCardDesign(db, design, { idCardType: druid });
     expect((await designStamp(design)).version).toBe(3);
 
     let ranger = 0;
     let track = 0;
     expect(
       await editDesign(design, async (tx) => {
-        ranger = await addCardType(tx, { idDeckStock: design }, "Ranger");
-        track = await addCardStock(tx, design, { idCardType: ranger });
+        ranger = await addCardType(tx, { idDeckDesign: design }, "Ranger");
+        track = await addCardDesign(tx, design, { idCardType: ranger });
       }),
     ).toEqual({ version: 4, stamped: true });
 
@@ -502,9 +509,9 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     const cardAdded = async (id: number) =>
       (
         await db
-          .select({ addedInVersion: tables.cardStocks.addedInVersion })
-          .from(tables.cardStocks)
-          .where(eq(tables.cardStocks.idCardStock, id))
+          .select({ addedInVersion: tables.cardDesigns.addedInVersion })
+          .from(tables.cardDesigns)
+          .where(eq(tables.cardDesigns.idCardDesign, id))
       )[0].addedInVersion;
     expect(await typeAdded(druid)).toBe(2);
     expect(await cardAdded(entangle)).toBe(3);
@@ -521,7 +528,7 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
       await editDesign(design, async (tx) => {
         [{ id: spells }] = await tx
           .insert(t)
-          .values({ idDeckStock: design, name: "Spells" })
+          .values({ idDeckDesign: design, name: "Spells" })
           .returning({ id: t.idHandTemplate });
       }),
     ).toEqual({ version: 2, stamped: true });
@@ -559,7 +566,7 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     const { db, tables } = suite;
     let designType = 0;
     const design = await makeDesign({}, async (tx, id) => {
-      designType = await addCardType(tx, { idDeckStock: id }, "Elf");
+      designType = await addCardType(tx, { idDeckDesign: id }, "Elf");
     });
     await db
       .update(tables.sCardTypes)
@@ -616,11 +623,11 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     let card = 0;
     let type = 0;
     const design = await makeDesign({}, async (tx, id) => {
-      type = await addCardType(tx, { idDeckStock: id }, "Thief");
-      card = await addCardStock(tx, id, { idCardType: type });
-      await addCardStock(tx, id, { idCardType: type });
+      type = await addCardType(tx, { idDeckDesign: id }, "Thief");
+      card = await addCardDesign(tx, id, { idCardType: type });
+      await addCardDesign(tx, id, { idCardType: type });
     });
-    await db.delete(tables.cardStocks).where(eq(tables.cardStocks.idCardStock, card));
+    await db.delete(tables.cardDesigns).where(eq(tables.cardDesigns.idCardDesign, card));
     expect((await designStamp(design)).version).toBe(2);
     // Deleting the type clears it from the design's cards, in the same save.
     await db.delete(tables.sCardTypes).where(eq(tables.sCardTypes.idCardType, type));
@@ -646,8 +653,8 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     const deck = await makeStoryDeck(pair!.mine, {}, async (tx, id) => {
       card = await addDeckCard(tx, id);
     });
-    const touchDesign = (set: Partial<Tables["deckStocks"]["$inferInsert"]>) =>
-      db.update(tables.deckStocks).set(set).where(eq(tables.deckStocks.idDeckStock, design));
+    const touchDesign = (set: Partial<Tables["deckDesigns"]["$inferInsert"]>) =>
+      db.update(tables.deckDesigns).set(set).where(eq(tables.deckDesigns.idDeckDesign, design));
     const touchDeck = (set: Partial<Tables["decks"]["$inferInsert"]>) =>
       db.update(tables.decks).set(set).where(eq(tables.decks.idDeck, deck));
 
@@ -683,7 +690,10 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
       .update(tables.decks)
       .set({ sourceSnapshot: { name: "Then" } })
       .where(eq(tables.decks.idDeck, deck));
-    await db.update(tables.decks).set({ deckStockVersion: 7 }).where(eq(tables.decks.idDeck, deck));
+    await db
+      .update(tables.decks)
+      .set({ deckDesignVersion: 7 })
+      .where(eq(tables.decks.idDeck, deck));
     await db
       .update(tables.deckCards)
       .set({ sourceSnapshot: { title: "Then" } })
@@ -733,9 +743,9 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     const needs = [{ idSystem: -1, group: "stats" }];
     const design = await makeDesign();
     await db
-      .update(tables.deckStocks)
+      .update(tables.deckDesigns)
       .set({ statBlockNeeds: needs })
-      .where(eq(tables.deckStocks.idDeckStock, design));
+      .where(eq(tables.deckDesigns.idDeckDesign, design));
     expect((await designStamp(design)).version).toBe(2);
 
     const deck = await makeStoryDeck(pair!.mine);
@@ -752,7 +762,7 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     const design = await makeRichDesign();
     const { rows: settings } = await suite.db.execute<{ snapshot: Snapshot }>(sql`
         select deck_settings_snapshot(d) as snapshot
-        from deck_stocks d where d.id_deck_stock = ${design}`);
+        from deck_designs d where d.id_deck_design = ${design}`);
     expect(settings[0].snapshot).toEqual({
       name: "Rich design",
       description: "Every setting set",
@@ -769,8 +779,8 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
 
     const { rows: cards } = await suite.db.execute<{ snapshot: Snapshot; type: number }>(sql`
         select card_snapshot(cs) as snapshot, cs.id_card_type as type
-        from card_stocks cs
-        where cs.id_deck_stock = ${design} and cs.title = 'Cure Light Wounds'`);
+        from card_designs cs
+        where cs.id_deck_design = ${design} and cs.title = 'Cure Light Wounds'`);
     expect(cards[0].snapshot).toEqual({
       title: "Cure Light Wounds",
       description: "Heals 1d6+1.",
@@ -789,7 +799,7 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     const { rows: types } = await suite.db.execute<{ snapshot: Snapshot }>(sql`
         select card_type_snapshot(t) as snapshot
         from s_card_types t
-        where t.id_deck_stock = ${design} and t.type_title = 'Cleric'`);
+        where t.id_deck_design = ${design} and t.type_title = 'Cleric'`);
     expect(types[0].snapshot).toEqual({
       type_title: "Cleric",
       details: "Divine spells",
@@ -823,25 +833,25 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
       { name: "Spells fixture", kind: "SUPPLY" },
       async (tx, id) => {
         const typeIds = [
-          await addCardType(tx, { idDeckStock: id }, "Druid"),
-          await addCardType(tx, { idDeckStock: id }, "Magic-User"),
-          await addCardType(tx, { idDeckStock: id }, "Cleric"),
+          await addCardType(tx, { idDeckDesign: id }, "Druid"),
+          await addCardType(tx, { idDeckDesign: id }, "Magic-User"),
+          await addCardType(tx, { idDeckDesign: id }, "Cleric"),
         ];
         for (let i = 0; i < 9; i++)
-          await addCardStock(tx, id, { title: `Spell ${i}`, idCardType: typeIds[i % 3] });
+          await addCardDesign(tx, id, { title: `Spell ${i}`, idCardType: typeIds[i % 3] });
       },
     );
     const [design] = await db
       .select()
-      .from(tables.deckStocks)
-      .where(eq(tables.deckStocks.idDeckStock, idDesign));
+      .from(tables.deckDesigns)
+      .where(eq(tables.deckDesigns.idDeckDesign, idDesign));
     const idDeck = await copy(db, idDesign, mine, suite.testUser);
     const { deck, cards, types } = await copyRows(idDeck);
 
     expect(deck).toMatchObject({
       idStory: mine,
-      idDeckStock: idDesign,
-      deckStockVersion: design.version,
+      idDeckDesign: idDesign,
+      deckDesignVersion: design.version,
       version: 1,
       name: design.name,
       description: design.description,
@@ -854,19 +864,19 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
       idCreatedByUser: suite.testUser,
     });
     const { rows: settings } = await db.execute<{ snapshot: Snapshot }>(sql`
-        select deck_settings_snapshot(d) as snapshot from deck_stocks d where d.id_deck_stock = ${idDesign}`);
+        select deck_settings_snapshot(d) as snapshot from deck_designs d where d.id_deck_design = ${idDesign}`);
     expect(deck.sourceSnapshot).toEqual(settings[0].snapshot);
 
     expect(types).toHaveLength(3);
     const designTypes = await db
       .select({ id: tables.sCardTypes.idCardType, typeTitle: tables.sCardTypes.typeTitle })
       .from(tables.sCardTypes)
-      .where(eq(tables.sCardTypes.idDeckStock, idDesign))
+      .where(eq(tables.sCardTypes.idDeckDesign, idDesign))
       .orderBy(asc(tables.sCardTypes.idCardType));
     expect(types.map((t) => ({ id: t.idCardTypeSource, typeTitle: t.typeTitle }))).toEqual(
       designTypes,
     );
-    expect(types.every((t) => t.idDeckStock === null && t.idDeck === idDeck)).toBe(true);
+    expect(types.every((t) => t.idDeckDesign === null && t.idDeck === idDeck)).toBe(true);
     for (const type of await copiedCardTypes(idDeck)) {
       expect(type.snapshot).toEqual(type.source);
       expect(type.copied).toEqual(type.source);
@@ -903,16 +913,16 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     idsSystems.push(system);
     const needs = [{ idSystem: system, group: "stats" }];
     await db
-      .update(tables.deckStocks)
+      .update(tables.deckDesigns)
       .set({ name: "Rich design, revised", statBlockNeeds: needs })
-      .where(eq(tables.deckStocks.idDeckStock, design));
+      .where(eq(tables.deckDesigns.idDeckDesign, design));
     await db
-      .update(tables.cardStocks)
+      .update(tables.cardDesigns)
       .set({ description: "Heals 1d8." })
       .where(
         and(
-          eq(tables.cardStocks.idDeckStock, design),
-          eq(tables.cardStocks.title, "Cure Light Wounds"),
+          eq(tables.cardDesigns.idDeckDesign, design),
+          eq(tables.cardDesigns.title, "Cure Light Wounds"),
         ),
       );
     expect((await designStamp(design)).version).toBe(3);
@@ -925,8 +935,8 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     const b = await copyRows(second);
     for (const { deck, cards, types } of [a, b]) {
       expect(deck).toMatchObject({
-        idDeckStock: design,
-        deckStockVersion: 3,
+        idDeckDesign: design,
+        deckDesignVersion: 3,
         version: 1,
         name: "Rich design, revised",
         description: "Every setting set",
@@ -968,8 +978,8 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     const t = tables.handTemplates;
     const design = await makeDesign({}, (tx, id) =>
       tx.insert(t).values([
-        { idDeckStock: id, name: "Spells", idHandType: -5, startingDraw: 3 },
-        { idDeckStock: id, name: "Gear", idHandType: -4, slots: ["Head"] },
+        { idDeckDesign: id, name: "Spells", idHandType: -5, startingDraw: 3 },
+        { idDeckDesign: id, name: "Gear", idHandType: -4, slots: ["Head"] },
       ]),
     );
     const deck = await copy(db, design, pair!.mine);
@@ -987,7 +997,7 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
         from hand_templates c
                  join hand_templates s on s.id_hand_template = c.id_hand_template_source
         where c.id_deck = ${deck}
-          and s.id_deck_stock = ${design}
+          and s.id_deck_design = ${design}
         order by c.id_hand_template_source`);
     expect(rows.map((row) => row.name)).toEqual(["Spells", "Gear"]);
     for (const row of rows) {
@@ -1009,35 +1019,41 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
 
     await editDesign(design, async (tx) => {
       await tx
-        .update(tables.deckStocks)
+        .update(tables.deckDesigns)
         .set({ name: "Rich design, renamed", kind: "STANDARD", sortTags: [] })
-        .where(eq(tables.deckStocks.idDeckStock, design));
+        .where(eq(tables.deckDesigns.idDeckDesign, design));
       await tx
-        .update(tables.cardStocks)
+        .update(tables.cardDesigns)
         .set({ title: "Cure Serious Wounds", tags: ["level 4"] })
         .where(
           and(
-            eq(tables.cardStocks.idDeckStock, design),
-            eq(tables.cardStocks.title, "Cure Light Wounds"),
+            eq(tables.cardDesigns.idDeckDesign, design),
+            eq(tables.cardDesigns.title, "Cure Light Wounds"),
           ),
         );
       await tx
-        .delete(tables.cardStocks)
+        .delete(tables.cardDesigns)
         .where(
-          and(eq(tables.cardStocks.idDeckStock, design), eq(tables.cardStocks.title, "Typeless")),
+          and(
+            eq(tables.cardDesigns.idDeckDesign, design),
+            eq(tables.cardDesigns.title, "Typeless"),
+          ),
         );
-      await addCardStock(tx, design, { title: "New in the design" });
+      await addCardDesign(tx, design, { title: "New in the design" });
       await tx
         .update(tables.sCardTypes)
         .set({ typeTitle: "Clerics" })
         .where(
-          and(eq(tables.sCardTypes.idDeckStock, design), eq(tables.sCardTypes.typeTitle, "Cleric")),
+          and(
+            eq(tables.sCardTypes.idDeckDesign, design),
+            eq(tables.sCardTypes.typeTitle, "Cleric"),
+          ),
         );
       await tx
         .delete(tables.sCardTypes)
         .where(
           and(
-            eq(tables.sCardTypes.idDeckStock, design),
+            eq(tables.sCardTypes.idDeckDesign, design),
             eq(tables.sCardTypes.typeTitle, "Magic-User"),
           ),
         );
@@ -1052,18 +1068,18 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     const idDeck = await copy(db, design, pair!.mine);
     const before = await copyRows(idDeck);
 
-    await db.delete(tables.deckStocks).where(eq(tables.deckStocks.idDeckStock, design));
+    await db.delete(tables.deckDesigns).where(eq(tables.deckDesigns.idDeckDesign, design));
 
     const after = await copyRows(idDeck);
     expect(after.deck).toEqual({
       ...before.deck,
-      idDeckStock: null,
+      idDeckDesign: null,
       updatedAt: after.deck.updatedAt,
     });
-    expect(after.deck).toMatchObject({ deckStockVersion: 1, version: 1 });
+    expect(after.deck).toMatchObject({ deckDesignVersion: 1, version: 1 });
     expect(after.cards).toEqual(before.cards);
     expect(after.types).toEqual(before.types);
-    expect(after.cards.every((card) => card.idCardStock !== null)).toBe(true);
+    expect(after.cards.every((card) => card.idCardDesign !== null)).toBe(true);
   });
 
   it("a copy of a design that does not exist is refused", async () => {
@@ -1077,7 +1093,7 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     const mine = pair!.mine;
     let card = 0;
     const design = await makeDesign({}, async (tx, id) => {
-      card = await addCardStock(tx, id);
+      card = await addCardDesign(tx, id);
     });
     const lockTimeout = expect.objectContaining({ code: "55P03" });
     const copyIn = (tx: Tx) => copy(tx, design, mine);
@@ -1088,9 +1104,9 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
         suite,
         (tx) =>
           tx
-            .update(tables.deckStocks)
+            .update(tables.deckDesigns)
             .set({ name: "Being edited" })
-            .where(eq(tables.deckStocks.idDeckStock, design)),
+            .where(eq(tables.deckDesigns.idDeckDesign, design)),
         copyIn,
       ),
     ).toEqual(lockTimeout);
@@ -1098,9 +1114,9 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
     expect(
       await attemptWhileHeld(suite, copyIn, (tx) =>
         tx
-          .update(tables.cardStocks)
+          .update(tables.cardDesigns)
           .set({ title: "Being edited" })
-          .where(eq(tables.cardStocks.idCardStock, card)),
+          .where(eq(tables.cardDesigns.idCardDesign, card)),
       ),
     ).toEqual(lockTimeout);
     expect(await attemptWhileHeld(suite, copyIn, copyIn)).toBeNull();
@@ -1121,19 +1137,19 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
         .returning({ id: tables.systems.idSystem });
       const design = async (name: string, cards: number) => {
         const [{ id }] = await tx
-          .insert(tables.deckStocks)
+          .insert(tables.deckDesigns)
           .values({ name })
-          .returning({ id: tables.deckStocks.idDeckStock });
-        const type = await addCardType(tx, { idDeckStock: id }, "Set type");
+          .returning({ id: tables.deckDesigns.idDeckDesign });
+        const type = await addCardType(tx, { idDeckDesign: id }, "Set type");
         for (let i = 1; i <= cards; i++)
-          await addCardStock(tx, id, { title: `${name} ${i}`, idCardType: type });
+          await addCardDesign(tx, id, { title: `${name} ${i}`, idCardType: type });
         return id;
       };
       const first = await design("Set design A", 2);
       const second = await design("Set design B", 3);
-      await tx.insert(tables.systemDeckStocks).values([
-        { idSystem: system, idDeckStock: first, sortOrder: 1 },
-        { idSystem: system, idDeckStock: second, sortOrder: 2 },
+      await tx.insert(tables.systemDeckDesigns).values([
+        { idSystem: system, idDeckDesign: first, sortOrder: 1 },
+        { idSystem: system, idDeckDesign: second, sortOrder: 2 },
       ]);
       const stories = await tx
         .insert(tables.stories)
@@ -1152,31 +1168,31 @@ describeWithDb("deck versions and copies", { email: "deck-copies@example.test" }
 
       const { rows } = await tx.execute<{
         idStory: number;
-        idDeckStock: number;
+        idDeckDesign: number;
         copies: number;
         cards: number;
       }>(sql`
-          select d.id_story as "idStory", d.id_deck_stock as "idDeckStock",
+          select d.id_story as "idStory", d.id_deck_design as "idDeckDesign",
                  count(distinct d.id_deck)::int as copies,
                  count(dc.id_deck_card)::int as cards
           from decks d
                    left join deck_cards dc on dc.id_deck = d.id_deck
           where d.id_story in (${sql.raw([fresh, holding, emptied, systemless].join(", "))})
-          group by d.id_story, d.id_deck_stock
-          order by d.id_story, d.id_deck_stock`);
+          group by d.id_story, d.id_deck_design
+          order by d.id_story, d.id_deck_design`);
       expect(rows).toEqual(
         [
-          { idStory: fresh, idDeckStock: first, copies: 1, cards: 2 },
-          { idStory: fresh, idDeckStock: second, copies: 1, cards: 3 },
-          { idStory: holding, idDeckStock: first, copies: 1, cards: 2 },
-          { idStory: holding, idDeckStock: second, copies: 1, cards: 3 },
-        ].sort((x, y) => x.idStory - y.idStory || x.idDeckStock - y.idDeckStock),
+          { idStory: fresh, idDeckDesign: first, copies: 1, cards: 2 },
+          { idStory: fresh, idDeckDesign: second, copies: 1, cards: 3 },
+          { idStory: holding, idDeckDesign: first, copies: 1, cards: 2 },
+          { idStory: holding, idDeckDesign: second, copies: 1, cards: 3 },
+        ].sort((x, y) => x.idStory - y.idStory || x.idDeckDesign - y.idDeckDesign),
       );
       // The story that already held a copy of the first design kept it.
       const [{ id: kept }] = await tx
         .select({ id: tables.decks.idDeck })
         .from(tables.decks)
-        .where(and(eq(tables.decks.idStory, holding), eq(tables.decks.idDeckStock, first)));
+        .where(and(eq(tables.decks.idStory, holding), eq(tables.decks.idDeckDesign, first)));
       expect(kept).toBe(already);
     });
   });

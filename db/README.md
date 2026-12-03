@@ -160,7 +160,7 @@ the id's sequence, the constraints and indexes named after them, the enums of it
 `_tables` row. With `p_rename_foreign_keys` it also renames the columns elsewhere that reference
 the id and are named like it, with their foreign keys and indexes. It is safe to re-run: once the
 new table exists, it does nothing.
-[`migrations/20261201005742_rename_decks_to_deck_stocks.sql`](migrations/20261201005742_rename_decks_to_deck_stocks.sql)
+[`migrations/20261203023337_rename_deck_stocks_to_deck_designs.sql`](migrations/20261203023337_rename_deck_stocks_to_deck_designs.sql)
 is the example.
 
 ---

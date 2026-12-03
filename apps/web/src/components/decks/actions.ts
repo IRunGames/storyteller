@@ -49,16 +49,16 @@ import { formErrors, type FormErrors } from "@/lib/forms";
 import { idSchema, searchSchema } from "@/lib/schemas";
 
 const {
-  cardStocks,
+  cardDesigns,
   cards,
   deckCards,
-  deckStocks,
+  deckDesigns,
   decks,
   hands,
   sceneElements,
   stories,
   storyScenes,
-  systemDeckStocks,
+  systemDeckDesigns,
 } = schema;
 
 // The decks of both owners: the deck designs, which the administrators keep,
@@ -80,7 +80,7 @@ export type { DeckPiles } from "@/db/hands";
  * the dialog can put the story's system's set first.
  */
 export type DesignChoice = {
-  idDeckStock: number;
+  idDeckDesign: number;
   name: string;
   version: number;
   cardCount: number;
@@ -107,17 +107,12 @@ const BLANK_DECK_NAME = "New deck";
 function triggerMessage(error: unknown): string | null {
   if (pgErrorCode(error) !== "P0001") return null;
   const cause = (error as { cause?: unknown } | null)?.cause;
-  const message =
-    (cause as { message?: unknown } | null)?.message ??
-    (error as Error)?.message;
+  const message = (cause as { message?: unknown } | null)?.message ?? (error as Error)?.message;
   return typeof message === "string" ? message : null;
 }
 
 /** An owner and an id in its tables (a deck's or a card's), checked; null when either is malformed. */
-function parseOwned(
-  owner: unknown,
-  id: unknown,
-): { owner: DeckOwner; id: number } | null {
+function parseOwned(owner: unknown, id: unknown): { owner: DeckOwner; id: number } | null {
   const o = deckOwnerSchema.safeParse(owner);
   const i = idSchema.safeParse(id);
   return o.success && i.success ? { owner: o.data, id: i.data } : null;
@@ -167,9 +162,7 @@ export async function sa_listDecks(owner: DeckOwner): Promise<Deck[]> {
  * the story's template alone, as an entry for its system, none when it has
  * no template. Null for anyone else.
  */
-export async function sa_listStatBlockChoices(
-  owner: DeckOwner,
-): Promise<StatBlockChoice[] | null> {
+export async function sa_listStatBlockChoices(owner: DeckOwner): Promise<StatBlockChoice[] | null> {
   const user = await requireAccount();
   const parsed = deckOwnerSchema.safeParse(owner);
   if (!parsed.success || !(await canEditDecksOf(user, parsed.data))) return null;
@@ -251,9 +244,7 @@ export async function sa_searchCards(
     .where(
       and(
         eq(t.cardDeckId, deckOf.id),
-        query.data === ""
-          ? undefined
-          : ilike(t.card.searchText, likeContains(query.data)),
+        query.data === "" ? undefined : ilike(t.card.searchText, likeContains(query.data)),
       ),
     );
   return rows.map((row) => row.id);
@@ -271,10 +262,8 @@ export async function sa_saveDeck(
 ): Promise<{ ok: true; deck: Deck } | { ok: false; errors: FormErrors }> {
   const user = await requireAccount();
   const owner = deckOwnerSchema.safeParse(input.owner);
-  if (!owner.success)
-    return { ok: false, errors: { root: "That deck has no owner." } };
-  const idDeck =
-    input.idDeck === undefined ? undefined : idSchema.safeParse(input.idDeck);
+  if (!owner.success) return { ok: false, errors: { root: "That deck has no owner." } };
+  const idDeck = input.idDeck === undefined ? undefined : idSchema.safeParse(input.idDeck);
   if (idDeck && !idDeck.success)
     return { ok: false, errors: { root: "That deck does not exist." } };
   const fields = deckFieldsSchema.safeParse(input);
@@ -289,10 +278,7 @@ export async function sa_saveDeck(
     const refused = await db.transaction(async (tx) => {
       const current = await lockDeckForEdit(tx, owner.data, idDeck.data);
       if (!current) return "gone";
-      if (
-        current.kind !== values.kind &&
-        (await cardsOutOfDeck(tx, owner.data, idDeck.data)) > 0
-      )
+      if (current.kind !== values.kind && (await cardsOutOfDeck(tx, owner.data, idDeck.data)) > 0)
         return "kind";
       await tx
         .update(t.deck)
@@ -316,8 +302,7 @@ export async function sa_saveDeck(
         },
       };
     }
-    const [deck] =
-      refused === "gone" ? [] : await readDecks(owner.data, [idDeck.data]);
+    const [deck] = refused === "gone" ? [] : await readDecks(owner.data, [idDeck.data]);
     return deck
       ? { ok: true, deck }
       : { ok: false, errors: { root: "That deck no longer exists." } };
@@ -330,9 +315,9 @@ export async function sa_saveDeck(
     const [created] =
       "design" in owner.data
         ? await db
-            .insert(deckStocks)
+            .insert(deckDesigns)
             .values({ ...values, ...stamp })
-            .returning({ idDeck: deckStocks.idDeckStock })
+            .returning({ idDeck: deckDesigns.idDeckDesign })
         : await db
             .insert(decks)
             .values({ ...values, idStory: owner.data.idStory, ...stamp })
@@ -385,10 +370,7 @@ export async function sa_cardsOutOfCard(owner: DeckOwner, id: number): Promise<n
   const cardOf = parseOwned(owner, id);
   if (!cardOf || "design" in cardOf.owner) return 0;
   if (!(await editableDeckOfCard(user, cardOf.owner, cardOf.id))) return 0;
-  const [row] = await db
-    .select({ n: count() })
-    .from(cards)
-    .where(eq(cards.idDeckCard, cardOf.id));
+  const [row] = await db.select({ n: count() }).from(cards).where(eq(cards.idDeckCard, cardOf.id));
   return Number(row?.n ?? 0);
 }
 
@@ -440,9 +422,9 @@ export async function sa_saveCard(
       const [created] =
         "design" in deckOf.owner
           ? await tx
-              .insert(cardStocks)
-              .values({ ...values, idDeckStock: deckOf.id, ...stamp })
-              .returning({ id: cardStocks.idCardStock })
+              .insert(cardDesigns)
+              .values({ ...values, idDeckDesign: deckOf.id, ...stamp })
+              .returning({ id: cardDesigns.idCardDesign })
           : await tx
               .insert(deckCards)
               .values({ ...values, idDeck: deckOf.id, ...stamp })
@@ -452,18 +434,14 @@ export async function sa_saveCard(
     const card =
       saved === null
         ? undefined
-        : (await readDeckCards(deckOf.owner, deckOf.id)).find(
-            (one) => one.id === saved,
-          );
+        : (await readDeckCards(deckOf.owner, deckOf.id)).find((one) => one.id === saved);
     return card
       ? { ok: true, card }
       : { ok: false, errors: { root: "That card no longer exists." } };
   } catch (error) {
     const message = triggerMessage(error);
-    if (message?.includes("cannot go below"))
-      return { ok: false, errors: { copies: message } };
-    if (message?.includes("card type"))
-      return { ok: false, errors: { idCardType: message } };
+    if (message?.includes("cannot go below")) return { ok: false, errors: { copies: message } };
+    if (message?.includes("card type")) return { ok: false, errors: { idCardType: message } };
     if (pgErrorCode(error) === "23503") {
       return {
         ok: false,
@@ -487,9 +465,7 @@ export async function sa_deleteCard(
   const t = deckTables(cardOf.owner);
   await db.transaction(async (tx) => {
     if (!(await lockDeckForEdit(tx, cardOf.owner, deck.idDeck))) return;
-    await tx
-      .delete(t.card)
-      .where(and(eq(t.cardId, cardOf.id), eq(t.cardDeckId, deck.idDeck)));
+    await tx.delete(t.card).where(and(eq(t.cardId, cardOf.id), eq(t.cardDeckId, deck.idDeck)));
   });
   return { ok: true };
 }
@@ -512,8 +488,7 @@ export async function sa_moveCard(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const user = await requireAccount();
   const cardOf = parseOwned(owner, id);
-  if (!cardOf || (delta !== -1 && delta !== 1))
-    return { ok: false, error: NOT_YOURS_CARD };
+  if (!cardOf || (delta !== -1 && delta !== 1)) return { ok: false, error: NOT_YOURS_CARD };
   const deck = await editableDeckOfCard(user, cardOf.owner, cardOf.id);
   if (!deck) return { ok: false, error: NOT_YOURS_CARD };
   const t = deckTables(cardOf.owner);
@@ -521,10 +496,7 @@ export async function sa_moveCard(
   await db.transaction(async (tx) => {
     const locked = await lockDeckForEdit(tx, cardOf.owner, deck.idDeck);
     if (!locked) return;
-    const ordered = sortCards(
-      await readDeckCards(cardOf.owner, deck.idDeck, tx),
-      locked.order,
-    );
+    const ordered = sortCards(await readDeckCards(cardOf.owner, deck.idDeck, tx), locked.order);
     const numbers = new Map(ordered.map((card) => [card.id, card.sortOrder ?? 0]));
     // Numbers that are missing or repeated leave a swap nothing to trade.
     const unnumbered =
@@ -545,14 +517,8 @@ export async function sa_moveCard(
     if (at < 0 || !neighbour) return;
     const mine = numbers.get(cardOf.id) as number;
     const theirs = numbers.get(neighbour.id) as number;
-    await tx
-      .update(t.card)
-      .set({ sortOrder: theirs })
-      .where(eq(t.cardId, cardOf.id));
-    await tx
-      .update(t.card)
-      .set({ sortOrder: mine })
-      .where(eq(t.cardId, neighbour.id));
+    await tx.update(t.card).set({ sortOrder: theirs }).where(eq(t.cardId, cardOf.id));
+    await tx.update(t.card).set({ sortOrder: mine }).where(eq(t.cardId, neighbour.id));
   });
   return { ok: true };
 }
@@ -566,51 +532,50 @@ export async function sa_listDesigns(): Promise<DesignChoice[]> {
   const [designs, counted, sets] = await Promise.all([
     db
       .select({
-        idDeckStock: deckStocks.idDeckStock,
-        name: deckStocks.name,
-        version: deckStocks.version,
+        idDeckDesign: deckDesigns.idDeckDesign,
+        name: deckDesigns.name,
+        version: deckDesigns.version,
       })
-      .from(deckStocks)
-      .orderBy(asc(deckStocks.name), asc(deckStocks.idDeckStock)),
+      .from(deckDesigns)
+      .orderBy(asc(deckDesigns.name), asc(deckDesigns.idDeckDesign)),
     db
-      .select({ idDeckStock: cardStocks.idDeckStock, n: count() })
-      .from(cardStocks)
-      .groupBy(cardStocks.idDeckStock),
+      .select({ idDeckDesign: cardDesigns.idDeckDesign, n: count() })
+      .from(cardDesigns)
+      .groupBy(cardDesigns.idDeckDesign),
     db
       .select({
-        idDeckStock: systemDeckStocks.idDeckStock,
-        idSystem: systemDeckStocks.idSystem,
+        idDeckDesign: systemDeckDesigns.idDeckDesign,
+        idSystem: systemDeckDesigns.idSystem,
       })
-      .from(systemDeckStocks)
-      .orderBy(asc(systemDeckStocks.idSystem)),
+      .from(systemDeckDesigns)
+      .orderBy(asc(systemDeckDesigns.idSystem)),
   ]);
-  const cardCounts = new Map(counted.map((row) => [row.idDeckStock, Number(row.n)]));
+  const cardCounts = new Map(counted.map((row) => [row.idDeckDesign, Number(row.n)]));
   return designs.map((design) => ({
     ...design,
-    cardCount: cardCounts.get(design.idDeckStock) ?? 0,
+    cardCount: cardCounts.get(design.idDeckDesign) ?? 0,
     systemIds: sets
-      .filter((row) => row.idDeckStock === design.idDeckStock)
+      .filter((row) => row.idDeckDesign === design.idDeckDesign)
       .map((row) => row.idSystem),
   }));
 }
 
 /**
  * Add a deck: a new deck of the caller's story, either a copy of a design
- * (made by instantiate_deck_stock, which remembers the design and its version)
+ * (made by instantiate_deck_design, which remembers the design and its version)
  * or, with no design, a blank deck named BLANK_DECK_NAME, Standard, in the
  * default card order. A story may hold several copies of one design.
  */
 export async function sa_addDeck(
   idStory: number,
-  idDeckStock: number | null,
+  idDeckDesign: number | null,
 ): Promise<{ ok: true; idDeck: number } | { ok: false; error: string }> {
   const user = await requireAccount();
   const story = idSchema.safeParse(idStory);
   if (!story.success) return { ok: false, error: STORY_NOT_YOURS };
-  const design = idDeckStock === null ? null : idSchema.safeParse(idDeckStock);
+  const design = idDeckDesign === null ? null : idSchema.safeParse(idDeckDesign);
   if (design && !design.success) return { ok: false, error: DESIGN_GONE };
-  if (!(await ownedStory(user.id, story.data)))
-    return { ok: false, error: STORY_NOT_YOURS };
+  if (!(await ownedStory(user.id, story.data))) return { ok: false, error: STORY_NOT_YOURS };
 
   try {
     const idDeck = await db.transaction(async (tx) => {
@@ -634,13 +599,10 @@ export async function sa_addDeck(
         .returning({ idDeck: decks.idDeck });
       return made.idDeck;
     });
-    return idDeck === null
-      ? { ok: false, error: STORY_NOT_YOURS }
-      : { ok: true, idDeck };
+    return idDeck === null ? { ok: false, error: STORY_NOT_YOURS } : { ok: true, idDeck };
   } catch (error) {
-    // instantiate_deck_stock refuses a design deleted since it was offered.
-    if (triggerMessage(error) === DESIGN_GONE)
-      return { ok: false, error: DESIGN_GONE };
+    // instantiate_deck_design refuses a design deleted since it was offered.
+    if (triggerMessage(error) === DESIGN_GONE) return { ok: false, error: DESIGN_GONE };
     throw error;
   }
 }
@@ -660,28 +622,20 @@ async function pilesAccess(
 ): Promise<"ok" | "story" | "deck"> {
   const story = idSchema.safeParse(idStory);
   const deck = idSchema.safeParse(idDeck);
-  if (!story.success || !(await ownedStory(user.id, story.data)))
-    return "story";
-  if (
-    !deck.success ||
-    !(await editableDeck(user, { idStory: story.data }, deck.data))
-  )
+  if (!story.success || !(await ownedStory(user.id, story.data))) return "story";
+  if (!deck.success || !(await editableDeck(user, { idStory: story.data }, deck.data)))
     return "deck";
   return "ok";
 }
 
 /** What of one of the story's decks is in the deck, in hands and in its discard pile; null unless it is the caller's story and the deck is one of its own. */
-export async function sa_getDeckPiles(
-  idStory: number,
-  idDeck: number,
-): Promise<DeckPiles | null> {
+export async function sa_getDeckPiles(idStory: number, idDeck: number): Promise<DeckPiles | null> {
   const user = await requireAccount();
   if ((await pilesAccess(user, idStory, idDeck)) !== "ok") return null;
   return deckPiles(idStory, idDeck);
 }
 
-type PilesResult =
-  { ok: true; piles: DeckPiles } | { ok: false; error: string };
+type PilesResult = { ok: true; piles: DeckPiles } | { ok: false; error: string };
 
 /**
  * Deletes the dealt copies of one of the story's decks, the discard pile's
@@ -725,19 +679,10 @@ async function returnCards(
               tx
                 .select({ id: hands.idHand })
                 .from(hands)
-                .innerJoin(
-                  sceneElements,
-                  eq(sceneElements.idSceneElement, hands.idSceneElement),
-                )
-                .innerJoin(
-                  storyScenes,
-                  eq(storyScenes.idStoryScene, sceneElements.idStoryScene),
-                )
+                .innerJoin(sceneElements, eq(sceneElements.idSceneElement, hands.idSceneElement))
+                .innerJoin(storyScenes, eq(storyScenes.idStoryScene, sceneElements.idStoryScene))
                 .where(
-                  and(
-                    eq(hands.idStory, idStory),
-                    eq(storyScenes.status, SCENE_LOCKED_STATUS),
-                  ),
+                  and(eq(hands.idStory, idStory), eq(storyScenes.status, SCENE_LOCKED_STATUS)),
                 ),
             ),
         inArray(
@@ -756,19 +701,13 @@ async function returnCards(
 }
 
 /** Puts the discard pile of one of the story's decks back into the deck. */
-export async function sa_shuffleDiscardIn(
-  idStory: number,
-  idDeck: number,
-): Promise<PilesResult> {
+export async function sa_shuffleDiscardIn(idStory: number, idDeck: number): Promise<PilesResult> {
   const user = await requireAccount();
   return returnCards(user, idStory, idDeck, true);
 }
 
 /** Puts every dealt card of one of the story's decks back, from every hand and the discard pile, except hands of scene copies in completed scenes. */
-export async function sa_resetDeck(
-  idStory: number,
-  idDeck: number,
-): Promise<PilesResult> {
+export async function sa_resetDeck(idStory: number, idDeck: number): Promise<PilesResult> {
   const user = await requireAccount();
   return returnCards(user, idStory, idDeck, false);
 }

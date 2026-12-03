@@ -12,13 +12,13 @@ const spells = { idDeck: -1, name: "Basic D&D Spells" } as Deck;
 const loot = { idDeck: -2, name: "Loot" } as Deck;
 const designs: DesignChoice[] = [
   {
-    idDeckStock: -1,
+    idDeckDesign: -1,
     name: "Basic D&D Spells",
     version: 3,
     cardCount: 201,
     systemIds: [-122, -7],
   },
-  { idDeckStock: -2, name: "Loot", version: 1, cardCount: 4, systemIds: [] },
+  { idDeckDesign: -2, name: "Loot", version: 1, cardCount: 4, systemIds: [] },
 ];
 const systems = [
   { idSystem: -7, label: "Rules Cyclopedia" },

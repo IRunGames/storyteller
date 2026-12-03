@@ -23,8 +23,7 @@ let zebra = 0;
 let apple = 0;
 let mango = 0;
 
-const inSet = async () =>
-  (await actions.sa_listSystemSet(idSystem)).map((deck) => deck.idDeck);
+const inSet = async () => (await actions.sa_listSystemSet(idSystem)).map((deck) => deck.idDeck);
 
 describeWithDb("system set actions", {}, (suite) => {
   before(async () => {
@@ -46,18 +45,18 @@ describeWithDb("system set actions", {}, (suite) => {
       .returning({ id: tables.stories.idStory });
     idStory = story.id;
     const made = await db
-      .insert(tables.deckStocks)
+      .insert(tables.deckDesigns)
       .values([
         { name: "Fixture set Zebra" },
         { name: "Fixture set Apple" },
         { name: "Fixture set Mango" },
       ])
-      .returning({ id: tables.deckStocks.idDeckStock, name: tables.deckStocks.name });
+      .returning({ id: tables.deckDesigns.idDeckDesign, name: tables.deckDesigns.name });
     const idOf = (name: string) => made.find((row) => row.name === name)!.id;
     zebra = idOf("Fixture set Zebra");
     apple = idOf("Fixture set Apple");
     mango = idOf("Fixture set Mango");
-    await db.insert(tables.cardStocks).values({ idDeckStock: zebra, title: "Stripe" });
+    await db.insert(tables.cardDesigns).values({ idDeckDesign: zebra, title: "Stripe" });
     suite.caller = admin;
   });
 
@@ -65,8 +64,8 @@ describeWithDb("system set actions", {}, (suite) => {
     await db.delete(tables.stories).where(eq(tables.stories.idStory, idStory));
     await db.delete(tables.systems).where(eq(tables.systems.idSystem, idSystem));
     await db
-      .delete(tables.deckStocks)
-      .where(inArray(tables.deckStocks.idDeckStock, [zebra, apple, mango]));
+      .delete(tables.deckDesigns)
+      .where(inArray(tables.deckDesigns.idDeckDesign, [zebra, apple, mango]));
   });
 
   it("an administrator adds designs to a system's set, listed in the order they were added", async () => {
@@ -90,9 +89,9 @@ describeWithDb("system set actions", {}, (suite) => {
 
     // Designs the set lists alike come by name.
     await db
-      .update(tables.systemDeckStocks)
+      .update(tables.systemDeckDesigns)
       .set({ sortOrder: 1 })
-      .where(eq(tables.systemDeckStocks.idSystem, idSystem));
+      .where(eq(tables.systemDeckDesigns.idSystem, idSystem));
     expect(await inSet()).toEqual([apple, zebra]);
   });
 
@@ -102,21 +101,21 @@ describeWithDb("system set actions", {}, (suite) => {
     const {
       rows: [copy],
     } = await db.execute<{ id: number }>(
-      sql`select instantiate_deck_stock(${mango}, ${idStory}) as id`,
+      sql`select instantiate_deck_design(${mango}, ${idStory}) as id`,
     );
 
     expect(await actions.sa_removeFromSystemSet(idSystem, mango)).toEqual({ ok: true });
     expect(await inSet()).not.toContain(mango);
     const [kept] = await db
-      .select({ idDeckStock: tables.decks.idDeckStock })
+      .select({ idDeckDesign: tables.decks.idDeckDesign })
       .from(tables.decks)
       .where(eq(tables.decks.idDeck, copy.id));
-    expect(kept).toEqual({ idDeckStock: mango });
+    expect(kept).toEqual({ idDeckDesign: mango });
     // The design itself stays too.
     const [design] = await db
-      .select({ id: tables.deckStocks.idDeckStock })
-      .from(tables.deckStocks)
-      .where(eq(tables.deckStocks.idDeckStock, mango));
+      .select({ id: tables.deckDesigns.idDeckDesign })
+      .from(tables.deckDesigns)
+      .where(eq(tables.deckDesigns.idDeckDesign, mango));
     expect(design).toEqual({ id: mango });
   });
 

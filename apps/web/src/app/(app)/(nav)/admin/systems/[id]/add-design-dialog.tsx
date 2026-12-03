@@ -43,15 +43,13 @@ export function AddDesignDialog({ idSystem, inSet, onAdded, onClose }: Props) {
     };
   }, []);
 
-  const offered = (designs ?? []).filter(
-    (design) => !inSet.includes(design.idDeckStock),
-  );
+  const offered = (designs ?? []).filter((design) => !inSet.includes(design.idDeckDesign));
 
-  async function add(idDeckStock: number) {
+  async function add(idDeckDesign: number) {
     setBusy(true);
     setError(null);
     try {
-      const result = await sa_addToSystemSet(idSystem, idDeckStock);
+      const result = await sa_addToSystemSet(idSystem, idDeckDesign);
       if (!result.ok) {
         setError(result.error);
         return;
@@ -95,12 +93,12 @@ export function AddDesignDialog({ idSystem, inSet, onAdded, onClose }: Props) {
                 )}
                 {offered.map((design) => (
                   <Button
-                    key={design.idDeckStock}
+                    key={design.idDeckDesign}
                     type="button"
                     variant="ghost"
                     justifyContent="flex-start"
                     disabled={busy}
-                    onClick={() => void add(design.idDeckStock)}
+                    onClick={() => void add(design.idDeckDesign)}
                   >
                     {designLabel(design)}
                   </Button>

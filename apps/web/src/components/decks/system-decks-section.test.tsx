@@ -8,7 +8,7 @@ import type { StorySystemDecks } from "@/components/stories/actions";
 import type { Deck, DesignChoice } from "./actions";
 
 const design = (over: Partial<DesignChoice> = {}): DesignChoice => ({
-  idDeckStock: -1,
+  idDeckDesign: -1,
   name: "Basic D&D Spells",
   version: 5,
   cardCount: 201,
@@ -18,7 +18,7 @@ const design = (over: Partial<DesignChoice> = {}): DesignChoice => ({
 
 const SPELLS = design();
 const MONSTERS = design({
-  idDeckStock: -2,
+  idDeckDesign: -2,
   name: "Wandering monsters",
   version: 1,
   cardCount: 40,
@@ -43,7 +43,7 @@ const sa_getStorySystemDecks = mock.fn(
   async (_idStory: number): Promise<StorySystemDecks | null> => reread,
 );
 const sa_addDeck = mock.fn(
-  async (_idStory: number, _idDeckStock: number | null): Promise<unknown> => ({
+  async (_idStory: number, _idDeckDesign: number | null): Promise<unknown> => ({
     ok: true,
     idDeck: 32,
   }),
@@ -95,41 +95,24 @@ describe("SystemDecksSection", () => {
     renderWithProviders(<SystemDecksSection idStory={4} data={data} />);
 
   /** A design's part of the section, by its name, version and cards. */
-  const designGroup = (label: string) =>
-    within(screen.getByRole("group", { name: label }));
+  const designGroup = (label: string) => within(screen.getByRole("group", { name: label }));
 
   it("lists each design of the system's set with the story's copies of it, and Update only on a copy behind its design", () => {
     draw();
-    const section = within(
-      screen.getByRole("region", { name: "Basic D&D's decks" }),
-    );
+    const section = within(screen.getByRole("region", { name: "Basic D&D's decks" }));
     expect(
       section.getByRole("group", { name: "Basic D&D Spells · v5 · 201 cards" }),
     ).toBeInTheDocument();
     const spells = designGroup("Basic D&D Spells · v5 · 201 cards");
-    expect(
-      spells.getByText("Cleric spells · copied from v3"),
-    ).toBeInTheDocument();
-    expect(
-      spells.getByText("Night elf spells · copied from v5"),
-    ).toBeInTheDocument();
-    expect(
-      spells.getByRole("button", { name: "Update Cleric spells" }),
-    ).toBeInTheDocument();
-    expect(
-      spells.queryByRole("button", { name: "Update Night elf spells" }),
-    ).toBeNull();
-    expect(
-      spells.getByRole("button", { name: "Import Basic D&D Spells" }),
-    ).toBeInTheDocument();
+    expect(spells.getByText("Cleric spells · copied from v3")).toBeInTheDocument();
+    expect(spells.getByText("Night elf spells · copied from v5")).toBeInTheDocument();
+    expect(spells.getByRole("button", { name: "Update Cleric spells" })).toBeInTheDocument();
+    expect(spells.queryByRole("button", { name: "Update Night elf spells" })).toBeNull();
+    expect(spells.getByRole("button", { name: "Import Basic D&D Spells" })).toBeInTheDocument();
 
     const monsters = designGroup("Wandering monsters · v1 · 40 cards");
-    expect(
-      monsters.getByText("This story has no copy of it yet."),
-    ).toBeInTheDocument();
-    expect(
-      monsters.getByRole("button", { name: "Import Wandering monsters" }),
-    ).toBeInTheDocument();
+    expect(monsters.getByText("This story has no copy of it yet.")).toBeInTheDocument();
+    expect(monsters.getByRole("button", { name: "Import Wandering monsters" })).toBeInTheDocument();
   });
 
   it("Import copies the design into the story, then shows the copy", async () => {
@@ -145,9 +128,7 @@ describe("SystemDecksSection", () => {
       ],
     };
     draw();
-    await user.click(
-      screen.getByRole("button", { name: "Import Wandering monsters" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Import Wandering monsters" }));
     expect(
       await designGroup("Wandering monsters · v1 · 40 cards").findByText(
         "Wandering monsters · copied from v1",
@@ -165,9 +146,7 @@ describe("SystemDecksSection", () => {
       error: "That deck design no longer exists.",
     }));
     draw();
-    await user.click(
-      screen.getByRole("button", { name: "Import Basic D&D Spells" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Import Basic D&D Spells" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "That deck design no longer exists.",
     );
@@ -176,9 +155,7 @@ describe("SystemDecksSection", () => {
     sa_addDeck.mock.mockImplementationOnce(async () => {
       throw new Error("down");
     });
-    await user.click(
-      screen.getByRole("button", { name: "Import Basic D&D Spells" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Import Basic D&D Spells" }));
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent(
         "Basic D&D Spells could not be imported. Try again.",
@@ -202,31 +179,21 @@ describe("SystemDecksSection", () => {
       ],
     };
     draw();
-    await user.click(
-      screen.getByRole("button", { name: "Update Cleric spells" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Update Cleric spells" }));
     const dialog = screen.getByRole("dialog", { name: "Update Cleric spells" });
-    expect(
-      within(dialog).getByText("30 from Basic D&D Spells"),
-    ).toBeInTheDocument();
+    expect(within(dialog).getByText("30 from Basic D&D Spells")).toBeInTheDocument();
 
     // Closed with nothing taken: nothing to read again.
     await user.click(within(dialog).getByRole("button", { name: "Cancel stub" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(sa_getStorySystemDecks.mock.callCount()).toBe(0);
 
-    await user.click(
-      screen.getByRole("button", { name: "Update Cleric spells" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Update Cleric spells" }));
     await user.click(screen.getByRole("button", { name: "Apply stub" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     const spells = designGroup("Basic D&D Spells · v5 · 201 cards");
-    expect(
-      await spells.findByText("Cleric spells · copied from v5"),
-    ).toBeInTheDocument();
-    expect(
-      spells.queryByRole("button", { name: "Update Cleric spells" }),
-    ).toBeNull();
+    expect(await spells.findByText("Cleric spells · copied from v5")).toBeInTheDocument();
+    expect(spells.queryByRole("button", { name: "Update Cleric spells" })).toBeNull();
     expect(sa_getStorySystemDecks.mock.calls[0].arguments).toEqual([4]);
   });
 
@@ -236,9 +203,7 @@ describe("SystemDecksSection", () => {
       throw new Error("down");
     });
     draw();
-    await user.click(
-      screen.getByRole("button", { name: "Import Wandering monsters" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Import Wandering monsters" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The decks could not be read again. Reload the page.",
     );
@@ -246,21 +211,15 @@ describe("SystemDecksSection", () => {
 
   it("says so for a story with no system", () => {
     draw({ systemLabel: null, designs: [] });
-    const section = within(
-      screen.getByRole("region", { name: "The system's decks" }),
-    );
+    const section = within(screen.getByRole("region", { name: "The system's decks" }));
     expect(section.getByText("This story has no system.")).toBeInTheDocument();
     expect(section.queryByRole("button")).toBeNull();
   });
 
   it("says so for a system whose set is empty", () => {
     draw({ systemLabel: "Basic D&D", designs: [] });
-    const section = within(
-      screen.getByRole("region", { name: "Basic D&D's decks" }),
-    );
-    expect(
-      section.getByText("Basic D&D comes with no decks."),
-    ).toBeInTheDocument();
+    const section = within(screen.getByRole("region", { name: "Basic D&D's decks" }));
+    expect(section.getByText("Basic D&D comes with no decks.")).toBeInTheDocument();
     expect(section.queryByRole("button")).toBeNull();
   });
 });

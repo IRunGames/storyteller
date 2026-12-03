@@ -22,7 +22,7 @@ const systemDecks: StorySystemDecks = {
   designs: [
     {
       design: {
-        idDeckStock: -1,
+        idDeckDesign: -1,
         name: "Basic D&D Spells",
         version: 5,
         cardCount: 201,
@@ -35,9 +35,7 @@ const systemDecks: StorySystemDecks = {
 
 let storyValues: typeof values | null = values;
 let theSystemDecks: StorySystemDecks | null = systemDecks;
-const sa_getStorySystemDecks = mock.fn(
-  async (_idStory: number) => theSystemDecks,
-);
+const sa_getStorySystemDecks = mock.fn(async (_idStory: number) => theSystemDecks);
 
 let EditStoryPage: typeof import("./page").default;
 
@@ -68,9 +66,7 @@ describe("EditStoryPage", () => {
     });
     mock.module("@/components/decks/system-decks-section", {
       namedExports: {
-        SystemDecksSection: (props: object) => (
-          <pre>{JSON.stringify(props)}</pre>
-        ),
+        SystemDecksSection: (props: object) => <pre>{JSON.stringify(props)}</pre>,
       },
     });
     ({ default: EditStoryPage } = await import("./page"));
@@ -88,9 +84,10 @@ describe("EditStoryPage", () => {
     renderWithProviders(await open());
     expect(screen.getByText("Story form")).toBeInTheDocument();
     expect(sa_getStorySystemDecks.mock.calls[0].arguments).toEqual([4]);
-    expect(
-      JSON.parse(screen.getByText(/"idStory"/).textContent ?? "{}"),
-    ).toEqual({ idStory: 4, data: systemDecks });
+    expect(JSON.parse(screen.getByText(/"idStory"/).textContent ?? "{}")).toEqual({
+      idStory: 4,
+      data: systemDecks,
+    });
   });
 
   it("is the storyteller's only", async () => {

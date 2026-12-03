@@ -7,7 +7,7 @@ import { USER_TYPES } from "@/lib/user-types";
 import {
   cards,
   deckCards,
-  deckStocks,
+  deckDesigns,
   decks,
   elements,
   hands,
@@ -125,9 +125,9 @@ export async function editableDeck(
   if ("design" in owner) {
     if (!isAdministrator(user)) return null;
     const [design] = await db
-      .select({ id: deckStocks.idDeckStock })
-      .from(deckStocks)
-      .where(eq(deckStocks.idDeckStock, idDeck))
+      .select({ id: deckDesigns.idDeckDesign })
+      .from(deckDesigns)
+      .where(eq(deckDesigns.idDeckDesign, idDeck))
       .limit(1);
     return design ? { idDeck, owner: { design: true } } : null;
   }
@@ -153,7 +153,7 @@ export type OwnedDeckCard = { idDeckCard: number; idDeck: number; idStory: numbe
  * The deck card when its deck is one of a story the caller tells; null
  * otherwise, and for no such card. A deck card's story is its deck's, as
  * tr_attachment_uses_same_story reads it for the card's pictures. A design's
- * card (card_stocks) is never one: a design belongs to no story.
+ * card (card_designs) is never one: a design belongs to no story.
  */
 export async function ownedDeckCard(
   userId: string,
@@ -550,5 +550,7 @@ export async function ownedCard(userId: string, idCard: number): Promise<OwnedCa
     return story ? { idCard, idHand: null, idStory: story.idStory, canEdit: true } : null;
   }
   const hand = await ownedHand(userId, card.idHand);
-  return hand ? { idCard, idHand: card.idHand, idStory: card.idStory, canEdit: hand.canEdit } : null;
+  return hand
+    ? { idCard, idHand: card.idHand, idStory: card.idStory, canEdit: hand.canEdit }
+    : null;
 }

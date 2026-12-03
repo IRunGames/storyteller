@@ -1,13 +1,13 @@
-    -- Seed data for `deck_stocks`: the deck designs every database starts
+    -- Seed data for `deck_designs`: the deck designs every database starts
     -- with.
     --
     -- -1 Basic D&D Spells: every spell of the Rules Cyclopedia's cleric,
     -- magic-user (and elf) and druid lists as a Supply of unlimited Tappable
     -- cards, its card types the classes they are for (seed_s_card_types.sql),
-    -- its cards in seed_card_stocks.sql. Sorted by tags (each card's spell
+    -- its cards in seed_card_designs.sql. Sorted by tags (each card's spell
     -- level), then title. It is in the Basic D&D system's set
-    -- (seed_system_deck_stocks.sql). Its source is the Rules Cyclopedia.
-    INSERT INTO deck_stocks (id_deck_stock, name, description, kind,
+    -- (seed_system_deck_designs.sql). Its source is the Rules Cyclopedia.
+    INSERT INTO deck_designs (id_deck_design, name, description, kind,
                              spent_returns_directly, sort_by_tags, sort_tags,
                              sort_column, sort_descending,
                              source_text, source_link)
@@ -22,15 +22,15 @@
     -- wizard spell (levels 1 to 15 and the Spells of Legend) and every
     -- warlock spell (levels 1 to 8, of air, earth, fire and water) of
     -- Palladium Fantasy 2e as a Supply of unlimited Static cards, their cards
-    -- in seed_card_stocks.sql; the warlock design's card types are the
+    -- in seed_card_designs.sql; the warlock design's card types are the
     -- elements (seed_s_card_types.sql). Sorted by their level tags, listed in
     -- order so level 10 follows level 9; then the wizard's by title, the
     -- warlock's by card type, an element's spells together in the book's
     -- order. Both need Palladium's Attack stat block, whose Strike their
     -- cards' Strike rolls add, and both are in the Palladium Fantasy 2e
-    -- system's set (seed_system_deck_stocks.sql), each with a hand template
+    -- system's set (seed_system_deck_designs.sql), each with a hand template
     -- (seed_hand_templates.sql).
-    INSERT INTO deck_stocks (id_deck_stock, name, description, kind,
+    INSERT INTO deck_designs (id_deck_design, name, description, kind,
                              spent_returns_directly, sort_by_tags, sort_tags,
                              sort_column, sort_descending, stat_block_needs,
                              source_text, source_link)

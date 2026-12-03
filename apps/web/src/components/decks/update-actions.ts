@@ -24,7 +24,7 @@ import {
 } from "@/lib/deck-update";
 import { idSchema } from "@/lib/schemas";
 
-const { cardStocks, cards, deckCards, deckStocks, decks, handTemplates, sCardTypes } = schema;
+const { cardDesigns, cards, deckCards, deckDesigns, decks, handTemplates, sCardTypes } = schema;
 
 // Update and Take everything: a story's copy of a deck design takes some of
 // what the design changed since the copy's version, or becomes the design
@@ -33,13 +33,13 @@ const { cardStocks, cards, deckCards, deckStocks, decks, handTemplates, sCardTyp
 // copy read here as the SQL snapshot functions build them
 // (db/functions/deck_snapshots.sql); every snapshot written here is built by
 // the same functions, so it agrees byte for byte with what
-// instantiate_deck_stock wrote. Only the storyteller of the copy's story may
+// instantiate_deck_design wrote. Only the storyteller of the copy's story may
 // update it.
 //
 // Apply and Take everything are one edit each (one transaction: the copy's
 // version rises by one). They lock the design FOR SHARE first, so it cannot
 // change while it is read and taken from (its editor locks it FOR UPDATE, and
-// instantiate_deck_stock FOR SHARE); then, as every edit of a story's deck
+// instantiate_deck_design FOR SHARE); then, as every edit of a story's deck
 // does, the story FOR SHARE and the copy FOR UPDATE (lockDeckForEdit); then
 // rows. The design comes first because deleting a design locks it and then
 // its copies (clearing their link, ON DELETE SET NULL): taking the copy first
@@ -112,9 +112,9 @@ function databaseRefusal(error: unknown): string | null {
 async function deckOfCaller(
   user: DbUser,
   idDeck: number,
-): Promise<{ idStory: number; idDeckStock: number | null } | null> {
+): Promise<{ idStory: number; idDeckDesign: number | null } | null> {
   const [deck] = await db
-    .select({ idStory: decks.idStory, idDeckStock: decks.idDeckStock })
+    .select({ idStory: decks.idStory, idDeckDesign: decks.idDeckDesign })
     .from(decks)
     .where(eq(decks.idDeck, idDeck))
     .limit(1);
@@ -135,18 +135,18 @@ async function deckOfCaller(
 async function readCopy(
   tx: Tx,
   idDeck: number,
-): Promise<{ idDeckStock: number | null; version: number; state: CopyState } | null> {
+): Promise<{ idDeckDesign: number | null; version: number; state: CopyState } | null> {
   const [deck] = await tx
     .select({
-      idDeckStock: decks.idDeckStock,
+      idDeckDesign: decks.idDeckDesign,
       version: decks.version,
-      deckStockVersion: decks.deckStockVersion,
+      deckDesignVersion: decks.deckDesignVersion,
       content: sql<Snapshot>`deck_settings_snapshot(${decks})`,
       snapshot: decks.sourceSnapshot,
     })
     .from(decks)
     .where(eq(decks.idDeck, idDeck));
-  if (!deck || deck.deckStockVersion === null) return null;
+  if (!deck || deck.deckDesignVersion === null) return null;
   const cardTypes = await tx
     .select({
       id: sCardTypes.idCardType,
@@ -160,7 +160,7 @@ async function readCopy(
   const deckCardRows = await tx
     .select({
       id: deckCards.idDeckCard,
-      sourceId: deckCards.idCardStock,
+      sourceId: deckCards.idCardDesign,
       content: sql<Snapshot>`card_snapshot(${deckCards})`,
       snapshot: deckCards.sourceSnapshot,
       // Spelled out: in a one-table select Drizzle writes a column in a SQL
@@ -184,10 +184,10 @@ async function readCopy(
     .where(eq(handTemplates.idDeck, idDeck))
     .orderBy(asc(handTemplates.idHandTemplate));
   return {
-    idDeckStock: deck.idDeckStock,
+    idDeckDesign: deck.idDeckDesign,
     version: deck.version,
     state: {
-      deckStockVersion: deck.deckStockVersion,
+      deckDesignVersion: deck.deckDesignVersion,
       settings: { content: deck.content, snapshot: deck.snapshot ?? null },
       cardTypes: cardTypes.map((type) => ({ ...type, snapshot: type.snapshot ?? null })),
       cards: deckCardRows.map((card) => ({ ...card, snapshot: card.snapshot ?? null })),
@@ -208,16 +208,16 @@ async function readCopy(
  */
 async function readDesign(
   tx: Tx,
-  idDeckStock: number,
+  idDeckDesign: number,
   share: boolean,
 ): Promise<DesignState | null> {
   const query = tx
     .select({
-      version: deckStocks.version,
-      settings: sql<Snapshot>`deck_settings_snapshot(${deckStocks})`,
+      version: deckDesigns.version,
+      settings: sql<Snapshot>`deck_settings_snapshot(${deckDesigns})`,
     })
-    .from(deckStocks)
-    .where(eq(deckStocks.idDeckStock, idDeckStock));
+    .from(deckDesigns)
+    .where(eq(deckDesigns.idDeckDesign, idDeckDesign));
   const [design] = share ? await query.for("share") : await query;
   if (!design) return null;
   const cardTypes = await tx
@@ -227,17 +227,17 @@ async function readDesign(
       addedInVersion: sCardTypes.addedInVersion,
     })
     .from(sCardTypes)
-    .where(eq(sCardTypes.idDeckStock, idDeckStock))
+    .where(eq(sCardTypes.idDeckDesign, idDeckDesign))
     .orderBy(asc(sCardTypes.idCardType));
   const designCards = await tx
     .select({
-      id: cardStocks.idCardStock,
-      content: sql<Snapshot>`card_snapshot(${cardStocks})`,
-      addedInVersion: cardStocks.addedInVersion,
+      id: cardDesigns.idCardDesign,
+      content: sql<Snapshot>`card_snapshot(${cardDesigns})`,
+      addedInVersion: cardDesigns.addedInVersion,
     })
-    .from(cardStocks)
-    .where(eq(cardStocks.idDeckStock, idDeckStock))
-    .orderBy(asc(cardStocks.idCardStock));
+    .from(cardDesigns)
+    .where(eq(cardDesigns.idDeckDesign, idDeckDesign))
+    .orderBy(asc(cardDesigns.idCardDesign));
   const designTemplates = await tx
     .select({
       id: handTemplates.idHandTemplate,
@@ -245,7 +245,7 @@ async function readDesign(
       addedInVersion: handTemplates.addedInVersion,
     })
     .from(handTemplates)
-    .where(eq(handTemplates.idDeckStock, idDeckStock))
+    .where(eq(handTemplates.idDeckDesign, idDeckDesign))
     .orderBy(asc(handTemplates.idHandTemplate));
   return { ...design, cardTypes, cards: designCards, handTemplates: designTemplates };
 }
@@ -291,7 +291,7 @@ async function deleteDeckCards(tx: Tx, idDeck: number, ids: number[]) {
  * (so the cards come in under the deck's new kind), then the card types (so
  * the cards can be filed under them), then the cards, then the hand
  * templates. A design card's card
- * type becomes the copy's type copied from it, as instantiate_deck_stock
+ * type becomes the copy's type copied from it, as instantiate_deck_design
  * maps it; a card whose type the copy has not got (the storyteller left the
  * new type out, or removed their copy of it) comes in with none. A card
  * overwritten by Apply keeps its place in the copy's order (changes.
@@ -303,11 +303,11 @@ async function deleteDeckCards(tx: Tx, idDeck: number, ids: number[]) {
 async function writeChanges(
   tx: Tx,
   userId: string,
-  copy: { idStory: number; idDeck: number; idDeckStock: number; state: CopyState },
+  copy: { idStory: number; idDeck: number; idDeckDesign: number; state: CopyState },
   design: DesignState,
   changes: DeckChanges,
 ) {
-  const { idStory, idDeck, idDeckStock } = copy;
+  const { idStory, idDeck, idDeckDesign } = copy;
   await deleteDeckCards(tx, idDeck, changes.deleteCards);
   if (changes.deleteTypes.length) {
     await tx
@@ -349,9 +349,9 @@ async function writeChanges(
           stat_block_needs       = ds.stat_block_needs,
           source_snapshot        = deck_settings_snapshot(ds),
           id_updated_by_user     = ${userId}::uuid
-      FROM deck_stocks AS ds
+      FROM deck_designs AS ds
       WHERE d.id_deck = ${idDeck}
-        AND ds.id_deck_stock = ${idDeckStock}`);
+        AND ds.id_deck_design = ${idDeckDesign}`);
     // A Standard deck's cards keep no copies of their own: a deck turned
     // Standard clears those its untaken cards had, as the editor does.
     if (kind === "STANDARD") {
@@ -373,7 +373,7 @@ async function writeChanges(
       FROM s_card_types AS t
       WHERE ct.id_deck = ${idDeck}
         AND ct.id_card_type_source = t.id_card_type
-        AND t.id_deck_stock = ${idDeckStock}
+        AND t.id_deck_design = ${idDeckDesign}
         AND t.id_card_type IN ${changes.overwriteTypes}`);
   }
   if (changes.insertTypes.length) {
@@ -383,7 +383,7 @@ async function writeChanges(
       SELECT ${idDeck}, t.type_title, t.details, t.tags, t.id_card_type,
              card_type_snapshot(t), ${userId}::uuid, ${userId}::uuid
       FROM s_card_types AS t
-      WHERE t.id_deck_stock = ${idDeckStock}
+      WHERE t.id_deck_design = ${idDeckDesign}
         AND t.id_card_type IN ${changes.insertTypes}
       ORDER BY t.id_card_type`);
   }
@@ -405,31 +405,31 @@ async function writeChanges(
           properties         = cs.properties,
           source_snapshot    = card_snapshot(cs),
           id_updated_by_user = ${userId}::uuid
-      FROM card_stocks AS cs
+      FROM card_designs AS cs
                LEFT JOIN s_card_types AS copy_type
                          ON copy_type.id_deck = ${idDeck}
                              AND copy_type.id_card_type_source = cs.id_card_type
       WHERE dc.id_deck = ${idDeck}
-        AND dc.id_card_stock = cs.id_card_stock
-        AND cs.id_deck_stock = ${idDeckStock}
-        AND cs.id_card_stock IN ${changes.overwriteCards}`);
+        AND dc.id_card_design = cs.id_card_design
+        AND cs.id_deck_design = ${idDeckDesign}
+        AND cs.id_card_design IN ${changes.overwriteCards}`);
   }
   if (changes.insertCards.length) {
     await tx.execute(sql`
-      INSERT INTO deck_cards (id_deck, id_card_stock, title, description, kind, tags, id_card_type,
+      INSERT INTO deck_cards (id_deck, id_card_design, title, description, kind, tags, id_card_type,
                               copies, counter_max, is_selectable, face_image_url, sort_order, rolls,
                               properties, source_snapshot, id_created_by_user, id_updated_by_user)
-      SELECT ${idDeck}, cs.id_card_stock, cs.title, cs.description, cs.kind::text::deck_cards_kind,
+      SELECT ${idDeck}, cs.id_card_design, cs.title, cs.description, cs.kind::text::deck_cards_kind,
              cs.tags, copy_type.id_card_type, cs.copies, cs.counter_max, cs.is_selectable,
              cs.face_image_url, cs.sort_order, cs.rolls, cs.properties, card_snapshot(cs),
              ${userId}::uuid, ${userId}::uuid
-      FROM card_stocks AS cs
+      FROM card_designs AS cs
                LEFT JOIN s_card_types AS copy_type
                          ON copy_type.id_deck = ${idDeck}
                              AND copy_type.id_card_type_source = cs.id_card_type
-      WHERE cs.id_deck_stock = ${idDeckStock}
-        AND cs.id_card_stock IN ${changes.insertCards}
-      ORDER BY cs.id_card_stock`);
+      WHERE cs.id_deck_design = ${idDeckDesign}
+        AND cs.id_card_design IN ${changes.insertCards}
+      ORDER BY cs.id_card_design`);
   }
 
   if (changes.overwriteTemplates.length) {
@@ -444,7 +444,7 @@ async function writeChanges(
       FROM hand_templates AS t
       WHERE ht.id_deck = ${idDeck}
         AND ht.id_hand_template_source = t.id_hand_template
-        AND t.id_deck_stock = ${idDeckStock}
+        AND t.id_deck_design = ${idDeckDesign}
         AND t.id_hand_template IN ${changes.overwriteTemplates}
       RETURNING ht.id_hand_template AS id`);
     await followTemplates(
@@ -462,7 +462,7 @@ async function writeChanges(
       SELECT ${idDeck}, t.name, t.id_hand_type, t.slots, t.starting_draw, t.id_hand_template,
              hand_template_snapshot(t), ${userId}::uuid, ${userId}::uuid
       FROM hand_templates AS t
-      WHERE t.id_deck_stock = ${idDeckStock}
+      WHERE t.id_deck_design = ${idDeckDesign}
         AND t.id_hand_template IN ${changes.insertTemplates}
       ORDER BY t.id_hand_template`);
   }
@@ -478,32 +478,32 @@ async function writeChanges(
  * snapshot are cleared, as a part the storyteller made has neither. Each
  * statement writes only rows that differ.
  */
-async function recordReview(tx: Tx, userId: string, idDeck: number, idDeckStock: number) {
+async function recordReview(tx: Tx, userId: string, idDeck: number, idDeckDesign: number) {
   await tx.execute(sql`
     UPDATE decks AS d
     SET source_snapshot    = deck_settings_snapshot(ds),
-        deck_stock_version = ds.version,
+        deck_design_version = ds.version,
         id_updated_by_user = ${userId}::uuid
-    FROM deck_stocks AS ds
+    FROM deck_designs AS ds
     WHERE d.id_deck = ${idDeck}
-      AND ds.id_deck_stock = ${idDeckStock}
+      AND ds.id_deck_design = ${idDeckDesign}
       AND (d.source_snapshot IS DISTINCT FROM deck_settings_snapshot(ds)
-        OR d.deck_stock_version IS DISTINCT FROM ds.version)`);
+        OR d.deck_design_version IS DISTINCT FROM ds.version)`);
   await tx.execute(sql`
     UPDATE s_card_types AS ct
     SET source_snapshot = card_type_snapshot(t)
     FROM s_card_types AS t
     WHERE ct.id_deck = ${idDeck}
       AND ct.id_card_type_source = t.id_card_type
-      AND t.id_deck_stock = ${idDeckStock}
+      AND t.id_deck_design = ${idDeckDesign}
       AND ct.source_snapshot IS DISTINCT FROM card_type_snapshot(t)`);
   await tx.execute(sql`
     UPDATE deck_cards AS dc
     SET source_snapshot = card_snapshot(cs)
-    FROM card_stocks AS cs
+    FROM card_designs AS cs
     WHERE dc.id_deck = ${idDeck}
-      AND dc.id_card_stock = cs.id_card_stock
-      AND cs.id_deck_stock = ${idDeckStock}
+      AND dc.id_card_design = cs.id_card_design
+      AND cs.id_deck_design = ${idDeckDesign}
       AND dc.source_snapshot IS DISTINCT FROM card_snapshot(cs)`);
   await tx.execute(sql`
     UPDATE hand_templates AS ht
@@ -511,7 +511,7 @@ async function recordReview(tx: Tx, userId: string, idDeck: number, idDeckStock:
     FROM hand_templates AS t
     WHERE ht.id_deck = ${idDeck}
       AND ht.id_hand_template_source = t.id_hand_template
-      AND t.id_deck_stock = ${idDeckStock}
+      AND t.id_deck_design = ${idDeckDesign}
       AND ht.source_snapshot IS DISTINCT FROM hand_template_snapshot(t)`);
   await tx.execute(sql`
     UPDATE hand_templates AS ht
@@ -522,7 +522,7 @@ async function recordReview(tx: Tx, userId: string, idDeck: number, idDeckStock:
       AND NOT EXISTS (SELECT 1
                       FROM hand_templates AS t
                       WHERE t.id_hand_template = ht.id_hand_template_source
-                        AND t.id_deck_stock = ${idDeckStock})`);
+                        AND t.id_deck_design = ${idDeckDesign})`);
   await tx.execute(sql`
     UPDATE s_card_types AS ct
     SET id_card_type_source = NULL,
@@ -532,17 +532,17 @@ async function recordReview(tx: Tx, userId: string, idDeck: number, idDeckStock:
       AND NOT EXISTS (SELECT 1
                       FROM s_card_types AS t
                       WHERE t.id_card_type = ct.id_card_type_source
-                        AND t.id_deck_stock = ${idDeckStock})`);
+                        AND t.id_deck_design = ${idDeckDesign})`);
   await tx.execute(sql`
     UPDATE deck_cards AS dc
-    SET id_card_stock   = NULL,
+    SET id_card_design   = NULL,
         source_snapshot = NULL
     WHERE dc.id_deck = ${idDeck}
-      AND dc.id_card_stock IS NOT NULL
+      AND dc.id_card_design IS NOT NULL
       AND NOT EXISTS (SELECT 1
-                      FROM card_stocks AS cs
-                      WHERE cs.id_card_stock = dc.id_card_stock
-                        AND cs.id_deck_stock = ${idDeckStock})`);
+                      FROM card_designs AS cs
+                      WHERE cs.id_card_design = dc.id_card_design
+                        AND cs.id_deck_design = ${idDeckDesign})`);
 }
 
 /**
@@ -560,19 +560,19 @@ async function updateFromDesign(
 ): Promise<DeckUpdateResult> {
   const found = await deckOfCaller(user, idDeck);
   if (!found) return { ok: false, error: NOT_YOURS_DECK };
-  const { idStory, idDeckStock } = found;
-  if (idDeckStock === null) return { ok: false, error: DESIGN_GONE };
+  const { idStory, idDeckDesign } = found;
+  if (idDeckDesign === null) return { ok: false, error: DESIGN_GONE };
   try {
     await db.transaction(async (tx) => {
       // The design first (see the top of the file). A copy's link to its
       // design changes only when the design is deleted, which this lock
       // holds off, so the design read before the lock is still the copy's.
-      const design = await readDesign(tx, idDeckStock, true);
+      const design = await readDesign(tx, idDeckDesign, true);
       if (!design) throw new UpdateRefused(DESIGN_GONE);
       if (design.version !== reviewed.designVersion) throw new UpdateRefused(DESIGN_CHANGED);
       if (!(await lockDeckForEdit(tx, { idStory }, idDeck))) throw new UpdateRefused(DECK_GONE);
       const copy = await readCopy(tx, idDeck);
-      if (!copy || copy.idDeckStock !== idDeckStock) throw new UpdateRefused(DESIGN_GONE);
+      if (!copy || copy.idDeckDesign !== idDeckDesign) throw new UpdateRefused(DESIGN_GONE);
       // An edit of the copy since the review (another tab, say) may have
       // changed what an item would overwrite; the storyteller reviews again.
       if (copy.version !== reviewed.deckVersion) throw new UpdateRefused(DECK_CHANGED);
@@ -584,11 +584,11 @@ async function updateFromDesign(
       await writeChanges(
         tx,
         user.id,
-        { idStory, idDeck, idDeckStock, state: copy.state },
+        { idStory, idDeck, idDeckDesign, state: copy.state },
         design,
         changes,
       );
-      await recordReview(tx, user.id, idDeck, idDeckStock);
+      await recordReview(tx, user.id, idDeck, idDeckDesign);
     });
   } catch (error) {
     if (error instanceof UpdateRefused || error instanceof DealRefused)
@@ -618,8 +618,8 @@ export async function sa_getDeckUpdate(idDeck: number): Promise<DeckUpdate | nul
   return db.transaction(
     async (tx) => {
       const copy = await readCopy(tx, id.data);
-      if (!copy || copy.idDeckStock === null) return null;
-      const design = await readDesign(tx, copy.idDeckStock, false);
+      if (!copy || copy.idDeckDesign === null) return null;
+      const design = await readDesign(tx, copy.idDeckDesign, false);
       if (!design) return null;
       return {
         designVersion: design.version,
