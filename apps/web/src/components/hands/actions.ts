@@ -547,9 +547,10 @@ export async function sa_getPickList(
     deckDiscard(owned.idStory, deck.idDeck),
   ]);
   const leftBy = new Map(left.map((card) => [card.idDeckCard, card.left]));
+  // A card without a limit is left as null, so `??` would read it as none.
   const listed = sortCards(rows, deck.order).map((deckCard) => ({
     deckCard,
-    left: leftBy.get(deckCard.id) ?? 0,
+    left: leftBy.has(deckCard.id) ? (leftBy.get(deckCard.id) ?? null) : 0,
   }));
   return { deck, deckCards: listed, discard };
 }

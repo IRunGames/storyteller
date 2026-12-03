@@ -732,6 +732,21 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
     });
   });
 
+  it("lists a Supply's card without a limit as unlimited, not as none left", async () => {
+    const d = await dealDeck("SUPPLY", [
+      { title: "Pick Unlimited", copies: null },
+      { title: "Pick Counted", copies: 2 },
+    ]);
+    const hand = await make({ idElement: myElement }, "Fixture pick unlimited", {
+      idDeck: d.idDeck,
+    });
+    const list = await actions.sa_getPickList(hand.idHand, d.idDeck);
+    expect(list?.deckCards.map((c) => [c.deckCard.title, c.left])).toEqual([
+      ["Pick Counted", 2],
+      ["Pick Unlimited", null],
+    ]);
+  });
+
   it("picks chosen cards and takes one back from the discard pile", async () => {
     const d = await dealDeck("SUPPLY", [
       { title: "Pick A", copies: 5, counterMax: 3 },
