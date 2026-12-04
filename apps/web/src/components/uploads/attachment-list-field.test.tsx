@@ -94,6 +94,13 @@ const sa_setAttachmentTags = mock.fn<(id: number, tags: string[]) => Promise<voi
 const sa_setAttachmentFileName = mock.fn<(id: number, fileName: string) => Promise<void>>(
   async () => {},
 );
+const sa_setAttachmentResource = mock.fn<
+  (id: number, resource: { storyResource: boolean; sharedWithPlayers: boolean }) => Promise<void>
+>(async () => {});
+// pdf.js cannot draw in the test DOM; a PDF's first page comes back as this.
+const renderPdfFirstPage = mock.fn(
+  async (_file: Blob) => new Blob(["page"], { type: "image/webp" }),
+);
 // The field re-renders the page around it after a cover change, since the
 // cover that page draws is server-rendered.
 const router = mockRouter();
@@ -122,8 +129,10 @@ before(async () => {
       sa_setAttachmentCover,
       sa_setAttachmentTags,
       sa_setAttachmentFileName,
+      sa_setAttachmentResource,
     },
   });
+  mock.module("@/lib/pdf-preview", { namedExports: { renderPdfFirstPage } });
   mock.module("@/components/annotations/actions", {
     namedExports: {
       sa_openAnnotation: mock.fn(async () => ({ ok: false as const, error: "Not here." })),
@@ -177,6 +186,9 @@ describe("AttachmentListField", () => {
     sa_setAttachmentTags.mock.mockImplementation(async () => {});
     sa_setAttachmentFileName.mock.resetCalls();
     sa_setAttachmentFileName.mock.mockImplementation(async () => {});
+    sa_setAttachmentResource.mock.resetCalls();
+    sa_setAttachmentResource.mock.mockImplementation(async () => {});
+    renderPdfFirstPage.mock.resetCalls();
   });
 
   afterEach(clearToasts);
@@ -366,6 +378,143 @@ describe("AttachmentListField", () => {
     renderWithProviders(<AttachmentListField kind="STORY_SCENE" idExternal={SCENE_ID} />);
     await screen.findByRole("button", { name: "Tags for https://example.com/new.jpg" });
     expect(screen.queryByRole("button", { name: /^rename /i })).not.toBeInTheDocument();
+  });
+
+  it("uploads a PDF to the story's own attachments with a picture of its first page, as a resource", async () => {
+    const user = userEvent.setup();
+    const pdfUrl = "https://abc123.public.blob.vercel-storage.com/uploads/u1/Rules-1.pdf";
+    const pageUrl =
+      "https://abc123.public.blob.vercel-storage.com/uploads/u1/previews/Rules-1.webp";
+    upload.mock.mockImplementation(async (path: string) => ({
+      url: path.includes("/previews/") ? pageUrl : pdfUrl,
+    }));
+
+    const { container } = renderWithProviders(
+      <AttachmentListField kind="STORY" idExternal={SCENE_ID} />,
+    );
+    await user.upload(
+      fileInput(container),
+      new File(["%PDF"], "Rules.pdf", { type: "application/pdf" }),
+    );
+
+    await waitFor(() => expect(sa_markAttachmentReady.mock.callCount()).toBe(1));
+    expect(sa_createAttachment.mock.calls[0].arguments[0]).toMatchObject({
+      kind: "STORY",
+      fileName: "Rules.pdf",
+      contentType: "application/pdf",
+    });
+    expect(upload.mock.calls.map((call) => call.arguments[0])).toEqual([
+      "uploads/u1/Rules.pdf",
+      "uploads/u1/previews/Rules.webp",
+    ]);
+    expect(sa_markAttachmentReady.mock.calls[0].arguments).toEqual([1, pdfUrl, pageUrl]);
+
+    // Its card opens the PDF and shows its first page; it is no cover, and
+    // it is a resource the players do not see yet.
+    const card = await screen.findByRole("listitem");
+    expect(await within(card).findByRole("link", { name: "Open Rules.pdf" })).toHaveAttribute(
+      "href",
+      pdfUrl,
+    );
+    expect(card.querySelector(`img[src="${pageUrl}"]`)).not.toBeNull();
+    expect(within(card).queryByRole("button", { name: "Cover Rules.pdf" })).toBeNull();
+    expect(within(card).getByRole("checkbox", { name: "Story resource, Rules.pdf" })).toBeChecked();
+    expect(
+      within(card).getByRole("checkbox", { name: "Players see it, Rules.pdf" }),
+    ).not.toBeChecked();
+  });
+
+  it("takes no PDF where only pictures go, and holds a picture to its own limit where PDFs go", async () => {
+    // applyAccept off, so the machine is what refuses the file, as the
+    // browser's own picker does not hold to the accept list when dropped on.
+    const user = userEvent.setup({ applyAccept: false });
+    const scene = renderWithProviders(
+      <AttachmentListField kind="STORY_SCENE" idExternal={SCENE_ID} />,
+    );
+    await user.upload(
+      fileInput(scene.container),
+      new File(["%PDF"], "Rules.pdf", { type: "application/pdf" }),
+    );
+    expect(
+      await screen.findByText("Only PNG, JPEG, WebP or GIF images are accepted."),
+    ).toBeInTheDocument();
+    scene.unmount();
+
+    const story = renderWithProviders(<AttachmentListField kind="STORY" idExternal={SCENE_ID} />);
+    const huge = new File([new Uint8Array(11 * 1024 * 1024)], "huge.png", { type: "image/png" });
+    await user.upload(fileInput(story.container), huge);
+    expect(
+      await screen.findByText("That image is larger than the 10 MB limit."),
+    ).toBeInTheDocument();
+    expect(sa_createAttachment.mock.callCount()).toBe(0);
+  });
+
+  it("says a file could not be added under the dropzone, above the cards, not at their foot", async () => {
+    const user = userEvent.setup();
+    oneUpload();
+    sa_createAttachment.mock.mockImplementation(async () => {
+      throw new Error("refused");
+    });
+
+    const { container } = renderWithProviders(
+      <AttachmentListField kind="STORY" idExternal={SCENE_ID} />,
+    );
+    const cards = await screen.findByRole("list", { name: "Current attachments" });
+    await user.upload(
+      fileInput(container),
+      new File(["%PDF"], "Rules.pdf", { type: "application/pdf" }),
+    );
+
+    const said = await screen.findByText("Rules.pdf could not be added. Please try again.");
+    expect(said).toHaveAttribute("role", "alert");
+    expect(said.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("makes a picture a story resource from its card, then lets the players see it", async () => {
+    const user = userEvent.setup();
+    oneUpload();
+
+    renderWithProviders(<AttachmentListField kind="STORY_SCENE" idExternal={SCENE_ID} />);
+    const card = await screen.findByRole("listitem");
+    const resource = within(card).getByRole("checkbox", { name: "Story resource, IMG_0042.png" });
+    const shared = within(card).getByRole("checkbox", { name: "Players see it, IMG_0042.png" });
+    // Only a resource is shared.
+    expect(shared).toBeDisabled();
+
+    await user.click(resource);
+    await waitFor(() => expect(sa_setAttachmentResource.mock.callCount()).toBe(1));
+    expect(sa_setAttachmentResource.mock.calls[0].arguments).toEqual([
+      12,
+      { storyResource: true, sharedWithPlayers: false },
+    ]);
+    await waitFor(() => expect(shared).toBeEnabled());
+
+    await user.click(shared);
+    await waitFor(() => expect(sa_setAttachmentResource.mock.callCount()).toBe(2));
+    expect(sa_setAttachmentResource.mock.calls[1].arguments).toEqual([
+      12,
+      { storyResource: true, sharedWithPlayers: true },
+    ]);
+    expect(shared).toBeChecked();
+  });
+
+  it("puts a box back and says so when the change is refused", async () => {
+    const user = userEvent.setup();
+    oneUpload();
+    // Refused after a moment, as a server answers: the box shows the tick
+    // first, then goes back.
+    sa_setAttachmentResource.mock.mockImplementation(async () => {
+      await pause(10);
+      throw new Error("refused");
+    });
+
+    renderWithProviders(<AttachmentListField kind="STORY_SCENE" idExternal={SCENE_ID} />);
+    const card = await screen.findByRole("listitem");
+    const resource = within(card).getByRole("checkbox", { name: "Story resource, IMG_0042.png" });
+    await user.click(resource);
+
+    expect(await within(card).findByRole("alert")).toHaveTextContent(/could not be saved/i);
+    expect(resource).not.toBeChecked();
   });
 
   /** Two READY links on a scene, the first of them its cover. */
@@ -746,7 +895,8 @@ describe("AttachmentListField", () => {
     pending.resolve({ url: URL_A });
 
     await waitFor(() => expect(sa_markAttachmentReady.mock.callCount()).toBe(1));
-    expect(sa_markAttachmentReady.mock.calls[0].arguments).toEqual([1, URL_A]);
+    // A picture has no first page to draw, so no preview goes with it.
+    expect(sa_markAttachmentReady.mock.calls[0].arguments).toEqual([1, URL_A, null]);
     expect(await screen.findByRole("img")).toHaveAttribute("src", URL_A);
   });
 

@@ -9,6 +9,9 @@ import {
   isOwnUploadedBlobUrl,
   isUploadedBlobUrl,
   maxUploadBytes,
+  MAX_PDF_BYTES,
+  allowedUploadTypes,
+  previewPrefix,
   uploadPrefix,
 } from "./image-uploads";
 
@@ -81,6 +84,23 @@ describe("isOwnUploadedBlobUrl", () => {
 
   it("builds the prefix the route handler and the component agree on", () => {
     expect(uploadPrefix(USER)).toBe(`uploads/${USER}/`);
+  });
+});
+
+describe("PDF uploads", () => {
+  it("takes a PDF alone up to 50 MB on a .pdf path, and a picture anywhere else", () => {
+    expect(MAX_PDF_BYTES).toBe(50 * 1024 * 1024);
+    expect(maxUploadBytes(`uploads/${USER}/Rules.PDF`, USER)).toBe(MAX_PDF_BYTES);
+    expect(allowedUploadTypes(`uploads/${USER}/Rules.PDF`, USER)).toEqual(["application/pdf"]);
+    expect(allowedUploadTypes(`uploads/${USER}/map.png`, USER)).toEqual([...ALLOWED_IMAGE_TYPES]);
+  });
+
+  it("never takes a PDF as a profile picture, and keeps first pages beside the uploads", () => {
+    expect(allowedUploadTypes(`uploads/${USER}/avatar/me.pdf`, USER)).toEqual([
+      ...ALLOWED_IMAGE_TYPES,
+    ]);
+    expect(maxUploadBytes(`uploads/${USER}/avatar/me.pdf`, USER)).toBe(MAX_AVATAR_BYTES);
+    expect(previewPrefix(USER)).toBe(`uploads/${USER}/previews/`);
   });
 });
 

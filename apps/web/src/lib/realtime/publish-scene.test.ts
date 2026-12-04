@@ -458,6 +458,15 @@ describeWithDb("publish-scene", { email: TEST_USER_EMAIL }, (suite) => {
     });
   });
 
+  describe("publishResourcesChanged", () => {
+    it("says the story's resources changed, and nothing more", async () => {
+      await helpers.publishResourcesChanged(story);
+      expect(sent()).toEqual([
+        expect.objectContaining({ type: "resources.changed", idStory: story }),
+      ]);
+    });
+  });
+
   describe("publishSessionUpdated", () => {
     it("sends the session's new title", async () => {
       await helpers.publishSessionUpdated(story, 4, "Kildealg");

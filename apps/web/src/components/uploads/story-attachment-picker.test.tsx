@@ -27,12 +27,20 @@ const attachment = (id: number, values: Partial<Attachment> = {}): Attachment =>
 });
 
 // The story's attachments: three that can be attached, its cover among
-// them, and one still uploading, which has no business being offered.
+// them, one still uploading, which has no business being offered, and a PDF,
+// a resource to read that no scene shows.
 const storyRows = [
   attachment(1, { fileName: "map-of-the-dun.jpg" }),
   attachment(2, { fileName: "the-wizard.jpg" }),
   attachment(3, { fileName: "cover.jpg", isCover: true }),
   attachment(4, { fileName: "half-sent.jpg", status: "UPLOADING", url: null }),
+  attachment(5, {
+    fileName: "rules.pdf",
+    url: "https://example.com/rules.pdf",
+    isUploaded: true,
+    contentType: "application/pdf",
+    storyResource: true,
+  }),
 ];
 
 const sa_listAttachments = mock.fn(async () => storyRows);
@@ -91,7 +99,7 @@ describe("StoryAttachmentPicker", () => {
     expect(sa_listAttachments.mock.calls[0].arguments).toEqual(["STORY", STORY]);
   });
 
-  it("offers the story's finished attachments, its cover among them", async () => {
+  it("offers the story's finished pictures, its cover among them, and not its PDFs", async () => {
     const user = userEvent.setup();
     renderWithProviders(
       <StoryAttachmentPicker idStory={STORY} holder={{ kind: "STORY_SCENE", idExternal: SCENE }} />,
@@ -102,6 +110,7 @@ describe("StoryAttachmentPicker", () => {
     expect(screen.getByRole("checkbox", { name: "the-wizard.jpg" })).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "cover.jpg" })).toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "half-sent.jpg" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "rules.pdf" })).not.toBeInTheDocument();
   });
 
   it("narrows the list by what the search box holds, asking the database", async () => {

@@ -11,7 +11,7 @@ import {
   idAttachmentSchema,
   idExternalSchema,
 } from "./attachment-schemas";
-import { MAX_IMAGE_BYTES } from "./image-uploads";
+import { MAX_IMAGE_BYTES, MAX_PDF_BYTES } from "./image-uploads";
 
 describe("attachmentFileSchema", () => {
   it("accepts a file's name, type and size, each optional", () => {
@@ -32,6 +32,24 @@ describe("attachmentFileSchema", () => {
     expect(attachmentFileSchema.safeParse({ byteSize: -1 }).success).toBe(false);
     expect(attachmentFileSchema.safeParse({ byteSize: 1.5 }).success).toBe(false);
     expect(attachmentFileSchema.safeParse({ byteSize: MAX_IMAGE_BYTES + 1 }).success).toBe(false);
+  });
+
+  it("takes a PDF up to its own, larger limit, and a picture only up to a picture's", () => {
+    const pdf = { fileName: "rules.pdf", contentType: "application/pdf" };
+    expect(attachmentFileSchema.safeParse({ ...pdf, byteSize: 36 * 1024 * 1024 }).success).toBe(
+      true,
+    );
+    expect(attachmentFileSchema.safeParse({ ...pdf, byteSize: MAX_PDF_BYTES }).success).toBe(true);
+    expect(attachmentFileSchema.safeParse({ ...pdf, byteSize: MAX_PDF_BYTES + 1 }).success).toBe(
+      false,
+    );
+    expect(
+      attachmentFileSchema.safeParse({
+        fileName: "map.png",
+        contentType: "image/png",
+        byteSize: 12 * 1024 * 1024,
+      }).success,
+    ).toBe(false);
   });
 });
 

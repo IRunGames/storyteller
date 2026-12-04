@@ -247,6 +247,11 @@ describe("parseStoryEvent", () => {
     expect(parseStoryEvent({ ...pulse, custom: {} })).toBeNull();
   });
 
+  it("reads word that the shared resources changed, which carries nothing else", () => {
+    const event = { v: 1, at: when.toISOString(), idStory: 7, type: "resources.changed" };
+    expect(parseStoryEvent(JSON.parse(JSON.stringify(event)))).toEqual(event);
+  });
+
   it("knows which pulses this build answers", () => {
     expect(isScenePulse("preview.open")).toBe(true);
     expect(isScenePulse("preview.close")).toBe(true);

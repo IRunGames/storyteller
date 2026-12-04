@@ -6,7 +6,7 @@ import { z } from "zod";
 import { searchSchema } from "@/lib/schemas";
 import { db, schema } from "@/db";
 import { attachmentFogActive, attachmentFogCovered } from "@/db/attachment-url";
-import { clearCover, setCover, useIsCover } from "@/db/covers";
+import { attachmentIsPicture, clearCover, setCover, useIsCover } from "@/db/covers";
 import {
   ownedDeckCard,
   ownedElement,
@@ -14,9 +14,12 @@ import {
   ownedSceneElement,
   ownedSession,
   ownedStory,
+  storyAccess,
+  storyReadership,
   type SceneRefusal,
 } from "@/db/story-access";
-import { requireAccount } from "@/lib/authorize";
+import { requireAccount, requireUser } from "@/lib/authorize";
+import { attachmentLabel } from "@/lib/run";
 import { DRAWING_WOULD_BE_LOST, SCENE_COMPLETE } from "@/lib/messages";
 import { likeContains } from "@/lib/filter-text";
 import { isOwnUploadedBlobUrl, isUploadedBlobUrl } from "@/lib/image-uploads";
@@ -26,6 +29,7 @@ import {
   attachmentFileSchema,
   attachmentIdsSchema,
   attachmentKindSchema,
+  attachmentResourceSchema,
   attachmentTagsSchema,
   attachmentUrlSchema,
   idAttachmentSchema,
@@ -33,13 +37,17 @@ import {
 } from "@/lib/attachment-schemas";
 import {
   ATTACH_HOLDER_NOUNS,
+  isPdf,
+  PDF_CONTENT_TYPE,
   type AttachHolderKind,
   type Attachment,
   type AttachmentKind,
+  type StoryResource,
 } from "@/lib/attachments";
 import { publishLater } from "@/lib/realtime/publish";
 import {
   publishElementChanged,
+  publishResourcesChanged,
   publishSceneChanged,
   publishSceneElementPictures,
 } from "@/lib/realtime/publish-scene";
@@ -160,6 +168,11 @@ export async function sa_createAttachment(input: {
   const idExternal = idExternalSchema.nullable().parse(input.idExternal);
   // What the browser said about the file, bounded before it reaches the row.
   const file = attachmentFileSchema.parse(input);
+  // A PDF is read rather than shown, so it goes into the story's own pool
+  // alone, as one of its resources; a session, a scene, an element or a
+  // card holds pictures, which become covers, pills and faces.
+  const pdf = file.contentType === PDF_CONTENT_TYPE;
+  if (pdf && kind !== "STORY") throw new Error("Only a picture can be added here.");
 
   let idStory: number | null = null;
   if (idExternal !== null) {
@@ -186,6 +199,7 @@ export async function sa_createAttachment(input: {
         fileName: file.fileName ?? null,
         contentType: file.contentType ?? null,
         byteSize: file.byteSize ?? null,
+        storyResource: pdf,
         idCreatedByUser: user.id,
         idUpdatedByUser: user.id,
       })
@@ -213,8 +227,16 @@ export async function sa_createAttachment(input: {
  * user's key, and sa_deleteAttachment's later isOwnUploadedBlobUrl guard
  * would not save the victim: the row really would be "ours" to delete, only
  * the key would not be.
+ *
+ * `previewUrl` is the picture of a PDF's first page the field drew and
+ * uploaded beside it, held to the caller's own uploads the same way, since
+ * it is deleted with the file.
  */
-export async function sa_markAttachmentReady(id: number, url: string): Promise<void> {
+export async function sa_markAttachmentReady(
+  id: number,
+  url: string,
+  previewUrl: string | null = null,
+): Promise<void> {
   const user = await requireAccount();
   const attachmentId = idAttachmentSchema.parse(id);
   // Pinned to http(s) like a typed link, for the same reason: this row's url
@@ -222,14 +244,23 @@ export async function sa_markAttachmentReady(id: number, url: string): Promise<v
   // pass, so the only caller this refuses is one that did not come from an
   // upload at all.
   const readyUrl = attachmentUrlSchema.parse(url);
+  const preview = previewUrl === null ? null : attachmentUrlSchema.parse(previewUrl);
 
   if (isUploadedBlobUrl(readyUrl) && !isOwnUploadedBlobUrl(readyUrl, user.id)) {
     throw new Error("That upload does not belong to you.");
   }
+  if (preview !== null && !isOwnUploadedBlobUrl(preview, user.id)) {
+    throw new Error("That preview does not belong to you.");
+  }
 
   await db
     .update(attachments)
-    .set({ status: "READY", url: readyUrl, idUpdatedByUser: user.id })
+    .set({
+      status: "READY",
+      url: readyUrl,
+      ...(preview === null ? {} : { previewUrl: preview }),
+      idUpdatedByUser: user.id,
+    })
     .where(
       and(eq(attachments.idAttachment, attachmentId), eq(attachments.idCreatedByUser, user.id)),
     );
@@ -295,6 +326,8 @@ export async function sa_deleteAttachment(
       idStory: attachments.idStory,
       isUploaded: attachments.isUploaded,
       url: attachments.url,
+      previewUrl: attachments.previewUrl,
+      sharedWithPlayers: attachments.sharedWithPlayers,
     })
     .from(attachments)
     .where(eq(attachments.idAttachment, attachmentId))
@@ -343,6 +376,15 @@ export async function sa_deleteAttachment(
   if (row.isUploaded && row.url && isOwnUploadedBlobUrl(row.url, user.id)) {
     await del(row.url);
   }
+  // A PDF's first-page picture is the file's alone, so it goes with it.
+  if (row.previewUrl && isOwnUploadedBlobUrl(row.previewUrl, user.id)) {
+    await del(row.previewUrl);
+  }
+  // The players' resources menu drops it.
+  if (row.sharedWithPlayers && row.idStory !== null) {
+    const idStory = row.idStory;
+    publishLater(() => publishResourcesChanged(idStory));
+  }
   // The players' copy the drawing was shown by, after the rows are gone, and
   // the elements and links that showed it sent again, since the copy went too.
   if (drawn) {
@@ -381,7 +423,11 @@ export async function sa_setAttachmentCover(
   if (access.refused !== null) throw new Error("Attachment not found");
   const idStory = access.idStory;
   const [row] = await db
-    .select({ status: attachments.status, idStory: attachments.idStory })
+    .select({
+      status: attachments.status,
+      idStory: attachments.idStory,
+      contentType: attachments.contentType,
+    })
     .from(attachments)
     .where(eq(attachments.idAttachment, attachmentId))
     .limit(1);
@@ -389,6 +435,7 @@ export async function sa_setAttachmentCover(
   if (isCover && row.status !== "READY") {
     throw new Error("Only a finished attachment can be the cover");
   }
+  if (isCover && isPdf(row)) throw new Error("A PDF cannot be a cover");
 
   const holder = { kind: parsedKind, idExternal: parsedIdExternal };
   await db.transaction(async (tx) => {
@@ -439,6 +486,115 @@ export async function sa_setAttachmentFileName(id: number, fileName: string): Pr
     .where(and(eq(attachments.idAttachment, attachmentId), eq(attachments.isUploaded, true)))
     .returning({ idAttachment: attachments.idAttachment });
   if (renamed.length === 0) throw new Error("Attachment not found");
+}
+
+/**
+ * Makes a file one of its story's resources, or stops it being one, and
+ * says whether the players see it: the two checkboxes on its card. Only the
+ * story's storyteller (ownedAttachmentStory). Only a resource is shared, so
+ * taking a file off the list takes it from the players too. Every table of
+ * the story is told (resources.changed), so a players' resources menu reads
+ * its list again.
+ */
+export async function sa_setAttachmentResource(
+  id: number,
+  resource: { storyResource: boolean; sharedWithPlayers: boolean },
+): Promise<void> {
+  const user = await requireAccount();
+  const attachmentId = idAttachmentSchema.parse(id);
+  const parsed = attachmentResourceSchema.parse(resource);
+
+  const idStory = await ownedAttachmentStory(user.id, attachmentId);
+
+  await db
+    .update(attachments)
+    .set({
+      storyResource: parsed.storyResource,
+      sharedWithPlayers: parsed.storyResource && parsed.sharedWithPlayers,
+      idUpdatedByUser: user.id,
+    })
+    .where(eq(attachments.idAttachment, attachmentId));
+  publishLater(() => publishResourcesChanged(idStory));
+}
+
+/**
+ * The address a player is given for a file: the players' copy while it is
+ * annotated, the picture with the storyteller's drawing over it at the
+ * players' fog, and never the raw picture (docs/adr/0002); null while that
+ * copy is still being rendered. The file itself otherwise. The relation is
+ * named as shownUrlOf names it.
+ */
+function playersUrlOf(source: string) {
+  const file = sql`${sql.identifier(source)}`;
+  return sql<string | null>`case
+    when exists (
+      select 1 from attachment_annotations aa
+      where aa.id_attachment = ${file}.id_attachment and aa.is_active
+    )
+    then (
+      select aa.player_url from attachment_annotations aa
+      where aa.id_attachment = ${file}.id_attachment and aa.is_active
+    )
+    else ${file}.url
+  end`;
+}
+
+/**
+ * A story's resources, by name, for its resources menu on the story's page,
+ * its storyboard and its run and play tables. The storyteller is given every
+ * finished one; a player, a guest at the table included, only those shared
+ * with the players, each as players see it (playersUrlOf), and a picture
+ * whose players' copy is not drawn yet is left out rather than shown raw.
+ * Anyone else, a reader of a public story included, is given none.
+ *
+ * Each comes with a picture to preview it by: a PDF's first page, drawn as
+ * it was uploaded, or a picture itself.
+ */
+export async function sa_listStoryResources(idStory: number): Promise<StoryResource[]> {
+  const user = await requireUser();
+  const parsed = idExternalSchema.safeParse(idStory);
+  if (!parsed.success) return [];
+  const story = await storyReadership(parsed.data);
+  if (!story) return [];
+  const access = await storyAccess(user.id, story);
+  if (access !== "storyteller" && access !== "player") return [];
+  const asPlayer = access === "player";
+
+  const rows = await db
+    .select({
+      idAttachment: attachments.idAttachment,
+      fileName: attachments.fileName,
+      url: attachments.url,
+      playersUrl: playersUrlOf("attachments"),
+      contentType: attachments.contentType,
+      previewUrl: attachments.previewUrl,
+      sharedWithPlayers: attachments.sharedWithPlayers,
+    })
+    .from(attachments)
+    .where(
+      and(
+        eq(attachments.idStory, parsed.data),
+        eq(attachments.storyResource, true),
+        eq(attachments.status, "READY"),
+        asPlayer ? eq(attachments.sharedWithPlayers, true) : undefined,
+      ),
+    );
+
+  const resources: StoryResource[] = [];
+  for (const row of rows) {
+    const url = asPlayer ? row.playersUrl : row.url;
+    if (!url) continue;
+    const pdf = isPdf(row);
+    resources.push({
+      idAttachment: row.idAttachment,
+      name: attachmentLabel(row),
+      url,
+      previewUrl: pdf ? row.previewUrl : url,
+      isPdf: pdf,
+      sharedWithPlayers: row.sharedWithPlayers,
+    });
+  }
+  return resources.sort((a, b) => a.name.localeCompare(b.name) || a.idAttachment - b.idAttachment);
 }
 
 /**
@@ -508,6 +664,10 @@ export async function sa_listAttachments(
         url: attachments.url,
         isUploaded: attachments.isUploaded,
         fileName: attachments.fileName,
+        contentType: attachments.contentType,
+        storyResource: attachments.storyResource,
+        sharedWithPlayers: attachments.sharedWithPlayers,
+        previewUrl: attachments.previewUrl,
         isCover: sql<boolean>`coalesce(${useIsCover}, false)`,
         tags: attachments.tags,
         createdAt: attachments.createdAt,
@@ -554,6 +714,10 @@ export async function sa_listAttachments(
       url: vAttachmentUses.url,
       isUploaded: vAttachmentUses.isUploaded,
       fileName: vAttachmentUses.fileName,
+      contentType: vAttachmentUses.contentType,
+      storyResource: vAttachmentUses.storyResource,
+      sharedWithPlayers: vAttachmentUses.sharedWithPlayers,
+      previewUrl: vAttachmentUses.previewUrl,
       isCover: vAttachmentUses.isCover,
       tags: vAttachmentUses.attachmentTags,
       createdAt: vAttachmentUses.attachmentCreatedAt,
@@ -584,6 +748,10 @@ export async function sa_listAttachments(
     url: row.url,
     isUploaded: row.isUploaded!,
     fileName: row.fileName,
+    contentType: row.contentType,
+    storyResource: row.storyResource === true,
+    sharedWithPlayers: row.sharedWithPlayers === true,
+    previewUrl: row.previewUrl,
     isCover: row.isCover === true,
     tags: row.tags ?? [],
     createdAt: iso(row.createdAt),
@@ -732,6 +900,7 @@ export async function sa_attachToHolder(
           inArray(attachments.idAttachment, parsedIds),
           eq(attachments.idStory, idStory),
           eq(attachments.status, "READY"),
+          attachmentIsPicture,
           notExists(
             tx
               .select({ one: sql`1` })
@@ -839,6 +1008,7 @@ export async function sa_attachAsCover(
           eq(attachments.idAttachment, attachmentId),
           eq(attachments.idStory, idStory),
           eq(attachments.status, "READY"),
+          attachmentIsPicture,
         ),
       )
       .limit(1);

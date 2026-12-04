@@ -1,15 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { Box, Button, HStack, Link, Spacer, Text } from "@chakra-ui/react";
-import { Link as LinkIcon } from "lucide-react";
+import { Badge, Box, Button, chakra, HStack, Image, Link, Spacer, Text } from "@chakra-ui/react";
+import { FileText, Link as LinkIcon } from "lucide-react";
 import type { PictureState } from "@/lib/annotations";
-import type { Attachment } from "@/lib/attachments";
+import { isPdf, type Attachment } from "@/lib/attachments";
 import { AnnotationControls } from "@/components/annotations/annotation-controls";
 import { AttachmentCoverButton } from "./attachment-cover-button";
 import { AttachmentFileNamePopover } from "./attachment-file-name-popover";
 import { AttachmentPreview } from "./attachment-preview";
 import { AttachmentRemoveButton } from "./attachment-remove-button";
+import { AttachmentResourceBoxes, type ResourceState } from "./attachment-resource-boxes";
 import { AttachmentTagsPopover } from "./attachment-tags-popover";
 
 type Props = {
@@ -30,6 +31,12 @@ type Props = {
    * Absent, or for a typed link, the name only shows.
    */
   onFileNameChange?: (fileName: string) => Promise<boolean>;
+  /**
+   * Makes the file one of the story's resources, or not, and says whether
+   * the players see it, resolving false on a refusal: the card then carries
+   * the two boxes (AttachmentResourceBoxes). Absent, it has none.
+   */
+  onResourceChange?: (resource: ResourceState) => Promise<boolean>;
   /** The trashcan only takes the picture off this holder, named; see AttachmentRemoveButton. */
   removeDetachesFrom?: string;
   /**
@@ -52,6 +59,11 @@ function shortAddress(url: string): string {
  * allows, whole rather than cropped, under a band carrying its address, then
  * the row's controls. The field owns the row and every handler; this only
  * draws it.
+ *
+ * A PDF is drawn as its first page (previewUrl), and pressing it opens the
+ * PDF in a new tab rather than the picture's preview; it is never a cover,
+ * and has no drawing on it, so it has neither button. Every finished file
+ * carries the story resource boxes, where the card is given their handler.
  */
 export function AttachmentCard({
   row,
@@ -63,13 +75,15 @@ export function AttachmentCard({
   onCoverChange,
   onTagsChange,
   onFileNameChange,
+  onResourceChange,
   removeDetachesFrom,
   onAnnotatedChange,
   onPictureChange,
 }: Props) {
   const isReady = row.status === "READY";
-  const canAnnotate = onAnnotatedChange !== undefined && isReady && row.isUploaded;
-  const canCover = isReady && canTag;
+  const pdf = isPdf(row);
+  const canAnnotate = onAnnotatedChange !== undefined && isReady && row.isUploaded && !pdf;
+  const canCover = isReady && canTag && !pdf;
   // The address of a finished upload whose name may be changed: as with
   // tags, only once a holder has claimed it, since a create form's row has
   // no story to say who may.
@@ -96,7 +110,36 @@ export function AttachmentCard({
       flexDirection="column"
     >
       <Box position="relative" h="40" bg="bg.muted">
-        {row.url ? (
+        {pdf && row.url ? (
+          // A PDF is read in the browser's own viewer, in a new tab; its
+          // frame shows its first page, or says what it is without one.
+          <chakra.a
+            href={row.url}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`Open ${label}`}
+            display="block"
+            w="full"
+            h="full"
+          >
+            {row.previewUrl ? (
+              <Image src={row.previewUrl} alt="" w="full" h="full" objectFit="contain" />
+            ) : (
+              <Box
+                h="full"
+                display="flex"
+                alignItems="center"
+                justifyContent="center"
+                color="fg.muted"
+              >
+                <FileText size={40} aria-hidden />
+              </Box>
+            )}
+            <Badge position="absolute" bottom="2" right="2" variant="solid" colorPalette="gray">
+              PDF
+            </Badge>
+          </chakra.a>
+        ) : row.url ? (
           // Shown whole at the largest size that fits (contain, not cover: a
           // map or a handout is no use with its edges cut off), and pressing
           // it opens the picture full size; an annotated one as the players
@@ -239,6 +282,16 @@ export function AttachmentCard({
           hasDrawing={Boolean(row.drawing)}
         />
       </HStack>
+      {/* As with tags, only once a holder has claimed the file, since a
+          create form's row has no story to list it in. */}
+      {onResourceChange && canTag && isReady && (
+        <AttachmentResourceBoxes
+          label={label}
+          storyResource={row.storyResource === true}
+          sharedWithPlayers={row.sharedWithPlayers === true}
+          onChange={onResourceChange}
+        />
+      )}
     </Box>
   );
 }

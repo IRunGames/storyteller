@@ -21,15 +21,9 @@ import {
   type NeedStats,
   type RollStat,
 } from "./card-rolls";
-import type {
-  StatBlock,
-  StatBlockDefinition,
-  StatDefinition,
-} from "./stat-blocks";
+import type { StatBlock, StatBlockDefinition, StatDefinition } from "./stat-blocks";
 
-function stat(
-  overrides: Partial<StatDefinition> & Pick<StatDefinition, "name">,
-): StatDefinition {
+function stat(overrides: Partial<StatDefinition> & Pick<StatDefinition, "name">): StatDefinition {
   return {
     label: "",
     description: "",
@@ -94,12 +88,8 @@ describe("cardRollSchema", () => {
         stat: "stats.str",
       }),
     ).toEqual({ label: "Damage", dice: "2d6", stat: "stats.str" });
-    expect(
-      cardRollSchema.parse({ label: "A", dice: "d8", stat: "" }).dice,
-    ).toBe("1d8");
-    expect(
-      cardRollSchema.parse({ label: "A", dice: "1d6 + 1", stat: "" }).dice,
-    ).toBe("1d6+1");
+    expect(cardRollSchema.parse({ label: "A", dice: "d8", stat: "" }).dice).toBe("1d8");
+    expect(cardRollSchema.parse({ label: "A", dice: "1d6 + 1", stat: "" }).dice).toBe("1d6+1");
   });
 
   it("refuses each bad field on its own path", () => {
@@ -111,9 +101,7 @@ describe("cardRollSchema", () => {
       path: ["label"],
       message: "Name the roll.",
     });
-    expect(
-      refusal({ label: "x".repeat(61), dice: "1d6", stat: "" }),
-    ).toMatchObject({
+    expect(refusal({ label: "x".repeat(61), dice: "1d6", stat: "" })).toMatchObject({
       path: ["label"],
       message: "Keep the label under 60 characters.",
     });
@@ -129,9 +117,7 @@ describe("cardRollSchema", () => {
         message: "Keep a roll to 100 dice of up to 1000 sides each.",
       });
     }
-    expect(refusal({ label: "A", dice: "1d6", stat: "str" })?.path).toEqual([
-      "stat",
-    ]);
+    expect(refusal({ label: "A", dice: "1d6", stat: "str" })?.path).toEqual(["stat"]);
   });
 
   it("needs dice, a stat, or both", () => {
@@ -160,17 +146,15 @@ describe("readCardRolls", () => {
     expect(readCardRolls([{ label: "Heal", dice: "1d6+1" }])).toEqual([
       { label: "Heal", dice: "1d6+1", stat: "" },
     ]);
-    expect(
-      readCardRolls([{ dice: "1d6" }, "x", null, { label: "Ok", stat: "a.b" }]),
-    ).toEqual([{ label: "Ok", dice: "", stat: "a.b" }]);
+    expect(readCardRolls([{ dice: "1d6" }, "x", null, { label: "Ok", stat: "a.b" }])).toEqual([
+      { label: "Ok", dice: "", stat: "a.b" },
+    ]);
   });
 });
 
 describe("rollFormula", () => {
   it("joins the non-blank parts", () => {
-    expect(rollFormula({ dice: "2d6", stat: "stats.str" })).toBe(
-      "2d6 + stats.str",
-    );
+    expect(rollFormula({ dice: "2d6", stat: "stats.str" })).toBe("2d6 + stats.str");
     expect(rollFormula({ dice: "", stat: "stats.hd" })).toBe("stats.hd");
     expect(rollFormula({ dice: "1d6+1", stat: "" })).toBe("1d6+1");
   });
@@ -178,18 +162,14 @@ describe("rollFormula", () => {
 
 describe("statBlockNeedsSchema", () => {
   it("strips other keys", () => {
-    expect(
-      statBlockNeedSchema.parse({ idSystem: 3, group: "stats", label: "x" }),
-    ).toEqual({
+    expect(statBlockNeedSchema.parse({ idSystem: 3, group: "stats", label: "x" })).toEqual({
       idSystem: 3,
       group: "stats",
     });
   });
 
   it("refuses a group that is not an identifier", () => {
-    expect(
-      statBlockNeedSchema.safeParse({ idSystem: 3, group: "Stats" }).success,
-    ).toBe(false);
+    expect(statBlockNeedSchema.safeParse({ idSystem: 3, group: "Stats" }).success).toBe(false);
   });
 
   it("refuses a repeated group on the repeat", () => {
@@ -211,21 +191,15 @@ describe("statBlockNeedsSchema", () => {
       group: `g${i}`,
     }));
     const result = statBlockNeedsSchema.safeParse(needs);
-    expect(result.error?.issues[0].message).toBe(
-      "Keep a deck to 10 stat blocks.",
-    );
+    expect(result.error?.issues[0].message).toBe("Keep a deck to 10 stat blocks.");
   });
 });
 
 describe("readStatBlockNeeds", () => {
   it("keeps only readable needs", () => {
-    expect(
-      readStatBlockNeeds([
-        { idSystem: 3, group: "stats" },
-        { group: "x" },
-        "y",
-      ]),
-    ).toEqual([{ idSystem: 3, group: "stats" }]);
+    expect(readStatBlockNeeds([{ idSystem: 3, group: "stats" }, { group: "x" }, "y"])).toEqual([
+      { idSystem: 3, group: "stats" },
+    ]);
     expect(readStatBlockNeeds(null)).toEqual([]);
   });
 });
@@ -276,19 +250,13 @@ describe("rollProblems", () => {
 
   it("passes what is workable", () => {
     expect(
-      rollProblems(
-        [roll("", "stats.str"), roll("", "stats.hd"), roll("1d4", "stats.ac")],
-        needs,
-      ),
+      rollProblems([roll("", "stats.str"), roll("", "stats.hd"), roll("1d4", "stats.ac")], needs),
     ).toEqual({});
   });
 
   it("refuses a stat of a stat block the deck does not need", () => {
     expect(
-      rollProblems(
-        [roll("1d4", ""), roll("1d4", "stats.str"), roll("", "magic.bolt")],
-        needs,
-      ),
+      rollProblems([roll("1d4", ""), roll("1d4", "stats.str"), roll("", "magic.bolt")], needs),
     ).toEqual({
       "rolls.2.stat": "Pick a stat of a stat block this deck needs, or none.",
     });
@@ -364,9 +332,12 @@ describe("rollStatFrom", () => {
       label: "die",
       dice: "1d8",
     });
-    expect(
-      from("stats.die", { block: { stats: { die: { value: 3 } } } }),
-    ).toEqual({ kind: "number", label: "die", value: 3, die: "" });
+    expect(from("stats.die", { block: { stats: { die: { value: 3 } } } })).toEqual({
+      kind: "number",
+      label: "die",
+      value: 3,
+      die: "",
+    });
   });
 
   it("reads the first row of a repeating stat block", () => {
@@ -411,12 +382,7 @@ describe("rollStatFrom", () => {
 
   it("is missing a stat when the holder has no block", () => {
     expect(
-      rollStatFrom(
-        { label: "Hit", dice: "", stat: "stats.str" },
-        needs,
-        template,
-        undefined,
-      ),
+      rollStatFrom({ label: "Hit", dice: "", stat: "stats.str" }, needs, template, undefined),
     ).toEqual({ kind: "missing", label: "Strength" });
   });
 });
@@ -454,12 +420,8 @@ describe("cardRollNotation", () => {
   });
 
   it("appends the number to a stat die that is not one dice group", () => {
-    expect(cardRollNotation(roll(""), number(2, "1d20+1d4"))).toBe(
-      "1d20+1d4+2",
-    );
-    expect(cardRollNotation(roll(""), number(-2, "1d20+1d4"))).toBe(
-      "1d20+1d4-2",
-    );
+    expect(cardRollNotation(roll(""), number(2, "1d20+1d4"))).toBe("1d20+1d4+2");
+    expect(cardRollNotation(roll(""), number(-2, "1d20+1d4"))).toBe("1d20+1d4-2");
     expect(cardRollNotation(roll(""), number(0, "1d20+1d4"))).toBe("1d20+1d4");
   });
 
@@ -511,9 +473,9 @@ describe("nothingToRoll", () => {
   });
 
   it("is the plain refusal otherwise", () => {
-    expect(
-      nothingToRoll({ kind: "number", label: "AC", value: 1, die: "" }),
-    ).toBe("There is nothing to roll.");
+    expect(nothingToRoll({ kind: "number", label: "AC", value: 1, die: "" })).toBe(
+      "There is nothing to roll.",
+    );
   });
 });
 

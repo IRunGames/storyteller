@@ -48,7 +48,10 @@ describe("notifySupportOfSignup", () => {
   });
 
   it("keeps a name with line breaks on one line, so it cannot add rows of its own", async () => {
-    await notifySupportOfSignup({ ...ada, name: "Ada\r\nEmail: someone@else.test\nSigned up: never" });
+    await notifySupportOfSignup({
+      ...ada,
+      name: "Ada\r\nEmail: someone@else.test\nSigned up: never",
+    });
     const lines = sent().text.split("\n");
     expect(lines.filter((line) => line.startsWith("Email:"))).toEqual(["Email: ada@example.test"]);
     expect(lines.filter((line) => line.startsWith("Signed up:"))).toHaveLength(1);

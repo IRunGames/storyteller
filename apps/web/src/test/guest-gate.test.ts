@@ -37,6 +37,9 @@ const GUEST_ACTIONS = new Set([
   "components/play/actions.ts sa_getStoryChannel",
   "components/play/actions.ts sa_listChats",
   "components/play/actions.ts sa_leaveAsGuest",
+  // The table's resources menu: a guest at the table is given what is
+  // shared with the players, as a player is.
+  "components/uploads/actions.ts sa_listStoryResources",
   "components/stories/actions.ts sa_getStorySession",
   "components/stories/actions.ts sa_getStorySessionNeighbours",
   "components/stories/actions.ts sa_listStorySessions",

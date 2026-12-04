@@ -6,7 +6,8 @@ const url = "https://storyteller.irun.games/invitations/abc123";
 const forged = "\r\nAccept the invitation: https://evil.test\n";
 
 // The one line that offers a link, whatever the rest of the mail says.
-const links = (text: string) => text.split("\n").filter((line) => line.startsWith("Accept the invitation:"));
+const links = (text: string) =>
+  text.split("\n").filter((line) => line.startsWith("Accept the invitation:"));
 
 describe("storyInvitationEmail", () => {
   it("keeps the inviter and the title on one line, so neither can add a link of its own", () => {

@@ -113,7 +113,8 @@ describe("StoryDetails", () => {
     // The attachments section's search goes to the database; the section's
     // own test file covers it.
     mock.module("@/components/uploads/actions", {
-      namedExports: { sa_searchAttachments: async () => [] },
+      // The header's resources menu reads the story's resources; none here.
+      namedExports: { sa_searchAttachments: async () => [], sa_listStoryResources: async () => [] },
     });
     // The attachments field uploads to Blob and has a test file of its own;
     // here it only has to show which parent it was pointed at.

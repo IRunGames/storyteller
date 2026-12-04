@@ -11,6 +11,7 @@ import {
   sa_deleteAttachment,
   sa_setAttachmentCover,
   sa_setAttachmentFileName,
+  sa_setAttachmentResource,
   sa_setAttachmentTags,
 } from "./actions";
 import { AttachmentAddControls } from "./attachment-add-controls";
@@ -18,6 +19,8 @@ import { AttachmentCard } from "./attachment-card";
 import { UNKNOWN_STATUS, useAttachmentRows } from "./use-attachment-rows";
 import { justNow, useAttachmentUploads } from "./use-attachment-uploads";
 import type { PictureState } from "@/lib/annotations";
+import { announceStoryResourcesChanged } from "@/lib/story-resources-events";
+import type { ResourceState } from "./attachment-resource-boxes";
 import type { Attachment, AttachmentKind } from "@/lib/attachments";
 
 type Props = {
@@ -137,6 +140,8 @@ export type AttachmentRowsView = {
   setTags: (idAttachment: number, tags: string[]) => Promise<boolean>;
   /** As the card's rename popover calls it; resolves false on a refusal. */
   setFileName: (idAttachment: number, fileName: string) => Promise<boolean>;
+  /** As the card's resource boxes call it; resolves false on a refusal. */
+  setResource: (idAttachment: number, resource: ResourceState) => Promise<boolean>;
   /** As the card's Cover button calls it; resolves false on a refusal. */
   setCover: (idAttachment: number, isCover: boolean) => Promise<boolean>;
   /**
@@ -164,8 +169,8 @@ export type AttachmentRowsView = {
  * The rows and how they are kept are useAttachmentRows; the dropzone and
  * each file's upload and retry are useAttachmentUploads; the link input and
  * the dropzone are AttachmentAddControls. What is left here is the field's
- * own changes to a row (its cover, its tags, its name, its removal), a
- * typed link, and what is drawn of the rows.
+ * own changes to a row (its cover, its tags, its name, whether it is a
+ * story resource, its removal), a typed link, and what is drawn of the rows.
  */
 export function AttachmentListField({
   kind,
@@ -192,7 +197,16 @@ export function AttachmentListField({
     attachmentRows;
   const [urlValue, setUrlValue] = useState("");
   const [fieldError, setFieldError] = useState<string | null>(null);
-  const uploads = useAttachmentUploads({ kind, idExternal, rows: attachmentRows, setFieldError });
+  // Why a link or file could not be added, said with the add controls
+  // (AttachmentAddControls) rather than at the foot, under every card.
+  const [addError, setAddError] = useState<string | null>(null);
+  const uploads = useAttachmentUploads({
+    kind,
+    idExternal,
+    rows: attachmentRows,
+    setFieldError,
+    setAddError,
+  });
 
   async function handleAddUrl() {
     const url = urlValue.trim();
@@ -205,10 +219,10 @@ export function AttachmentListField({
     // keep in sync, not two that can drift apart.
     const parsed = attachmentUrlSchema.safeParse(url);
     if (!parsed.success) {
-      setFieldError(parsed.error.issues[0]?.message ?? "Please enter a valid URL.");
+      setAddError(parsed.error.issues[0]?.message ?? "Please enter a valid URL.");
       return;
     }
-    setFieldError(null);
+    setAddError(null);
     try {
       const created = await sa_createAttachment({ kind, idExternal, url: parsed.data });
       addRow({
@@ -230,7 +244,7 @@ export function AttachmentListField({
       // Genuinely unexpected at this point -- the url was already checked
       // above -- so this is a network or server failure
       // rather than something the message could name more specifically.
-      setFieldError("That link could not be added. Please try again.");
+      setAddError("That link could not be added. Please try again.");
     }
   }
 
@@ -300,11 +314,40 @@ export function AttachmentListField({
     updateRow(id, { fileName });
     try {
       await sa_setAttachmentFileName(id, fileName);
-      return true;
     } catch {
       updateRow(id, { fileName: row.fileName });
       return false;
     }
+    // A resource is listed by its name in the page's resources menu.
+    if (row.storyResource) announceStoryResourcesChanged();
+    return true;
+  }
+
+  /**
+   * Makes a row one of the story's resources, or not, and says whether the
+   * players see it: shown at once, put back if the action refuses, and the
+   * page's resources menu told when it is saved. Only a resource is shared,
+   * so clearing the first box clears the second, as the database holds it.
+   */
+  async function handleResource(id: number, resource: ResourceState): Promise<boolean> {
+    const row = attachmentRows.rowsRef.current.find((other) => other.idAttachment === id);
+    if (!row) return false;
+    const next = {
+      storyResource: resource.storyResource,
+      sharedWithPlayers: resource.storyResource && resource.sharedWithPlayers,
+    };
+    updateRow(id, next);
+    try {
+      await sa_setAttachmentResource(id, next);
+    } catch {
+      updateRow(id, {
+        storyResource: row.storyResource,
+        sharedWithPlayers: row.sharedWithPlayers,
+      });
+      return false;
+    }
+    announceStoryResourcesChanged();
+    return true;
   }
 
   async function handleRemove(id: number) {
@@ -336,6 +379,8 @@ export function AttachmentListField({
       // story page's backdrop), which knows nothing of this list. Removing it
       // leaves that page showing a picture that is gone until it re-renders.
       if (removedRow.isCover) router.refresh();
+      // A resource leaves the page's resources menu with it.
+      if (removedRow.storyResource) announceStoryResourcesChanged();
     } catch {
       // The row went off screen synchronously above and the parent has
       // already been told it left, so a refusal that only logged itself
@@ -364,6 +409,8 @@ export function AttachmentListField({
       urlValue={urlValue}
       onUrlChange={setUrlValue}
       onAddLink={() => void handleAddUrl()}
+      takesPdfs={kind === "STORY"}
+      error={addError}
     />
   );
 
@@ -424,6 +471,7 @@ export function AttachmentListField({
           hasLoaded,
           setTags: handleTags,
           setFileName: handleFileName,
+          setResource: handleResource,
           setCover: handleCover,
           remove: handleRemove,
           retry: (idAttachment) => void uploads.retry(idAttachment),
@@ -466,6 +514,7 @@ export function AttachmentListField({
                 onCoverChange={(isCover) => handleCover(row.idAttachment, isCover)}
                 onTagsChange={(tags) => handleTags(row.idAttachment, tags)}
                 onFileNameChange={(fileName) => handleFileName(row.idAttachment, fileName)}
+                onResourceChange={(resource) => handleResource(row.idAttachment, resource)}
                 onAnnotatedChange={
                   canAnnotate
                     ? (annotated) =>

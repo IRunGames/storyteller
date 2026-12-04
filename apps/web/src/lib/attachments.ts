@@ -113,6 +113,48 @@ export type Attachment = {
    * reads as not.
    */
   fogActive?: boolean;
+  /**
+   * The file's type as the browser reported it at upload, such as
+   * "image/png" or PDF_CONTENT_TYPE; null for a typed link. Absent reads as
+   * a picture.
+   */
+  contentType?: string | null;
+  /**
+   * A story resource (StoryResource), and whether its players see it too.
+   * Absent reads as neither.
+   */
+  storyResource?: boolean;
+  sharedWithPlayers?: boolean;
+  /** A picture of a PDF's first page, drawn as it was uploaded; null or absent for none. */
+  previewUrl?: string | null;
+};
+
+/** The content type of a PDF, the one kind of file besides a picture an attachment may be. */
+export const PDF_CONTENT_TYPE = "application/pdf";
+
+/**
+ * Whether an attachment is a PDF rather than a picture: one the story keeps
+ * as a resource to read, which is never a cover, never drawn on, and never
+ * shown on a scene, an element or a card.
+ */
+export function isPdf(attachment: { contentType?: string | null }): boolean {
+  return attachment.contentType === PDF_CONTENT_TYPE;
+}
+
+/**
+ * One of a story's resources as its menu lists them (sa_listStoryResources):
+ * the file's name and address, a picture to preview it by (a PDF's first
+ * page, or a picture itself), and, for the storyteller, whether the players
+ * see it.
+ */
+export type StoryResource = {
+  idAttachment: number;
+  name: string;
+  url: string;
+  /** A picture of it, or null for none (a link, or a PDF whose page could not be drawn). */
+  previewUrl: string | null;
+  isPdf: boolean;
+  sharedWithPlayers: boolean;
 };
 
 /**

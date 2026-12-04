@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idSchema } from "@/lib/schemas";
-import { MAX_IMAGE_BYTES } from "./image-uploads";
+import { PDF_CONTENT_TYPE } from "./attachments";
+import { MAX_IMAGE_BYTES, MAX_PDF_BYTES } from "./image-uploads";
 
 // id_attachment and the external id (a story, session or scene id) share the
 // same int4 column type, but are kept as separate exports so a call site reads
@@ -64,14 +65,27 @@ export const attachmentUrlSchema = z
  * optional since a typed link has none of them. The columns are free text and
  * a plain integer, so the bounds here are the upload route's rather than the
  * database's: a name or type longer than any file system gives, or a size
- * negative or past MAX_IMAGE_BYTES, the largest the route ever issues a token
- * for, is not something the uploader sent.
+ * negative or past what the route issues a token for (MAX_PDF_BYTES for a
+ * PDF, MAX_IMAGE_BYTES for anything else), is not something the uploader
+ * sent.
  */
-export const attachmentFileSchema = z.object({
-  fileName: z.string().max(255).optional(),
-  contentType: z.string().max(127).optional(),
-  byteSize: z.int().nonnegative().max(MAX_IMAGE_BYTES).optional(),
-});
+export const attachmentFileSchema = z
+  .object({
+    fileName: z.string().max(255).optional(),
+    contentType: z.string().max(127).optional(),
+    byteSize: z
+      .int()
+      .nonnegative()
+      .max(MAX_PDF_BYTES, "That PDF is larger than the 50 MB limit.")
+      .optional(),
+  })
+  .refine(
+    (file) =>
+      file.contentType === PDF_CONTENT_TYPE ||
+      file.byteSize === undefined ||
+      file.byteSize <= MAX_IMAGE_BYTES,
+    { path: ["byteSize"], message: "That image is larger than the 10 MB limit." },
+  );
 
 /**
  * An uploaded file's name as the storyteller renames it on its card: what
@@ -84,6 +98,17 @@ export const attachmentFileNameSchema = z
   .trim()
   .min(1, "Please enter a name.")
   .max(255, "Keep a name under 255 characters.");
+
+/**
+ * Whether a file is one of its story's resources, and whether the players
+ * see it. Only a resource is shared; a request to share one that is not is
+ * read as not shared (sa_setAttachmentResource), as the database holds it
+ * (attachments_shared_is_resource).
+ */
+export const attachmentResourceSchema = z.object({
+  storyResource: z.boolean(),
+  sharedWithPlayers: z.boolean(),
+});
 
 /**
  * One tag as a storyteller types it: trimmed, lower-cased so "Map" and "map"

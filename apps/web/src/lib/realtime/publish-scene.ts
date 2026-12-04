@@ -186,6 +186,14 @@ export async function publishSceneChanged(idStory: number): Promise<void> {
   });
 }
 
+/**
+ * A story resource was shared with the players, stopped being shared, or
+ * went: a table's resources menu reads the list again.
+ */
+export async function publishResourcesChanged(idStory: number): Promise<void> {
+  await publishStoryEvent(idStory, { v: 1, at: stamp(), idStory, type: "resources.changed" });
+}
+
 /** The session was renamed in the header. */
 export async function publishSessionUpdated(
   idStory: number,

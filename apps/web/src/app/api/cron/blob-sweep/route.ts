@@ -18,9 +18,10 @@ const { attachments, attachmentAnnotations, userPreferences } = schema;
  *
  * 1. Blobs — the referenced set is every URL an uploaded attachment
  *    currently points at, whatever it is attached to (or not), every
- *    profile picture a user's preferences point at, and every players' copy
- *    an annotated picture's drawing points at, the two blobs that are not
- *    attachments.
+ *    profile picture a user's preferences point at, every players' copy
+ *    an annotated picture's drawing points at, and every picture of a PDF's
+ *    first page an attachment points at, the blobs that are not attachments
+ *    themselves.
  *    `list()` then walks the whole store and anything not in that set, past
  *    the grace period, is deleted.
  * 2. Attachments — rows with a null `id_story` past the grace period were
@@ -48,10 +49,17 @@ export async function GET(request: Request): Promise<Response> {
     .select({ url: attachmentAnnotations.playerUrl })
     .from(attachmentAnnotations)
     .where(isNotNull(attachmentAnnotations.playerUrl));
+  // A PDF's first-page picture. An unclaimed PDF's goes with its row below by
+  // this same first pass, the next night, once nothing points at it.
+  const previewRows = await db
+    .select({ url: attachments.previewUrl })
+    .from(attachments)
+    .where(isNotNull(attachments.previewUrl));
   const referenced = new Set([
     ...referencedRows.map((row) => row.url as string),
     ...avatarRows.map((row) => row.url),
     ...playersCopyRows.map((row) => row.url as string),
+    ...previewRows.map((row) => row.url as string),
   ]);
 
   let cursor: string | undefined;

@@ -1,7 +1,18 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "./index";
 import { attachments, attachmentUses } from "./schema";
-import { COVER_TAG, type AttachmentKind } from "@/lib/attachments";
+import { COVER_TAG, PDF_CONTENT_TYPE, type AttachmentKind } from "@/lib/attachments";
+
+/**
+ * The file is a picture, not a PDF: a typed link (no content type) or an
+ * image. A PDF is a story resource to read, so it is never a cover and
+ * never one of a scene's, an element's or a card's pictures; every way a
+ * file is given to a holder holds to this.
+ */
+export const attachmentIsPicture = or(
+  isNull(attachments.contentType),
+  ne(attachments.contentType, PDF_CONTENT_TYPE),
+);
 
 /** Anything that can update, insert and delete: the pool, or a caller's transaction. */
 type Executor = Pick<typeof db, "update" | "insert" | "delete">;
@@ -112,10 +123,10 @@ async function dropEmptyUses(holder: Holder, executor: Executor): Promise<void> 
 }
 
 /**
- * The address of one of the story's finished attachments, or null when it
- * is not one: id_story on attachments is the story that owns the file,
+ * The address of one of the story's finished pictures, or null when it is
+ * not one: id_story on attachments is the story that owns the file,
  * whichever of its parts use it, so this covers the story's pool whole. What
- * a holder's cover is chosen from.
+ * a holder's cover is chosen from, so a PDF is not one (attachmentIsPicture).
  */
 export async function storyPictureUrl(
   idStory: number,
@@ -129,6 +140,7 @@ export async function storyPictureUrl(
         eq(attachments.idAttachment, idAttachment),
         eq(attachments.idStory, idStory),
         eq(attachments.status, "READY"),
+        attachmentIsPicture,
       ),
     )
     .limit(1);

@@ -297,6 +297,8 @@ describe("RunTable", () => {
     mockHeader({ sa_setUserPreference });
     mock.module("@/components/uploads/actions", {
       namedExports: {
+        // The header's resources menu; the story has none here.
+        sa_listStoryResources: async () => [],
         sa_listAttachments: async (kind: string) => (kind === "STORY" ? storyAttachments : []),
         sa_searchAttachments: async () => [],
         sa_moveStoryAttachmentToSceneCover: mock.fn(),

@@ -18,15 +18,20 @@ export type ScenePulseEvent = Extract<StoryEvent, { type: "scene_element.custom"
  * message says more changed than it can absorb, and on every connection,
  * since a message may have gone by while it was not listening. A pulse
  * (scene_element.custom) changes nothing held; one about the scene the
- * table is on is handed to `onPulse` for the table to act on. A reload that
- * fails is handed to `onReloadFailed`, if given, and otherwise ignored: the
- * next message or connection loads it again.
+ * table is on is handed to `onPulse` for the table to act on, and word that
+ * the shared story resources changed (resources.changed) to
+ * `onResourcesChange`, for the header's resources menu. A reload that fails
+ * is handed to `onReloadFailed`, if given, and otherwise ignored: the next
+ * message or connection loads it again.
  */
 export function usePlayScene(
   idStory: number,
   initial: PlayScene,
   onPulse?: (event: ScenePulseEvent) => void,
-  options?: Pick<ChannelHandlers, "onChat" | "onConnect"> & { onReloadFailed?: () => void },
+  options?: Pick<ChannelHandlers, "onChat" | "onConnect"> & {
+    onReloadFailed?: () => void;
+    onResourcesChange?: () => void;
+  },
 ): {
   scene: PlayScene;
   channel: ChannelState;
@@ -50,8 +55,9 @@ export function usePlayScene(
   // out of order and leave the older scene showing.
   const reloads = useRef(0);
 
-  // The latest onReloadFailed, held as onPulse is below.
+  // The latest onReloadFailed and onResourcesChange, held as onPulse is below.
   const onReloadFailedRef = useLatest(options?.onReloadFailed);
+  const onResourcesChangeRef = useLatest(options?.onResourcesChange);
 
   const reload = useCallback(async () => {
     const number = ++reloads.current;
@@ -83,8 +89,9 @@ export function usePlayScene(
       ) {
         onPulseRef.current?.(event);
       }
+      if (event.type === "resources.changed") onResourcesChangeRef.current?.();
     },
-    [reload, sceneRef, onPulseRef],
+    [reload, sceneRef, onPulseRef, onResourcesChangeRef],
   );
 
   // The chat rides on the same connection (useStoryChannel): its lines go

@@ -193,7 +193,10 @@ export type ScenePulseCustom = z.infer<typeof scenePulseSchema>;
  * cheaper to reload than to describe. `scene_element.custom` is a pulse
  * about one link of a scene (SCENE_ELEMENT_PULSES), named by the link and
  * its element since an element may be in the scene more than once, which
- * the players' table acts on and does not keep.
+ * the players' table acts on and does not keep. `resources.changed` says the
+ * story resources the players see may have changed, so a table's resources
+ * menu reads them again (sa_listStoryResources); it carries nothing, since
+ * what each person sees is theirs to ask for.
  */
 export const storyEventSchema = z.discriminatedUnion("type", [
   z.object({
@@ -219,6 +222,10 @@ export const storyEventSchema = z.discriminatedUnion("type", [
     type: z.literal("session.updated"),
     idStorySession: z.number().int(),
     title: z.string().nullable(),
+  }),
+  z.object({
+    ...base,
+    type: z.literal("resources.changed"),
   }),
   z.object({
     ...base,
@@ -250,5 +257,7 @@ export function storyEventTitle(event: StoryEvent): string {
       return `${event.type} · ${event.title ?? "untitled"}`;
     case "scene_element.custom":
       return `${event.type} · element ${event.idElement} (${event.custom.action})`;
+    case "resources.changed":
+      return event.type;
   }
 }

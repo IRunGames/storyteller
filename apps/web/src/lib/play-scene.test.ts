@@ -226,6 +226,11 @@ describe("applyStoryEvent", () => {
     expect(applyStoryEvent(scene, event)).toEqual({ scene, refetch: false });
   });
 
+  it("leaves the scene alone when the resources change: the header's menu reads them", () => {
+    const event: StoryEvent = { ...base, type: "resources.changed" };
+    expect(applyStoryEvent(scene, event)).toEqual({ scene, refetch: false });
+  });
+
   it("leaves the scene alone on a pulse: it is for the table to act on, not to keep", () => {
     const event: StoryEvent = {
       ...base,

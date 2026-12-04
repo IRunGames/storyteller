@@ -46,7 +46,12 @@ export function LeaveWaitingRoomDialog({ title, open, isLeaving, onLeave, onStay
               <Button variant="outline" onClick={onStay} disabled={isLeaving}>
                 Keep waiting
               </Button>
-              <Button colorPalette="red" onClick={onLeave} loading={isLeaving} loadingText="Leaving">
+              <Button
+                colorPalette="red"
+                onClick={onLeave}
+                loading={isLeaving}
+                loadingText="Leaving"
+              >
                 Leave
               </Button>
             </Dialog.Footer>

@@ -10,6 +10,8 @@ type Props = {
   title?: string;
   /** Drawn in the title's place when given: the tables put the story's title menu here. */
   titleContent?: ReactNode;
+  /** Drawn just before the title, after the slash: the tables put the story's resources here. */
+  beforeTitle?: ReactNode;
   /**
    * The session at the table, shown after the title: its heading, or null
    * for "None" when no session is being played. Left out on the screens
@@ -57,6 +59,7 @@ type Props = {
 export function PlayHeader({
   title,
   titleContent,
+  beforeTitle,
   session,
   sessionContent,
   center,
@@ -83,8 +86,11 @@ export function PlayHeader({
           than drawn over the middle. The full width of its column rather
           than the width of its content: the session's maxW 50% is a share of
           this, and of a content-sized row it came to almost nothing, the
-          title gave way to zero and the rest of the column sat empty. */}
-      <HStack gap="2" minW="0" w="full" overflow="hidden">
+          title gave way to zero and the rest of the column sat empty. Room
+          above and below its buttons, so the clip does not cut their focus
+          rings off, as it did the story resources button's once its menu
+          closed and focus came back to it. */}
+      <HStack gap="2" minW="0" w="full" overflow="hidden" py="1">
         <Heading size="lg" flexShrink="0">
           <Link asChild>
             <NextLink href="/home">Storyteller</NextLink>
@@ -95,6 +101,7 @@ export function PlayHeader({
             <Text aria-hidden textStyle="lg" color="fg.muted">
               /
             </Text>
+            {beforeTitle}
             {/* Text, not a heading: the waiting room already has the
                 title as its h1, and a header should not compete with the
                 page for that. */}

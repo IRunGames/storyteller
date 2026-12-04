@@ -1,12 +1,5 @@
 import { DiceRoll, NumberGenerator } from "@dice-roller/rpg-dice-roller";
-import {
-  DICE_LIMITS,
-  MAX_DICE,
-  MAX_ROLL_NOTATION,
-  MAX_SIDES,
-  ROLL_GROUP,
-  type Roll,
-} from "./roll";
+import { DICE_LIMITS, MAX_DICE, MAX_ROLL_NOTATION, MAX_SIDES, ROLL_GROUP, type Roll } from "./roll";
 
 // The table chat's /roll, made on the server so a result cannot be faked:
 // sa_postChat is the only caller. The browser never loads this, nor the

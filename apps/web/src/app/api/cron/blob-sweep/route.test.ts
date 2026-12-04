@@ -313,6 +313,41 @@ describeWithDb("GET /api/cron/blob-sweep", {}, (suite) => {
     expect(del.mock.calls.flatMap((call) => call.arguments[0])).not.toContain(avatarUrl);
   });
 
+  // A PDF's first page is not an attachment either: the uploader's browser
+  // draws it, and only attachments.preview_url points at it.
+  it("keeps a blob a PDF's first-page picture points at", async () => {
+    list.mock.resetCalls();
+    del.mock.resetCalls();
+
+    const store = "https://abc123.public.blob.vercel-storage.com";
+    const pdfUrl = `${store}/uploads/u1/rules.pdf`;
+    const pageUrl = `${store}/uploads/u1/previews/rules.webp`;
+    const old = new Date(Date.now() - GRACE_MS - 60 * 60 * 1000);
+    // The story's own, as a PDF always is.
+    await insertAttachment({
+      idStory: storyId,
+      status: "READY",
+      url: pdfUrl,
+      isUploaded: true,
+      contentType: "application/pdf",
+      storyResource: true,
+      previewUrl: pageUrl,
+      idCreatedByUser: FIXTURE_USER,
+    });
+    list.mock.mockImplementation(async () => ({
+      blobs: [
+        { url: pdfUrl, uploadedAt: old },
+        { url: pageUrl, uploadedAt: old },
+      ],
+      cursor: undefined,
+    }));
+
+    const response = await GET(request("Bearer s3cret"));
+
+    expect(response.status).toBe(200);
+    expect(del.mock.calls.flatMap((call) => call.arguments[0])).not.toContain(pageUrl);
+  });
+
   // A players' copy is not an attachment either: the server renders it from
   // an annotated picture's drawing, and only attachment_annotations.player_url
   // points at it.

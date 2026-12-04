@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRight, Recycle, Trash2 } from "lucide-react";
-import type { Attachment } from "@/lib/attachments";
+import { isPdf, type Attachment } from "@/lib/attachments";
 import { attachmentLabel, RUN_LIST_SIZE, sortAttachments, type AttachmentSort } from "@/lib/run";
 import type { LibraryItem } from "@/lib/scene-elements";
 import {
@@ -200,7 +200,13 @@ export function RunAttachments({
         setAnnotated,
         setPicture,
       }) => {
-        const shown = sortAttachments(rows, sort).slice(0, RUN_LIST_SIZE);
+        // The story's PDFs are left out: they are read from the header's
+        // resources menu, and nothing here (a scene, a cover, a preview)
+        // takes one.
+        const shown = sortAttachments(
+          rows.filter((row) => !isPdf(row)),
+          sort,
+        ).slice(0, RUN_LIST_SIZE);
         const byKey = new Map(shown.map((row) => [`ATTACHMENT:${row.idAttachment}`, row]));
 
         const moves: MoveContext = {

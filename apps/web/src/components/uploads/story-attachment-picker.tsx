@@ -15,7 +15,12 @@ import {
   Text,
 } from "@chakra-ui/react";
 import { Search } from "lucide-react";
-import { ATTACH_HOLDER_NOUNS, type AttachHolderKind, type Attachment } from "@/lib/attachments";
+import {
+  ATTACH_HOLDER_NOUNS,
+  isPdf,
+  type AttachHolderKind,
+  type Attachment,
+} from "@/lib/attachments";
 import { FormError } from "@/components/forms/form-error";
 import { sa_attachToHolder, sa_listAttachments } from "./actions";
 import { useAttachmentSearch } from "./use-attachment-search";
@@ -35,10 +40,11 @@ type Props = {
   defaultOpen?: boolean;
 };
 
-// What can be attached: the story's pictures that have something to show.
-// The action applies the same rule again.
+// What can be attached: the story's pictures that have something to show,
+// and not its PDFs, which are resources to read rather than pictures. The
+// action applies the same rules again.
 const pickable = (rows: Attachment[]) =>
-  rows.filter((row) => row.status === "READY" && row.url !== null);
+  rows.filter((row) => row.status === "READY" && row.url !== null && !isPdf(row));
 
 /**
  * A fold that offers a story's own attachments to one of its holders: a

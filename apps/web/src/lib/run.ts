@@ -187,7 +187,7 @@ export type ElementPanelDetail = { element: ElementDetail; link: SceneLink | nul
  * What an attachment is called in a list: its file name, else the last part
  * of its address (a typed link has no file name), else a plain word.
  */
-export function attachmentLabel(attachment: Attachment): string {
+export function attachmentLabel(attachment: Pick<Attachment, "fileName" | "url">): string {
   if (attachment.fileName) return attachment.fileName;
   if (attachment.url) {
     try {

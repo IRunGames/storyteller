@@ -35,10 +35,7 @@ export const cardRollSchema = z
       .string()
       .trim()
       .min(1, "Name the roll.")
-      .max(
-        MAX_ROLL_LABEL,
-        `Keep the label under ${MAX_ROLL_LABEL} characters.`,
-      ),
+      .max(MAX_ROLL_LABEL, `Keep the label under ${MAX_ROLL_LABEL} characters.`),
     dice: z
       .string()
       .trim()
@@ -52,10 +49,7 @@ export const cardRollSchema = z
         }
         return dice;
       }),
-    stat: z.union([
-      z.literal(""),
-      z.string().regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/),
-    ]),
+    stat: z.union([z.literal(""), z.string().regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/)]),
   })
   .superRefine((roll, context) => {
     if (roll.dice === "" && roll.stat === "") {
@@ -105,10 +99,7 @@ export const statBlockNeedSchema = z.object({
 
 export const statBlockNeedsSchema = z
   .array(statBlockNeedSchema)
-  .max(
-    MAX_STAT_BLOCK_NEEDS,
-    `Keep a deck to ${MAX_STAT_BLOCK_NEEDS} stat blocks.`,
-  )
+  .max(MAX_STAT_BLOCK_NEEDS, `Keep a deck to ${MAX_STAT_BLOCK_NEEDS} stat blocks.`)
   .superRefine((needs, context) => {
     const seen = new Set<string>();
     needs.forEach((need, index) => {
@@ -159,16 +150,10 @@ function yieldsOf(stat: StatDefinition): "dice" | "number" | null {
     case "display":
       return canRoll(stat) ? "number" : null;
     case "rack":
-      if (
-        stat.rack.some(
-          (entry) => typeof entry === "string" && normalizeDice(entry) !== null,
-        )
-      ) {
+      if (stat.rack.some((entry) => typeof entry === "string" && normalizeDice(entry) !== null)) {
         return "dice";
       }
-      return stat.rack.some((entry) => typeof entry === "number")
-        ? "number"
-        : null;
+      return stat.rack.some((entry) => typeof entry === "number") ? "number" : null;
   }
 }
 
@@ -214,17 +199,11 @@ export function rollProblems(
     const [group] = roll.stat.split(".");
     const need = needs.find((candidate) => candidate.group === group);
     if (!need) {
-      errors[`rolls.${index}.stat`] =
-        "Pick a stat of a stat block this deck needs, or none.";
+      errors[`rolls.${index}.stat`] = "Pick a stat of a stat block this deck needs, or none.";
       return;
     }
     const choice = need.stats?.find((candidate) => candidate.ref === roll.stat);
-    if (
-      roll.dice === "" &&
-      choice &&
-      choice.yields === "number" &&
-      choice.die === ""
-    ) {
+    if (roll.dice === "" && choice && choice.yields === "number" && choice.die === "") {
       errors[`rolls.${index}.dice`] =
         `${choice.statLabel} has no die of its own, so give the roll dice.`;
     }
@@ -246,10 +225,7 @@ export type RollStat =
 /** How a stat adds to a roll, from the stat as the holder's block shows it; null for nothing. */
 function givenBy(
   stat: EvaluatedStat,
-):
-  | { kind: "number"; value: number; die: string }
-  | { kind: "dice"; dice: string }
-  | null {
+): { kind: "number"; value: number; die: string } | { kind: "dice"; dice: string } | null {
   const { value } = stat;
   const hasDie = stat.type === "dice" || stat.type === "rack";
   if (hasDie && typeof value === "string") {
@@ -292,13 +268,10 @@ export function rollStatFrom(
   };
   if (!definition || !needs.includes(group) || !block) return missing;
   if (block[group] === undefined) return missing;
-  const evaluated = evaluateStatBlock(
-    definition,
-    tidyStatBlock(definition, block),
-  ).find((candidate) => candidate.name === group);
-  const stats = evaluated?.rows.length
-    ? evaluated.rows[0].stats
-    : evaluated?.stats;
+  const evaluated = evaluateStatBlock(definition, tidyStatBlock(definition, block)).find(
+    (candidate) => candidate.name === group,
+  );
+  const stats = evaluated?.rows.length ? evaluated.rows[0].stats : evaluated?.stats;
   const found = stats?.find((candidate) => candidate.name === name);
   const given = found ? givenBy(found) : null;
   if (!found || !given) return missing;
@@ -307,12 +280,10 @@ export function rollStatFrom(
 
 /** `dice` with a modifier added to it: "1d6+1" and 3 make "1d6+4". */
 function addModifier(dice: string, bonus: number): string {
-  const [, count, sides, sign, amount] =
-    /^(\d+)d(\d+)(?:([+-])(\d+))?$/.exec(dice) ?? [];
+  const [, count, sides, sign, amount] = /^(\d+)d(\d+)(?:([+-])(\d+))?$/.exec(dice) ?? [];
   if (!count) return dice;
   const total = (sign === "-" ? -1 : 1) * Number(amount ?? 0) + bonus;
-  const modifier =
-    total === 0 ? "" : `${total < 0 ? "-" : "+"}${Math.abs(total)}`;
+  const modifier = total === 0 ? "" : `${total < 0 ? "-" : "+"}${Math.abs(total)}`;
   return `${count}d${sides}${modifier}`;
 }
 
@@ -360,9 +331,7 @@ export function cardRollLabel(
 
 /** The refusal when a roll has nothing to roll. */
 export function nothingToRoll(stat: RollStat): string {
-  return stat.kind === "missing"
-    ? `There is nothing to roll: no ${stat.label}.`
-    : NOTHING_TO_ROLL;
+  return stat.kind === "missing" ? `There is nothing to roll: no ${stat.label}.` : NOTHING_TO_ROLL;
 }
 
 /** The need names of the decks that `carried` lacks, each once, in order. */
@@ -370,9 +339,7 @@ export function missingNeeds(
   decks: { statBlockNeeds: StatBlockNeed[] }[],
   carried: string[],
 ): string[] {
-  const names = decks.flatMap((deck) =>
-    deck.statBlockNeeds.map((need) => need.group),
-  );
+  const names = decks.flatMap((deck) => deck.statBlockNeeds.map((need) => need.group));
   return [...new Set(names)].filter((name) => !carried.includes(name));
 }
 

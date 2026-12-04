@@ -4,8 +4,16 @@ import { useRef } from "react";
 import { upload } from "@vercel/blob/client";
 import { useFileUpload } from "@chakra-ui/react";
 import { useUser } from "@/components/auth/user-provider";
-import type { Attachment, AttachmentKind } from "@/lib/attachments";
-import { ALLOWED_IMAGE_TYPES, MAX_IMAGE_BYTES, uploadPrefix } from "@/lib/image-uploads";
+import { PDF_CONTENT_TYPE, type Attachment, type AttachmentKind } from "@/lib/attachments";
+import {
+  ALLOWED_IMAGE_TYPES,
+  MAX_IMAGE_BYTES,
+  MAX_PDF_BYTES,
+  previewPrefix,
+  uploadPrefix,
+} from "@/lib/image-uploads";
+import { renderPdfFirstPage } from "@/lib/pdf-preview";
+import { announceStoryResourcesChanged } from "@/lib/story-resources-events";
 import { toaster } from "@/components/ui/toaster";
 import {
   sa_createAttachment,
@@ -25,15 +33,42 @@ export function justNow(): Pick<Attachment, "createdAt" | "updatedAt"> {
   return { createdAt: now, updatedAt: now };
 }
 
-function rejectionMessage(rejection: { errors: string[] } | undefined): string {
+function rejectionMessage(
+  rejection: { file: File; errors: string[] } | undefined,
+  takesPdfs: boolean,
+): string {
   const errors = rejection?.errors ?? [];
   if (errors.includes("FILE_INVALID_TYPE")) {
-    return "Only PNG, JPEG, WebP or GIF images are accepted.";
+    return takesPdfs
+      ? "Only PNG, JPEG, WebP or GIF images, or PDFs, are accepted."
+      : "Only PNG, JPEG, WebP or GIF images are accepted.";
   }
   if (errors.includes("FILE_TOO_LARGE")) {
-    return "That image is larger than the 10 MB limit.";
+    return rejection?.file.type === PDF_CONTENT_TYPE
+      ? "That PDF is larger than the 50 MB limit."
+      : "That image is larger than the 10 MB limit.";
   }
   return "That file could not be added.";
+}
+
+/**
+ * Uploads a picture of a PDF's first page beside it, for the resources menu
+ * and the card, and gives its address; null when the page could not be drawn
+ * or sent, since a PDF is still worth having without one.
+ */
+async function uploadPdfPreview(file: File, userId: string): Promise<string | null> {
+  try {
+    const picture = await renderPdfFirstPage(file);
+    const name = `${file.name.replace(/\.pdf$/i, "")}.webp`;
+    const blob = await upload(`${previewPrefix(userId)}${name}`, picture, {
+      access: "public",
+      handleUploadUrl: "/api/blob/upload",
+      contentType: "image/webp",
+    });
+    return blob.url;
+  } catch {
+    return null;
+  }
 }
 
 type Options = {
@@ -42,6 +77,11 @@ type Options = {
   rows: AttachmentRows;
   /** The field's own error line, for a failure the user has to act on. */
   setFieldError: (message: string | null) => void;
+  /**
+   * The add controls' error line, under the dropzone: a file refused as it
+   * is picked, or one whose row could not be made.
+   */
+  setAddError: (message: string | null) => void;
 };
 
 /**
@@ -53,7 +93,13 @@ type Options = {
  * for the field's removal, which has to take a row's file and attempt with
  * it and put them back if the delete is refused.
  */
-export function useAttachmentUploads({ kind, idExternal, rows, setFieldError }: Options) {
+export function useAttachmentUploads({
+  kind,
+  idExternal,
+  rows,
+  setFieldError,
+  setAddError,
+}: Options) {
   const { id: userId } = useUser();
   const { rowsRef, commit, addRow, updateRow, removedIds } = rows;
 
@@ -81,14 +127,26 @@ export function useAttachmentUploads({ kind, idExternal, rows, setFieldError }: 
   // that API is only available to a component that owns the machine
   // instance, not to one merely rendering <FileUpload.Root> as a descendant
   // of itself.
+  // The story's own attachments take a PDF as well, up to its own limit;
+  // every other holder's are pictures (sa_createAttachment holds to it).
+  const takesPdfs = kind === "STORY";
   const fileUpload = useFileUpload({
-    accept: [...ALLOWED_IMAGE_TYPES],
-    maxFileSize: MAX_IMAGE_BYTES,
+    accept: takesPdfs ? [...ALLOWED_IMAGE_TYPES, PDF_CONTENT_TYPE] : [...ALLOWED_IMAGE_TYPES],
+    maxFileSize: takesPdfs ? MAX_PDF_BYTES : MAX_IMAGE_BYTES,
+    // One limit is all the machine takes, so a picture is held to its own,
+    // smaller one here where PDFs raise it.
+    validate: (file) =>
+      takesPdfs && file.type !== PDF_CONTENT_TYPE && file.size > MAX_IMAGE_BYTES
+        ? ["FILE_TOO_LARGE"]
+        : null,
     // No ceiling on how many a holder carries. zag's own default is one
     // file, so a list has to say so.
     maxFiles: Infinity,
-    onFileAccept: (details) => handleFilesAccepted(details.files),
-    onFileReject: (details) => setFieldError(rejectionMessage(details.files[0])),
+    onFileAccept: (details) => {
+      setAddError(null);
+      handleFilesAccepted(details.files);
+    },
+    onFileReject: (details) => setAddError(rejectionMessage(details.files[0], takesPdfs)),
   });
 
   function beginAttempt(id: number): number {
@@ -103,15 +161,22 @@ export function useAttachmentUploads({ kind, idExternal, rows, setFieldError }: 
 
   async function runUpload(id: number, file: File) {
     const ticket = beginAttempt(id);
+    const pdf = file.type === PDF_CONTENT_TYPE;
     try {
       const blob = await upload(`${uploadPrefix(userId)}${file.name}`, file, {
         access: "public",
         handleUploadUrl: "/api/blob/upload",
       });
       if (!isCurrentAttempt(id, ticket)) return;
-      await sa_markAttachmentReady(id, blob.url);
+      // A PDF's first page, drawn and sent once the file itself is safe.
+      const previewUrl = pdf ? await uploadPdfPreview(file, userId) : null;
       if (!isCurrentAttempt(id, ticket)) return;
-      updateRow(id, { status: "READY", url: blob.url });
+      await sa_markAttachmentReady(id, blob.url, previewUrl);
+      if (!isCurrentAttempt(id, ticket)) return;
+      updateRow(id, { status: "READY", url: blob.url, previewUrl });
+      // A PDF is a resource from the start, so the page's resources menu
+      // has one more to list.
+      if (pdf) announceStoryResourcesChanged();
     } catch {
       if (!isCurrentAttempt(id, ticket)) return;
       await discardFailedUpload(id, file);
@@ -179,7 +244,7 @@ export function useAttachmentUploads({ kind, idExternal, rows, setFieldError }: 
       // unhandled rejection in the console the only trace. An expired
       // session, a database failure, or an edit form whose story changed
       // hands since it was opened all land here.
-      setFieldError("That file could not be added. Please try again.");
+      setAddError(`${file.name} could not be added. Please try again.`);
       // Both ledgers were charged for a row that never existed. startedFiles
       // is what stops the same File being uploaded twice, so releasing it
       // lets the user simply pick the file again; zag's own accepted-files
@@ -200,6 +265,9 @@ export function useAttachmentUploads({ kind, idExternal, rows, setFieldError }: 
       url: null,
       isUploaded: true,
       fileName: file.name,
+      contentType: file.type,
+      storyResource: file.type === PDF_CONTENT_TYPE,
+      sharedWithPlayers: false,
       isCover: false,
       tags: [],
       ...justNow(),

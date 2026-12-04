@@ -12,6 +12,7 @@ import { StoryFavoriteButton } from "@/components/stories/story-favorite-button"
 import { StoryPanel } from "./story-panel";
 import { StoryPlayers } from "./story-players";
 import { StoryTitleMenu } from "@/components/stories/story-title-menu";
+import { StoryResourcesMenu } from "@/components/uploads/story-resources-menu";
 import { PlayButton } from "@/components/stories/story-play-button";
 import type { StatusOption } from "@/lib/status";
 import type { StoryStatBlockDefinition } from "./actions";
@@ -100,6 +101,12 @@ export function StoryDetails({
                 PUBLIC
               </Badge>
             )}
+            {/* The story's resources, for its storyteller and its players. */}
+            <StoryResourcesMenu
+              idStory={story.idStory}
+              isStoryteller={story.isOwner}
+              onImage={!!story.imageUrl}
+            />
           </HStack>
         }
         details={

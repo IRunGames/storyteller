@@ -1,8 +1,24 @@
+import { PDF_CONTENT_TYPE } from "./attachments";
+
 /** The content types the upload route issues tokens for, and the only ones the field offers. */
 export const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
 
 /** The largest upload the route will authorise. The field refuses the same size client-side. */
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+/**
+ * The largest PDF the route will authorise: a rulebook or an adventure is
+ * read for its detail, and is often well past a picture's limit.
+ */
+export const MAX_PDF_BYTES = 50 * 1024 * 1024;
+
+/**
+ * Whether an upload's path is a PDF's: the field names an upload after its
+ * file, and the route issues a PDF's token for this content type alone.
+ */
+export function isPdfPath(pathname: string): boolean {
+  return pathname.toLowerCase().endsWith(".pdf");
+}
 
 /** The largest profile picture the route will authorise. The profile card refuses the same size. */
 export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
@@ -31,10 +47,31 @@ export function avatarPrefix(userId: string): string {
 /**
  * The size the route allows for an upload to this path: a profile picture is
  * shown small in a circle and 2 MB is plenty, while an attachment may be a map
- * or a handout someone wants to read the detail of.
+ * or a handout someone wants to read the detail of, and a PDF a whole book.
  */
 export function maxUploadBytes(pathname: string, userId: string): number {
-  return pathname.startsWith(avatarPrefix(userId)) ? MAX_AVATAR_BYTES : MAX_IMAGE_BYTES;
+  if (pathname.startsWith(avatarPrefix(userId))) return MAX_AVATAR_BYTES;
+  return isPdfPath(pathname) ? MAX_PDF_BYTES : MAX_IMAGE_BYTES;
+}
+
+/**
+ * The content types the route allows for an upload to this path: a PDF's
+ * path takes a PDF alone, every other path a picture. A profile picture is
+ * never a PDF.
+ */
+export function allowedUploadTypes(pathname: string, userId: string): string[] {
+  if (!pathname.startsWith(avatarPrefix(userId)) && isPdfPath(pathname)) {
+    return [PDF_CONTENT_TYPE];
+  }
+  return [...ALLOWED_IMAGE_TYPES];
+}
+
+/**
+ * Where the picture of a PDF's first page goes: inside the uploader's own
+ * prefix, so it is theirs to delete, in a folder of its own.
+ */
+export function previewPrefix(userId: string): string {
+  return `${uploadPrefix(userId)}previews/`;
 }
 
 /**

@@ -15,7 +15,7 @@ import {
   Text,
 } from "@chakra-ui/react";
 import { Plus, Search } from "lucide-react";
-import type { Attachment } from "@/lib/attachments";
+import { isPdf, type Attachment } from "@/lib/attachments";
 import { attachmentLabel } from "@/lib/run";
 import { sa_listAttachments } from "@/components/uploads/actions";
 import { sa_setElementImage } from "@/components/elements/actions";
@@ -177,8 +177,9 @@ export function RunElementImagePicker({
   // Every match, in a list that scrolls, rather than the library's first
   // ten: a story's pool can run to dozens, and a picture past the cut was
   // nowhere to be found unless the storyteller thought to search for it.
+  // A PDF is a resource to read, never an element's picture.
   const shown = (rows ?? [])
-    .filter((row) => row.status === "READY" && row.url !== null)
+    .filter((row) => row.status === "READY" && row.url !== null && !isPdf(row))
     .filter((row) => ids === null || ids.has(row.idAttachment));
 
   return (

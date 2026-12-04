@@ -14,6 +14,12 @@ type Props = {
    */
   menuTrigger?: string;
   popoverTrigger?: string;
+  /**
+   * The element's own id, when something else finds it by that id: a menu's
+   * item, which its menu looks up as `${menuId}/${value}`. The tooltip's
+   * trigger takes the same id rather than putting its own on the element.
+   */
+  triggerId?: string;
   /** False keeps the tooltip out of the way: a popover that opens upward would sit under it. */
   disabled?: boolean;
   /**
@@ -42,6 +48,7 @@ export function WithTooltip({
   children,
   menuTrigger,
   popoverTrigger,
+  triggerId,
   disabled,
   portalled = true,
 }: Props) {
@@ -52,11 +59,12 @@ export function WithTooltip({
   ) : (
     children
   );
+  const sharedId = menuTrigger ?? popoverTrigger ?? triggerId;
   return (
     <Tooltip.Root
       openDelay={200}
       positioning={{ placement: "top" }}
-      ids={menuTrigger || popoverTrigger ? { trigger: menuTrigger ?? popoverTrigger } : undefined}
+      ids={sharedId ? { trigger: sharedId } : undefined}
       disabled={disabled}
     >
       <Tooltip.Trigger asChild>{trigger}</Tooltip.Trigger>

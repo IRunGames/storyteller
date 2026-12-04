@@ -1,6 +1,6 @@
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { requireAccount, UnauthorizedError } from "@/lib/authorize";
-import { ALLOWED_IMAGE_TYPES, maxUploadBytes, uploadPrefix } from "@/lib/image-uploads";
+import { allowedUploadTypes, maxUploadBytes, uploadPrefix } from "@/lib/image-uploads";
 
 /**
  * A refusal the route composed itself, so its message may be shown to the
@@ -44,9 +44,11 @@ export async function POST(request: Request): Promise<Response> {
         }
 
         return {
-          allowedContentTypes: [...ALLOWED_IMAGE_TYPES],
-          // A profile picture is held to a smaller size than an attachment;
-          // the pathname is already proven to be under this user's prefix.
+          // A PDF's path takes a PDF alone, any other a picture; a profile
+          // picture is held to a smaller size than an attachment, and a PDF
+          // to a larger one. The pathname is already proven to be under this
+          // user's prefix.
+          allowedContentTypes: allowedUploadTypes(pathname, user.id),
           maximumSizeInBytes: maxUploadBytes(pathname, user.id),
           addRandomSuffix: true,
         };

@@ -17,6 +17,14 @@ type Props = {
   onUrlChange: (value: string) => void;
   /** Add link, or Enter in the box, with something typed. */
   onAddLink: () => void;
+  /** The dropzone takes PDFs as well as images: the story's own attachments. */
+  takesPdfs?: boolean;
+  /**
+   * Why the last link or file could not be added, said under the dropzone,
+   * where the person adding it is looking, rather than at the foot of the
+   * field under every card.
+   */
+  error?: string | null;
 };
 
 /**
@@ -24,7 +32,15 @@ type Props = {
  * an attachment is added. Drawn below where the field starts, or wherever
  * the page asked for them (the field's addTarget).
  */
-export function AttachmentAddControls({ id, fileUpload, urlValue, onUrlChange, onAddLink }: Props) {
+export function AttachmentAddControls({
+  id,
+  fileUpload,
+  urlValue,
+  onUrlChange,
+  onAddLink,
+  takesPdfs = false,
+  error = null,
+}: Props) {
   return (
     <Stack id={id} w="full" gap="3">
       <Field.Root w="full">
@@ -60,10 +76,19 @@ export function AttachmentAddControls({ id, fileUpload, urlValue, onUrlChange, o
         <FileUpload.Dropzone w="full" minH="12.8rem">
           <ImageIcon size={32} />
           <FileUpload.DropzoneContent>
-            <Text>Drag images here or click to browse</Text>
+            <Text>
+              {takesPdfs
+                ? "Drag images or PDFs here or click to browse"
+                : "Drag images here or click to browse"}
+            </Text>
           </FileUpload.DropzoneContent>
         </FileUpload.Dropzone>
       </FileUpload.RootProvider>
+      {error && (
+        <Text role="alert" textStyle="sm" color="fg.error">
+          {error}
+        </Text>
+      )}
     </Stack>
   );
 }

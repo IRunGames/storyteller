@@ -184,6 +184,7 @@ function Areas({
         }}
         onTagsChange={(tags) => view.setTags(row.idAttachment, tags)}
         onFileNameChange={(fileName) => view.setFileName(row.idAttachment, fileName)}
+        onResourceChange={(resource) => view.setResource(row.idAttachment, resource)}
         onAnnotatedChange={
           canAnnotate ? (annotated) => view.setAnnotated(row.idAttachment, annotated) : undefined
         }

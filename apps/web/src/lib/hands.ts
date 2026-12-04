@@ -97,12 +97,8 @@ export function stackTop<T extends { idCard: number }>(cards: T[]): T | null {
 }
 
 /** The selectable cards of a hand's groups, in the order the groups show them. */
-export function trackOrder<T extends { isSelectable: boolean }>(
-  groups: { cards: T[] }[],
-): T[] {
-  return groups.flatMap((group) =>
-    group.cards.filter((card) => card.isSelectable),
-  );
+export function trackOrder<T extends { isSelectable: boolean }>(groups: { cards: T[] }[]): T[] {
+  return groups.flatMap((group) => group.cards.filter((card) => card.isSelectable));
 }
 
 /**

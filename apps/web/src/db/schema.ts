@@ -592,6 +592,14 @@ export const attachments = pgTable("attachments", {
   fileName: text("file_name"),
   contentType: varchar("content_type"),
   byteSize: bigint("byte_size", { mode: "number" }),
+  // A story resource, listed in the story's resources menu; a PDF is made
+  // one as it is uploaded. shared_with_players lets the players see it as
+  // well, and only a resource is shared (attachments_shared_is_resource).
+  // preview_url is a picture of a PDF's first page, drawn at upload.
+  // (db/migrations/20261203230546_add_attachments_story_resources.sql)
+  storyResource: boolean("story_resource").notNull().default(false),
+  sharedWithPlayers: boolean("shared_with_players").notNull().default(false),
+  previewUrl: text("preview_url"),
   // The standard tags feature from _tables: the file's own tags, searched
   // through search_text. Which holder shows the file as its cover is the
   // use's tags, not these.
@@ -682,6 +690,9 @@ export const vAttachmentUses = pgView("v_attachment_uses", {
   fileName: text("file_name"),
   contentType: varchar("content_type"),
   byteSize: bigint("byte_size", { mode: "number" }),
+  storyResource: boolean("story_resource"),
+  sharedWithPlayers: boolean("shared_with_players"),
+  previewUrl: text("preview_url"),
   attachmentTags: text("attachment_tags").array(),
   searchText: text("search_text"),
   uploadingAt: timestamp("uploading_at", { withTimezone: true }),

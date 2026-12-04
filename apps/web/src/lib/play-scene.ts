@@ -123,6 +123,10 @@ export function applyStoryEvent(
       return { scene, refetch: true };
     case "session.updated":
       return { scene, refetch: false };
+    // Read by the table's resources menu (usePlayScene hands it on); the
+    // scene is not what changed.
+    case "resources.changed":
+      return { scene, refetch: false };
     // A pulse is acted on by the table (usePlayScene hands it on), not kept.
     case "scene_element.custom":
       return { scene, refetch: false };

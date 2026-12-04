@@ -50,6 +50,8 @@ const publishSceneElementPictures = mock.fn(
 );
 // A deleted file an element's drawing was on: the element is sent again.
 const publishElementChanged = mock.fn(async (_idStory: number, _idElement: number) => {});
+// A story resource shared, unshared or removed: the tables read theirs again.
+const publishResourcesChanged = mock.fn(async (_idStory: number) => {});
 // del() really would reach Vercel Blob, so it is mocked rather than left to
 // run against a url that is not a real blob.
 const del = mock.fn(async () => {});
@@ -116,7 +118,12 @@ async function usesOf(id: number) {
 describeWithDb("attachment actions", { email: TEST_USER_EMAIL }, (suite) => {
   before(async () => {
     mock.module("@/lib/realtime/publish-scene", {
-      namedExports: { publishSceneElementPictures, publishSceneChanged, publishElementChanged },
+      namedExports: {
+        publishSceneElementPictures,
+        publishSceneChanged,
+        publishElementChanged,
+        publishResourcesChanged,
+      },
     });
     const blobModule: { del: unknown } = requireHere("@vercel/blob");
     originalDel = blobModule.del;
@@ -1525,6 +1532,301 @@ describeWithDb("attachment actions", { email: TEST_USER_EMAIL }, (suite) => {
       expect(await usesOf(file.id)).toHaveLength(1);
       await db.delete(tables.deckCards).where(eq(tables.deckCards.idDeckCard, ownCard));
       expect(await usesOf(file.id)).toEqual([]);
+    });
+  });
+
+  describe("story resources", () => {
+    const store = "https://abc123.public.blob.vercel-storage.com";
+    // A story the test user plays in rather than tells, OTHER_USER's own,
+    // made here and taken away after, so no seeded story is touched.
+    let playedStory = 0;
+
+    before(async () => {
+      [{ id: playedStory }] = await db
+        .insert(tables.stories)
+        .values({ title: "Resources fixture story", idCreatedByUser: OTHER_USER })
+        .returning({ id: tables.stories.idStory });
+      await db.insert(tables.storyPlayers).values({ idStory: playedStory, idUser: testUser });
+    });
+
+    after(async () => {
+      if (!playedStory) return;
+      await db.delete(tables.attachments).where(eq(tables.attachments.idStory, playedStory));
+      await db.delete(tables.storyPlayers).where(eq(tables.storyPlayers.idStory, playedStory));
+      await db.delete(tables.stories).where(eq(tables.stories.idStory, playedStory));
+    });
+
+    const resourceOf = async (id: number) =>
+      (
+        await db
+          .select({
+            storyResource: tables.attachments.storyResource,
+            sharedWithPlayers: tables.attachments.sharedWithPlayers,
+            previewUrl: tables.attachments.previewUrl,
+          })
+          .from(tables.attachments)
+          .where(eq(tables.attachments.idAttachment, id))
+      )[0];
+
+    it("makes an uploaded PDF a resource of the story's own, not shared, and keeps it out of a scene", async () => {
+      const pdf = await actions.sa_createAttachment({
+        kind: "STORY",
+        idExternal: storyId,
+        fileName: "Rules.pdf",
+        contentType: "application/pdf",
+        byteSize: 1000,
+      });
+      created.push(pdf.idAttachment);
+      expect(await resourceOf(pdf.idAttachment)).toEqual({
+        storyResource: true,
+        sharedWithPlayers: false,
+        previewUrl: null,
+      });
+
+      await expect(
+        actions.sa_createAttachment({
+          kind: "STORY_SCENE",
+          idExternal: sceneId,
+          fileName: "Rules.pdf",
+          contentType: "application/pdf",
+        }),
+      ).rejects.toThrow("Only a picture can be added here.");
+
+      // A picture is not a resource until its storyteller says.
+      const picture = await actions.sa_createAttachment({
+        kind: "STORY",
+        idExternal: storyId,
+        fileName: "map.png",
+        contentType: "image/png",
+      });
+      created.push(picture.idAttachment);
+      expect((await resourceOf(picture.idAttachment)).storyResource).toBe(false);
+    });
+
+    it("stores a PDF's first-page picture as it is marked ready, only from the caller's own uploads", async () => {
+      const pdf = await actions.sa_createAttachment({
+        kind: "STORY",
+        idExternal: storyId,
+        fileName: "Module.pdf",
+        contentType: "application/pdf",
+      });
+      created.push(pdf.idAttachment);
+      const url = `${store}/uploads/${testUser}/Module-x.pdf`;
+      const preview = `${store}/uploads/${testUser}/previews/Module-x.webp`;
+
+      await expect(
+        actions.sa_markAttachmentReady(
+          pdf.idAttachment,
+          url,
+          `${store}/uploads/${OTHER_USER}/previews/theirs.webp`,
+        ),
+      ).rejects.toThrow("That preview does not belong to you.");
+      await actions.sa_markAttachmentReady(pdf.idAttachment, url, preview);
+
+      expect((await resourceOf(pdf.idAttachment)).previewUrl).toBe(preview);
+      const listed = (await actions.sa_listAttachments("STORY", storyId)).find(
+        (row) => row.idAttachment === pdf.idAttachment,
+      );
+      expect(listed).toMatchObject({
+        contentType: "application/pdf",
+        storyResource: true,
+        sharedWithPlayers: false,
+        previewUrl: preview,
+      });
+
+      // Deleted, its picture goes with it.
+      del.mock.resetCalls();
+      await actions.sa_deleteAttachment(pdf.idAttachment);
+      expect(del.mock.calls.flatMap((call) => call.arguments)).toEqual([url, preview]);
+    });
+
+    it("never makes a PDF a cover or one of a holder's pictures", async () => {
+      const pdf = await insertAttachment({
+        idStory: storyId,
+        status: "READY",
+        url: `${store}/uploads/${testUser}/cover-try.pdf`,
+        isUploaded: true,
+        contentType: "application/pdf",
+        storyResource: true,
+        idCreatedByUser: testUser,
+      });
+
+      await expect(actions.sa_setAttachmentCover("STORY", storyId, pdf.id, true)).rejects.toThrow(
+        "A PDF cannot be a cover",
+      );
+      expect(await actions.sa_attachToHolder("STORY_SCENE", sceneId, [pdf.id])).toEqual({
+        ok: true,
+        attached: [],
+      });
+      expect((await actions.sa_attachAsCover("STORY_SCENE", sceneId, pdf.id)).ok).toBe(false);
+      expect(await usesOf(pdf.id)).toEqual([]);
+    });
+
+    it("lets the storyteller list a file and share it, and shares only a resource", async () => {
+      const picture = await insertAttachment({
+        idStory: storyId,
+        status: "READY",
+        url: "https://x/handout.png",
+        idCreatedByUser: testUser,
+      });
+      publishResourcesChanged.mock.resetCalls();
+
+      await actions.sa_setAttachmentResource(picture.id, {
+        storyResource: true,
+        sharedWithPlayers: true,
+      });
+      expect(await resourceOf(picture.id)).toMatchObject({
+        storyResource: true,
+        sharedWithPlayers: true,
+      });
+      // Off the list is off the players' too, whatever the second box said.
+      await actions.sa_setAttachmentResource(picture.id, {
+        storyResource: false,
+        sharedWithPlayers: true,
+      });
+      expect(await resourceOf(picture.id)).toMatchObject({
+        storyResource: false,
+        sharedWithPlayers: false,
+      });
+      expect(publishResourcesChanged.mock.calls.map((call) => call.arguments)).toEqual([
+        [storyId],
+        [storyId],
+      ]);
+    });
+
+    it("refuses the boxes on a story the caller does not tell", async () => {
+      const theirs = await insertAttachment({
+        idStory: playedStory,
+        status: "READY",
+        url: "https://x/their-handout.png",
+        idCreatedByUser: OTHER_USER,
+      });
+      await expect(
+        actions.sa_setAttachmentResource(theirs.id, {
+          storyResource: true,
+          sharedWithPlayers: true,
+        }),
+      ).rejects.toThrow("Attachment not found");
+      expect((await resourceOf(theirs.id)).storyResource).toBe(false);
+    });
+
+    it("lists every finished resource by name for the storyteller, marking the shared ones", async () => {
+      const zine = await insertAttachment({
+        idStory: storyId,
+        status: "READY",
+        url: `${store}/uploads/${testUser}/zine.pdf`,
+        fileName: "Zine.pdf",
+        isUploaded: true,
+        contentType: "application/pdf",
+        previewUrl: `${store}/uploads/${testUser}/previews/zine.webp`,
+        storyResource: true,
+        idCreatedByUser: testUser,
+      });
+      const atlas = await insertAttachment({
+        idStory: storyId,
+        status: "READY",
+        url: "https://x/atlas.png",
+        fileName: "Atlas.png",
+        storyResource: true,
+        sharedWithPlayers: true,
+        idCreatedByUser: testUser,
+      });
+      await insertAttachment({
+        idStory: storyId,
+        status: "UPLOADING",
+        fileName: "Unfinished.pdf",
+        contentType: "application/pdf",
+        storyResource: true,
+        idCreatedByUser: testUser,
+      });
+
+      const listed = (await actions.sa_listStoryResources(storyId)).filter((resource) =>
+        [zine.id, atlas.id].includes(resource.idAttachment),
+      );
+      expect(listed).toEqual([
+        {
+          idAttachment: atlas.id,
+          name: "Atlas.png",
+          url: "https://x/atlas.png",
+          previewUrl: "https://x/atlas.png",
+          isPdf: false,
+          sharedWithPlayers: true,
+        },
+        {
+          idAttachment: zine.id,
+          name: "Zine.pdf",
+          url: `${store}/uploads/${testUser}/zine.pdf`,
+          previewUrl: `${store}/uploads/${testUser}/previews/zine.webp`,
+          isPdf: true,
+          sharedWithPlayers: false,
+        },
+      ]);
+      expect(
+        (await actions.sa_listStoryResources(storyId)).some((r) => r.name === "Unfinished.pdf"),
+      ).toBe(false);
+    });
+
+    it("gives a player only the shared ones, a fogged picture as its players' copy or not at all", async () => {
+      const kept = await insertAttachment({
+        idStory: playedStory,
+        status: "READY",
+        url: "https://x/module.pdf",
+        fileName: "Module.pdf",
+        contentType: "application/pdf",
+        storyResource: true,
+        idCreatedByUser: OTHER_USER,
+      });
+      const shared = await insertAttachment({
+        idStory: playedStory,
+        status: "READY",
+        url: "https://x/rules.pdf",
+        fileName: "Rules.pdf",
+        contentType: "application/pdf",
+        storyResource: true,
+        sharedWithPlayers: true,
+        idCreatedByUser: OTHER_USER,
+      });
+      const fogged = await insertAttachment({
+        idStory: playedStory,
+        status: "READY",
+        url: "https://x/dungeon.png",
+        fileName: "Dungeon.png",
+        storyResource: true,
+        sharedWithPlayers: true,
+        idCreatedByUser: OTHER_USER,
+      });
+      const drawing = { width: 10, height: 10, idCreatedByUser: OTHER_USER };
+      await db.insert(tables.attachmentAnnotations).values({
+        ...drawing,
+        idAttachment: fogged.id,
+        playerUrl: "https://x/dungeon-players.webp",
+      });
+      const undrawn = await insertAttachment({
+        idStory: playedStory,
+        status: "READY",
+        url: "https://x/secret.png",
+        fileName: "Secret.png",
+        storyResource: true,
+        sharedWithPlayers: true,
+        idCreatedByUser: OTHER_USER,
+      });
+      // Annotated, but its players' copy not drawn yet.
+      await db
+        .insert(tables.attachmentAnnotations)
+        .values({ ...drawing, idAttachment: undrawn.id });
+
+      const listed = await actions.sa_listStoryResources(playedStory);
+      expect(listed.map((resource) => [resource.name, resource.url])).toEqual([
+        ["Dungeon.png", "https://x/dungeon-players.webp"],
+        ["Rules.pdf", "https://x/rules.pdf"],
+      ]);
+      expect(listed.map((resource) => resource.idAttachment)).not.toContain(kept.id);
+      expect(listed.map((resource) => resource.idAttachment)).toContain(shared.id);
+    });
+
+    it("gives no one else any", async () => {
+      expect(await actions.sa_listStoryResources(OTHER_STORY_ID)).toEqual([]);
+      expect(await actions.sa_listStoryResources(-999999)).toEqual([]);
     });
   });
 });
