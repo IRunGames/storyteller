@@ -9,7 +9,7 @@ import { after, before, it } from "node:test";
 import { expect } from "expect";
 import { setTimeout as delay } from "node:timers/promises";
 import { eq, inArray, sql } from "drizzle-orm";
-import { HAND_FOLLOWS_TEMPLATE, SCENE_COMPLETE } from "@/lib/messages";
+import { SCENE_COMPLETE } from "@/lib/messages";
 import { SCENE_LOCKED_STATUS } from "@/lib/status";
 import { describeWithDb, type Db, type Tables } from "@/test/db-suite";
 import { mockPublishing, publishMocks } from "@/test/scene-fixtures";
@@ -732,6 +732,24 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
     });
   });
 
+  it("draws from another of the story's decks when one is named, and never another story's", async () => {
+    const supply = await dealDeck("SUPPLY", [{ title: "Rope", copies: null }]);
+    // A hand with no home deck of its own draws from the deck named.
+    const bare = await make({ idElement: myElement }, "Fixture draw named deck");
+    const r = await actions.sa_drawCards(bare.idHand, {
+      count: 2,
+      tag: null,
+      idDeck: supply.idDeck,
+    });
+    expect(r.ok && [r.drawn, r.short]).toEqual([2, 0]);
+    const rope = supply.deckCards[0].idDeckCard;
+    expect((await cardsOf(bare.idHand)).map((c) => c.idDeckCard)).toEqual([rope, rope]);
+    expect(
+      await actions.sa_drawCards(bare.idHand, { count: 1, tag: null, idDeck: foreignDeck }),
+    ).toEqual({ ok: false, error: "That deck is not in play in this story." });
+    expect(await cardsOf(bare.idHand)).toHaveLength(2);
+  });
+
   it("a pick list carries each card's search text, its properties' values included", async () => {
     const d = await dealDeck("SUPPLY", [{ title: "Pick Searched", copies: 2 }]);
     await db
@@ -1387,20 +1405,47 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
     return idHandTemplate;
   }
 
-  it("sa_saveHand refuses a hand that follows a template", async () => {
+  it("sa_saveHand gives a template's hand a layout of its own, which the template then leaves", async () => {
+    const { followTemplates } = await import("@/db/hand-writes");
     const kit = await activeKit("grid");
-    await follow(kit);
+    const idHandTemplate = await follow(kit);
+    // Only the layout is taken: the name and deck stay the template's.
     const saved = await actions.sa_saveHand({
       owner: { idElement: myElement },
       idHand: kit.hand.idHand,
-      ...fields("Fixture renamed", { idDeck: kit.hand.idDeck }),
+      ...fields("Fixture renamed", { idDeck: null, layout: "stack" }),
     });
-    expect(saved).toEqual({ ok: false, errors: { root: HAND_FOLLOWS_TEMPLATE } });
-    const [row] = await db
-      .select({ name: tables.hands.name })
-      .from(tables.hands)
-      .where(eq(tables.hands.idHand, kit.hand.idHand));
-    expect(row.name).toBe(kit.hand.name);
+    expect(saved).toMatchObject({
+      ok: true,
+      hand: {
+        name: kit.hand.name,
+        idDeck: kit.hand.idDeck,
+        layout: "stack",
+        state: "closed",
+        template: { idHandTemplate, layout: "grid" },
+      },
+    });
+
+    // The template renamed and made a Row: the name follows, the layout stays.
+    const rewrite = async (idHandType: number) => {
+      await db
+        .update(tables.handTemplates)
+        .set({ name: "Fixture template", idHandType })
+        .where(eq(tables.handTemplates.idHandTemplate, idHandTemplate));
+      await db.transaction((tx) => followTemplates(tx, owner, myStory, [idHandTemplate]));
+      return (await actions.sa_listHands({ idElement: myElement }))?.find(
+        (hand) => hand.idHand === kit.hand.idHand,
+      );
+    };
+    expect(await rewrite(-2)).toMatchObject({ name: "Fixture template", layout: "stack" });
+
+    // Given the template's layout again, it follows the template's again.
+    await actions.sa_saveHand({
+      owner: { idElement: myElement },
+      idHand: kit.hand.idHand,
+      ...fields("Fixture template", { idDeck: kit.hand.idDeck, layout: "block" }),
+    });
+    expect(await rewrite(-1)).toMatchObject({ layout: "grid" });
   });
 
   it("sa_listHands answers a template-made hand's template", async () => {
@@ -1410,6 +1455,7 @@ describeWithDb("hand actions", { email: OWNER_EMAIL }, (suite) => {
     expect(listed?.find((hand) => hand.idHand === kit.hand.idHand)?.template).toEqual({
       idHandTemplate,
       name: "Spells",
+      layout: "grid",
     });
     const ordinary = await make({ idElement: myElement }, "Fixture ordinary");
     expect(ordinary.template).toBeNull();

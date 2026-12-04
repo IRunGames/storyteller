@@ -136,6 +136,7 @@ describe("HandView", () => {
 
   beforeEach(() => {
     for (const fn of [
+      sa_saveHand,
       sa_setHandState,
       sa_drawCards,
       sa_setCardTapped,
@@ -311,7 +312,7 @@ describe("HandView", () => {
     expect(sa_setHandState.mock.calls).toHaveLength(0);
   });
 
-  it("shows no buttons when the viewer cannot edit", () => {
+  it("shows no buttons that change the hand when the viewer cannot edit", () => {
     renderHand(
       hand({
         canEdit: false,
@@ -319,7 +320,91 @@ describe("HandView", () => {
       }),
     );
     expect(screen.getByText("Alpha")).toBeDefined();
-    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    // Only the Grid's own view of its cards, which changes nothing.
+    expect(
+      screen.queryAllByRole("button").map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Show the titles only"]);
+    expect(screen.queryByRole("textbox", { name: "Hand name" })).toBeNull();
+  });
+
+  it("folds a Grid hand's cards to their titles under their headings, each with its card a press away, and opens them again", async () => {
+    const grouped: HandDeck = { ...home, order: { ...home.order, groupBy: ["property:level"] } };
+    renderHand(
+      hand({
+        decks: [grouped],
+        cards: [
+          card({ idCard: 1, title: "Fireball", properties: { level: 3 } }),
+          card({ idCard: 2, title: "Sleep", properties: { level: 1 }, kind: "TAPPABLE" }),
+        ],
+      }),
+    );
+    expect(screen.getByRole("group", { name: "Fireball" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show the titles only" }));
+    // The cards and their buttons go; the titles stay, under the same headings.
+    expect(screen.queryByRole("group", { name: "Fireball" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
+    const titles = screen
+      .getAllByRole("group")
+      .filter((group) => /level/i.test(group.getAttribute("aria-label") ?? ""));
+    expect(titles.map((group) => within(group).getByText(/Fireball|Sleep/).textContent)).toEqual([
+      "Sleep",
+      "Fireball",
+    ]);
+    // Each title's info button shows its card.
+    await userEvent.click(screen.getByRole("button", { name: "Preview Fireball" }));
+    expect(await screen.findByRole("dialog", { name: "Fireball" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+
+    await userEvent.click(screen.getByRole("button", { name: "Show the cards" }));
+    expect(screen.getByRole("group", { name: "Fireball" })).toBeInTheDocument();
+  });
+
+  it("opens a Grid hand on its titles where asked, its cards a press away", async () => {
+    renderWithProviders(
+      <HandView
+        hand={hand({ cards: [card({ title: "Fireball" })] })}
+        idStory={3}
+        onChanged={() => {}}
+        onDeleted={() => {}}
+        startTitlesOnly
+      />,
+    );
+    expect(screen.queryByRole("group", { name: "Fireball" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Preview Fireball" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show the cards" }));
+    expect(screen.getByRole("group", { name: "Fireball" })).toBeInTheDocument();
+  });
+
+  it("renames a hand in place, keeping its other settings", async () => {
+    const onChanged = renderHand(hand({ cards: [card()] }));
+    sa_saveHand.mock.mockImplementationOnce(async () =>
+      ok(hand({ name: "Spells", cards: [card()] })),
+    );
+    await userEvent.click(screen.getByText("Spell hand"));
+    const input = screen.getByRole("textbox", { name: "Hand name" });
+    await userEvent.clear(input);
+    await userEvent.type(input, "Spells{Enter}");
+    await waitFor(() => expect(sa_saveHand.mock.callCount()).toBe(1));
+    expect(sa_saveHand.mock.calls[0].arguments[0]).toMatchObject({
+      idHand: 10,
+      name: "Spells",
+      layout: "grid",
+      idDeck: 1,
+      slots: [],
+    });
+    await waitFor(() => expect(onChanged.mock.callCount()).toBe(1));
+    expect(onChanged.mock.calls[0].arguments[0].name).toBe("Spells");
+  });
+
+  it("offers no renaming for a hand that follows a hand template", async () => {
+    renderHand(
+      hand({
+        cards: [card()],
+        template: { idHandTemplate: 21, name: "Spells", layout: "grid" },
+      }),
+    );
+    await userEvent.click(screen.getByText("Spell hand"));
+    expect(screen.queryByRole("textbox", { name: "Hand name" })).toBeNull();
   });
 
   it("Draw sends the count and toasts when the deck ran short", async () => {
@@ -336,7 +421,10 @@ describe("HandView", () => {
     await userEvent.type(count, "3");
     await userEvent.click(within(dialog).getByRole("button", { name: "Draw" }));
     await waitFor(() =>
-      expect(sa_drawCards.mock.calls[0].arguments).toEqual([10, { count: 3, tag: null }]),
+      expect(sa_drawCards.mock.calls[0].arguments).toEqual([
+        10,
+        { count: 3, tag: null, idDeck: 1 },
+      ]),
     );
     await waitFor(() => expect(toasts).toEqual(["Drew 1 of 3: the deck ran out."]));
   });
@@ -364,14 +452,79 @@ describe("HandView", () => {
     await userEvent.selectOptions(within(dialog).getByLabelText("Tag"), "fire");
     await userEvent.click(within(dialog).getByRole("button", { name: "Draw" }));
     await waitFor(() =>
-      expect(sa_drawCards.mock.calls[0].arguments).toEqual([10, { count: 1, tag: "fire" }]),
+      expect(sa_drawCards.mock.calls[0].arguments).toEqual([
+        10,
+        { count: 1, tag: "fire", idDeck: 1 },
+      ]),
     );
     await waitFor(() => expect(toasts).toEqual(["Drew 3 cards."]));
   });
 
-  it("hides Draw without a home deck, and shows Untap all only when a card is tapped", () => {
-    renderHand(hand({ idDeck: null, cards: [card()] }));
-    expect(screen.queryByRole("button", { name: "Draw" })).toBeNull();
+  it("Draw takes from another of the story's decks, with that deck's tags", async () => {
+    // The story's decks as sa_listDecks has them: the hand's own and one more.
+    sa_listDecks.mock.mockImplementationOnce(async () => [
+      { idDeck: 1, name: "Abilities" } as Deck,
+      { idDeck: 5, name: "Armory" } as Deck,
+    ]);
+    sa_getPickList.mock.mockImplementation(async (_id: number, idDeck: number) => ({
+      deck: idDeck === 5 ? { ...home, idDeck: 5, name: "Armory" } : home,
+      deckCards: [
+        {
+          deckCard: card({ id: idDeck === 5 ? 9 : 7, tags: idDeck === 5 ? ["blade"] : ["fire"] }),
+          left: 2,
+        },
+      ],
+      discard: [],
+    }));
+    renderHand(hand());
+    await userEvent.click(screen.getByRole("button", { name: "Draw" }));
+    const dialog = await screen.findByRole("dialog");
+    const deck = within(dialog).getByLabelText("Deck");
+    // The home deck to begin with, its tags offered.
+    expect(deck).toHaveValue("1");
+    await within(dialog).findByRole("option", { name: "fire" });
+    await userEvent.selectOptions(within(dialog).getByLabelText("Tag"), "fire");
+
+    await within(dialog).findByRole("option", { name: "Armory" });
+    await userEvent.selectOptions(deck, "5");
+    // Its own tags, and the tag back to Any.
+    await within(dialog).findByRole("option", { name: "blade" });
+    expect(within(dialog).queryByRole("option", { name: "fire" })).toBeNull();
+    expect(within(dialog).getByLabelText("Tag")).toHaveValue("");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Draw" }));
+    await waitFor(() =>
+      expect(sa_drawCards.mock.calls[0].arguments).toEqual([
+        10,
+        { count: 1, tag: null, idDeck: 5 },
+      ]),
+    );
+  });
+
+  it("offers Draw without a home deck, from the story's first deck", async () => {
+    sa_listDecks.mock.mockImplementationOnce(async () => [{ idDeck: 5, name: "Armory" } as Deck]);
+    renderHand(hand({ idDeck: null, decks: [], cards: [card()] }));
+    await userEvent.click(screen.getByRole("button", { name: "Draw" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByLabelText("Deck")).toHaveValue("5"));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Draw" }));
+    await waitFor(() =>
+      expect(sa_drawCards.mock.calls[0].arguments).toEqual([
+        10,
+        { count: 1, tag: null, idDeck: 5 },
+      ]),
+    );
+  });
+
+  it("says when the story has no deck to draw from", async () => {
+    renderHand(hand({ idDeck: null, decks: [], cards: [card()] }));
+    await userEvent.click(screen.getByRole("button", { name: "Draw" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("This story has no decks yet.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Draw" })).toBeDisabled();
+  });
+
+  it("shows Untap all only when a card is tapped", () => {
+    renderHand(hand({ cards: [card()] }));
     expect(screen.queryByRole("button", { name: "Untap all" })).toBeNull();
   });
 

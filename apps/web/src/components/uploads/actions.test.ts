@@ -1297,13 +1297,15 @@ describeWithDb("attachment actions", { email: TEST_USER_EMAIL }, (suite) => {
         idCreatedByUser: testUser,
       });
       try {
-        // An upload from the element's own pictures is one of them, not its cover.
+        // A link added to the element's own pictures is one of them, and
+        // as its first, its cover.
         const added = await actions.sa_createAttachment({
           kind: "ELEMENT",
           idExternal: idElement,
           url: `${store}/uploads/${testUser}/list-added.png`,
         });
         created.push(added.idAttachment);
+        expect(added.isCover).toBe(true);
         // The story's pictures picked for it join them too.
         expect(await actions.sa_attachToHolder("ELEMENT", idElement, [map.id, tower.id])).toEqual({
           ok: true,
@@ -1344,6 +1346,140 @@ describeWithDb("attachment actions", { email: TEST_USER_EMAIL }, (suite) => {
         await db
           .delete(tables.attachments)
           .where(inArray(tables.attachments.idAttachment, [map.id, tower.id]));
+      }
+    });
+
+    /** The element's pictures, by id, each with whether it is the cover. */
+    async function elementCovers() {
+      return (await actions.sa_listAttachments("ELEMENT", idElement))
+        .map((row) => [row.idAttachment, row.isCover] as const)
+        .sort((a, b) => a[0] - b[0]);
+    }
+
+    it("makes an element's first finished upload its cover, and no later one", async () => {
+      publishElementChanged.mock.resetCalls();
+      const upload = () =>
+        actions.sa_createAttachment({ kind: "ELEMENT", idExternal: idElement, fileName: "a.png" });
+      const first = await upload();
+      const second = await upload();
+      created.push(first.idAttachment, second.idAttachment);
+      expect([first.isCover, second.isCover]).toEqual([false, false]);
+
+      // Whichever finishes first is the first picture.
+      const ready = (id: number) =>
+        actions.sa_markAttachmentReady(id, `${store}/uploads/${testUser}/first-${id}.png`);
+      expect(await ready(second.idAttachment)).toEqual({ isCover: true });
+      expect(await ready(first.idAttachment)).toEqual({ isCover: false });
+      expect(await elementCovers()).toEqual([
+        [first.idAttachment, false],
+        [second.idAttachment, true],
+      ]);
+      expect(publishElementChanged.mock.calls.map((call) => call.arguments)).toEqual([
+        [storyId, idElement],
+      ]);
+    });
+
+    it("makes one of two uploads finishing at once the cover", async () => {
+      const upload = () =>
+        actions.sa_createAttachment({ kind: "ELEMENT", idExternal: idElement, fileName: "b.png" });
+      const [one, two] = [await upload(), await upload()];
+      created.push(one.idAttachment, two.idAttachment);
+      const ready = (id: number) =>
+        actions.sa_markAttachmentReady(id, `${store}/uploads/${testUser}/race-${id}.png`);
+      const results = await Promise.all([ready(one.idAttachment), ready(two.idAttachment)]);
+      expect(results.filter((result) => result.isCover)).toHaveLength(1);
+      expect((await elementCovers()).filter(([, isCover]) => isCover)).toHaveLength(1);
+    });
+
+    it("makes the first of the story's pictures given to an element its cover", async () => {
+      const picture = (name: string) =>
+        insertAttachment({
+          idStory: storyId,
+          status: "READY",
+          url: `${store}/uploads/${testUser}/${name}.png`,
+          isUploaded: true,
+          idCreatedByUser: testUser,
+        });
+      const [map, tower, gate] = [
+        await picture("pick-map"),
+        await picture("pick-tower"),
+        await picture("pick-gate"),
+      ];
+      try {
+        // As they were picked, not as they are numbered.
+        expect(await actions.sa_attachToHolder("ELEMENT", idElement, [tower.id, map.id])).toEqual({
+          ok: true,
+          attached: [tower.id, map.id],
+        });
+        expect(await actions.sa_attachToHolder("ELEMENT", idElement, [gate.id])).toMatchObject({
+          ok: true,
+        });
+        expect(await elementCovers()).toEqual([
+          [map.id, false],
+          [tower.id, true],
+          [gate.id, false],
+        ]);
+      } finally {
+        await db
+          .delete(tables.attachments)
+          .where(inArray(tables.attachments.idAttachment, [map.id, tower.id, gate.id]));
+      }
+    });
+
+    it("leaves an element with pictures as it is, its cover taken off included", async () => {
+      const old = await insertAttachment(
+        {
+          idStory: storyId,
+          status: "READY",
+          url: `${store}/uploads/${testUser}/old.png`,
+          isUploaded: true,
+          idCreatedByUser: testUser,
+        },
+        [{ kind: "ELEMENT", idExternal: idElement }],
+      );
+      try {
+        const link = await actions.sa_createAttachment({
+          kind: "ELEMENT",
+          idExternal: idElement,
+          url: `${store}/uploads/${testUser}/later.png`,
+        });
+        created.push(link.idAttachment);
+        const upload = await actions.sa_createAttachment({
+          kind: "ELEMENT",
+          idExternal: idElement,
+          fileName: "later.png",
+        });
+        created.push(upload.idAttachment);
+        expect(
+          await actions.sa_markAttachmentReady(
+            upload.idAttachment,
+            `${store}/uploads/${testUser}/later-${upload.idAttachment}.png`,
+          ),
+        ).toEqual({ isCover: false });
+        expect(link.isCover).toBe(false);
+        expect((await elementCovers()).some(([, isCover]) => isCover)).toBe(false);
+      } finally {
+        await db.delete(tables.attachments).where(eq(tables.attachments.idAttachment, old.id));
+      }
+    });
+
+    it("makes no other holder's first picture its cover", async () => {
+      // A scene with no pictures yet, as the element is.
+      const [{ id: bare }] = await db
+        .insert(tables.storyScenes)
+        .values({ idStory: storyId, sceneTitle: "Bare scene", idCreatedByUser: testUser })
+        .returning({ id: tables.storyScenes.idStoryScene });
+      try {
+        const link = await actions.sa_createAttachment({
+          kind: "STORY_SCENE",
+          idExternal: bare,
+          url: "https://example.com/scene-first.jpg",
+        });
+        created.push(link.idAttachment);
+        expect(link.isCover).toBe(false);
+        expect((await usesOf(link.idAttachment))[0].tags).toEqual([]);
+      } finally {
+        await db.delete(tables.storyScenes).where(eq(tables.storyScenes.idStoryScene, bare));
       }
     });
 

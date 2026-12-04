@@ -51,7 +51,7 @@ export function StatBlockDefinitionView({
   definition: StatBlockDefinition;
   /** The secondary text's colour, which differs on a cover (StoryPanel). */
   mutedColor: string;
-  /** True when the section is a dark panel over the story's cover (StoryPageCard). */
+  /** True when the section is a dark panel over the story's cover (PageCard). */
   onImage?: boolean;
 }) {
   if (definition.groups.length === 0) {

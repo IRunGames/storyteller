@@ -32,9 +32,11 @@ type Props = {
 
 /**
  * A hand's name, home deck (one of the story's decks, or none) and layout. A
- * hand made from a hand template takes all of them from the template, so for
- * it they are shown and not changed: the dialog says which template it
- * follows, where they are changed, and offers no Save.
+ * hand made from a hand template takes its name, deck and slots from the
+ * template, so for it they are shown and not changed, and the dialog says
+ * which template it follows and where they are changed; its layout is its
+ * own to choose, the template's marked among them, which has it follow the
+ * template's layout again.
  */
 export function HandSettingsDialog({ idStory, owner, hand, onSaved, onClose }: Props) {
   const [decks, setDecks] = useState<{ idDeck: number; name: string }[]>(
@@ -117,8 +119,9 @@ export function HandSettingsDialog({ idStory, owner, hand, onSaved, onClose }: P
                   <FormError message={errors.root?.message} size="sm" />
                   {follows && (
                     <Text textStyle="sm" color="fg.muted">
-                      This hand follows the {follows.name} hand template of its deck. Its name,
-                      layout, deck and slots are the template&apos;s; change them on the deck.
+                      This hand follows the {follows.name} hand template of its deck. Its name, deck
+                      and slots are the template&apos;s; change them on the deck. Its layout is its
+                      own.
                     </Text>
                   )}
                   <Field.Root invalid={!!errors.name} disabled={!!follows}>
@@ -152,18 +155,19 @@ export function HandSettingsDialog({ idStory, owner, hand, onSaved, onClose }: P
                           </NativeSelect.Field>
                           <NativeSelect.Indicator />
                         </NativeSelect.Root>
-                        <Field.HelperText>The deck Draw takes from.</Field.HelperText>
+                        <Field.HelperText>The deck Draw starts on.</Field.HelperText>
                         <Field.ErrorText>{errors.idDeck?.message}</Field.ErrorText>
                       </Field.Root>
                     )}
                   />
-                  <Field.Root invalid={!!errors.layout} disabled={!!follows}>
+                  <Field.Root invalid={!!errors.layout}>
                     <Field.Label>Layout</Field.Label>
                     <NativeSelect.Root>
                       <NativeSelect.Field {...register("layout")}>
                         {OFFERED_LAYOUTS.map((layout) => (
                           <option key={layout} value={layout}>
                             {LAYOUT_LABELS[layout]}
+                            {follows?.layout === layout ? " (the template's)" : ""}
                           </option>
                         ))}
                       </NativeSelect.Field>
@@ -176,7 +180,9 @@ export function HandSettingsDialog({ idStory, owner, hand, onSaved, onClose }: P
                       <Text textStyle="sm" fontWeight="medium">
                         Slots
                       </Text>
-                      <Text textStyle="sm">{hand?.slots.join(", ") || "None"}</Text>
+                      <Text textStyle="sm">
+                        {hand?.slots.join(", ") || "The Equipment layout's own"}
+                      </Text>
                     </Stack>
                   )}
                   {layout === "character" && !follows && (
@@ -197,14 +203,12 @@ export function HandSettingsDialog({ idStory, owner, hand, onSaved, onClose }: P
               <Dialog.Footer>
                 <Dialog.ActionTrigger asChild>
                   <Button type="button" variant="outline" disabled={isSubmitting}>
-                    {follows ? "Close" : "Cancel"}
+                    Cancel
                   </Button>
                 </Dialog.ActionTrigger>
-                {!follows && (
-                  <Button type="submit" loading={isSubmitting}>
-                    Save
-                  </Button>
-                )}
+                <Button type="submit" loading={isSubmitting}>
+                  Save
+                </Button>
               </Dialog.Footer>
             </form>
           </Dialog.Content>

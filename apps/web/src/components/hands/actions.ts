@@ -42,7 +42,7 @@ import {
   type HandOwner,
   slotNameSchema,
 } from "@/lib/hand-schemas";
-import { CARD_NOT_IN_A_HAND, HAND_FOLLOWS_TEMPLATE, SCENE_COMPLETE } from "@/lib/messages";
+import { CARD_NOT_IN_A_HAND, SCENE_COMPLETE } from "@/lib/messages";
 import { idSchema } from "@/lib/schemas";
 
 const { hands, cards, deckCards, decks, stories, handTemplates } = schema;
@@ -97,7 +97,12 @@ export async function sa_listHands(owner: HandOwner): Promise<Hand[] | null> {
   return access ? readHands(parsed.data, access.canEdit) : null;
 }
 
-/** Makes a hand last among its owner's, or changes one in place; a Stack starts closed. */
+/**
+ * Makes a hand last among its owner's, or changes one in place; a Stack
+ * starts closed. A hand made from a hand template takes only a layout here,
+ * which it then keeps of its own when the template changes; its name, home
+ * deck and slots stay the template's, whatever else is sent.
+ */
 export async function sa_saveHand(
   input: { owner: HandOwner; idHand?: number } & HandFields,
 ): Promise<{ ok: true; hand: Hand } | { ok: false; errors: FormErrors }> {
@@ -141,8 +146,33 @@ export async function sa_saveHand(
             ),
           );
         if (!mine) return null;
-        if (locked.hand.idHandTemplate !== null) throw new DealRefused(HAND_FOLLOWS_TEMPLATE);
-        await applyHandSettings(tx, user.id, locked, { name, layout, slots, idDeck });
+        if (locked.hand.idHandTemplate !== null) {
+          // A template's hand: its name, deck and slots stay the template's,
+          // and only its layout is its own to choose. Given the template's
+          // layout, it follows the template's again.
+          const [template] = await tx
+            .select({ idHandType: handTemplates.idHandType })
+            .from(handTemplates)
+            .where(eq(handTemplates.idHandTemplate, locked.hand.idHandTemplate));
+          const kept =
+            layout === "character" && locked.hand.slots.length === 0
+              ? await defaultSlots(tx)
+              : locked.hand.slots;
+          await applyHandSettings(tx, user.id, locked, {
+            name: locked.hand.name,
+            layout,
+            slots: kept,
+            ownLayout: template?.idHandType !== HAND_LAYOUTS[layout],
+          });
+          return locked.hand.idHand;
+        }
+        await applyHandSettings(tx, user.id, locked, {
+          name,
+          layout,
+          slots,
+          idDeck,
+          ownLayout: false,
+        });
         return locked.hand.idHand;
       }
       // A new hand: the story and its deck first, as the triggers take them.
@@ -325,7 +355,10 @@ async function deal<T>(work: () => Promise<T>): Promise<T | { ok: false; error: 
   }
 }
 
-/** Draws `count` cards blind from the hand's home deck, optionally only those with a tag. */
+/**
+ * Draws `count` cards blind, optionally only those with a tag, from the deck
+ * named, which must be one of the hand's story's, or from its home deck.
+ */
 export async function sa_drawCards(
   idHand: number,
   input: DrawInput,
@@ -342,7 +375,8 @@ export async function sa_drawCards(
     .where(eq(hands.idHand, found.idHand))
     .limit(1);
   if (!owned || !row) return { ok: false, error: NOT_YOURS_HAND };
-  const idDeck = row.idDeck;
+  // A deck of another story is refused by lockForDeal, under the story's lock.
+  const idDeck = parsed.data.idDeck ?? row.idDeck;
   if (idDeck === null) return { ok: false, error: "This hand has no deck to draw from." };
   const { count, tag } = parsed.data;
 

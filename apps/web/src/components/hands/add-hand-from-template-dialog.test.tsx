@@ -18,7 +18,7 @@ const made = {
   slots: [],
   cards: [],
   decks: [],
-  template: { idHandTemplate: 21, name: "Spells" },
+  template: { idHandTemplate: 21, name: "Spells", layout: "select" },
   canEdit: true,
 } as Hand;
 

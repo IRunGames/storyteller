@@ -27,9 +27,7 @@ export function TrackLayout({
   const steps = onStep
     ? order
     : order.map((card) => ({ ...card, isSelected: card.idCard === local }));
-  const shown = onStep
-    ? active
-    : (order.find((card) => card.idCard === local) ?? null);
+  const shown = onStep ? active : (order.find((card) => card.idCard === local) ?? null);
   const deck = shown ? deckOf(layout.groups, shown) : undefined;
 
   async function step(delta: -1 | 1) {

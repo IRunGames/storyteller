@@ -5,6 +5,7 @@ import { Grid, Heading, HStack, Stack, Text } from "@chakra-ui/react";
 import { Plus } from "lucide-react";
 import { ATTACH_HOLDER_NOUNS, type AttachHolderKind, type Attachment } from "@/lib/attachments";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
+import { CollapsibleCard } from "@/components/page-cards/collapsible-card";
 import { toaster } from "@/components/ui/toaster";
 import { sa_detachFromHolder } from "./actions";
 import { AttachmentCard } from "./attachment-card";
@@ -28,6 +29,11 @@ export type HolderPicturesProps = {
   onPicturesChange?: () => void;
   /** The heading's level: an h3 in a panel, an h2 as a column of an edit page. */
   headingLevel?: 2 | 3;
+  /**
+   * The section as a card of a page of cards (CollapsibleCard), as an
+   * element's edit page has it: it folds to its title, its + with it.
+   */
+  card?: boolean;
   /**
    * Each finished picture the app uploaded offers its annotation controls
    * (AnnotationControls): an element's pictures, whose cover its pill shows
@@ -68,6 +74,7 @@ export function HolderPictures({
   onCoverChange,
   onPicturesChange,
   headingLevel = 3,
+  card = false,
   canAnnotate = false,
 }: HolderPicturesProps) {
   const noun = ATTACH_HOLDER_NOUNS[holder.kind];
@@ -91,26 +98,18 @@ export function HolderPictures({
     }
   }
 
-  return (
-    <Stack gap="2">
-      <HStack gap="1" justify="space-between">
-        {headingLevel === 2 ? (
-          <Heading as="h2" size="md">
-            Pictures
-          </Heading>
-        ) : (
-          <Heading as="h3" textStyle="sm" fontWeight="medium">
-            Pictures
-          </Heading>
-        )}
-        <IconButtonWithTooltip
-          label="Add a picture"
-          expanded={isAdding}
-          onClick={() => setIsAdding((open) => !open)}
-        >
-          <Plus />
-        </IconButtonWithTooltip>
-      </HStack>
+  const add = (
+    <IconButtonWithTooltip
+      label="Add a picture"
+      expanded={isAdding}
+      onClick={() => setIsAdding((open) => !open)}
+    >
+      <Plus />
+    </IconButtonWithTooltip>
+  );
+
+  const body = (
+    <>
       <Text textStyle="xs" color="fg.muted">
         Saved as soon as they are added. Press Cover on the one the {noun} shows.
       </Text>
@@ -144,6 +143,31 @@ export function HolderPictures({
           onPicturesChange?.();
         }}
       />
+    </>
+  );
+
+  if (card) {
+    return (
+      <CollapsibleCard title="Pictures" gap="2" actions={add}>
+        {body}
+      </CollapsibleCard>
+    );
+  }
+  return (
+    <Stack gap="2">
+      <HStack gap="1" justify="space-between">
+        {headingLevel === 2 ? (
+          <Heading as="h2" size="md">
+            Pictures
+          </Heading>
+        ) : (
+          <Heading as="h3" textStyle="sm" fontWeight="medium">
+            Pictures
+          </Heading>
+        )}
+        {add}
+      </HStack>
+      {body}
     </Stack>
   );
 }

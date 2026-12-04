@@ -59,9 +59,11 @@ const sa_createAttachment =
       fileName?: string;
       contentType?: string;
       byteSize?: number;
-    }) => Promise<{ idAttachment: number; status: string }>
+    }) => Promise<{ idAttachment: number; status: string; isCover: boolean }>
   >();
-const sa_markAttachmentReady = mock.fn<(id: number, url: string) => Promise<void>>(async () => {});
+const sa_markAttachmentReady = mock.fn<(id: number, url: string) => Promise<{ isCover: boolean }>>(
+  async () => ({ isCover: false }),
+);
 const sa_markAttachmentError = mock.fn<(id: number) => Promise<void>>(async () => {});
 const sa_retryAttachment = mock.fn<(id: number) => Promise<void>>(async () => {});
 const sa_deleteAttachment = mock.fn<
@@ -168,9 +170,10 @@ describe("AttachmentListField", () => {
     sa_createAttachment.mock.mockImplementation(async (input) => ({
       idAttachment: nextId++,
       status: input.url ? "READY" : "UPLOADING",
+      isCover: false,
     }));
     sa_markAttachmentReady.mock.resetCalls();
-    sa_markAttachmentReady.mock.mockImplementation(async () => {});
+    sa_markAttachmentReady.mock.mockImplementation(async () => ({ isCover: false }));
     sa_markAttachmentError.mock.resetCalls();
     sa_markAttachmentError.mock.mockImplementation(async () => {});
     sa_retryAttachment.mock.resetCalls();
@@ -898,6 +901,37 @@ describe("AttachmentListField", () => {
     // A picture has no first page to draw, so no preview goes with it.
     expect(sa_markAttachmentReady.mock.calls[0].arguments).toEqual([1, URL_A, null]);
     expect(await screen.findByRole("img")).toHaveAttribute("src", URL_A);
+  });
+
+  it("shows an upload the server made the element's cover as the cover", async () => {
+    const user = userEvent.setup();
+    sa_markAttachmentReady.mock.mockImplementation(async () => ({ isCover: true }));
+
+    const { container } = renderWithProviders(
+      <AttachmentListField kind="ELEMENT" idExternal={5} value={[]} onChange={() => {}} />,
+    );
+    await user.upload(fileInput(container), imageFile("cat.jpg"));
+    expect(await screen.findByRole("button", { name: "Cover cat.jpg" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("shows a link the server made the element's cover as the cover", async () => {
+    const user = userEvent.setup();
+    sa_createAttachment.mock.mockImplementation(async () => ({
+      idAttachment: nextId++,
+      status: "READY",
+      isCover: true,
+    }));
+    renderWithProviders(
+      <AttachmentListField kind="ELEMENT" idExternal={5} value={[]} onChange={() => {}} />,
+    );
+    await user.type(screen.getByRole("textbox", { name: /link/i }), "https://example.com/b.jpg");
+    await user.click(screen.getByRole("button", { name: /add link/i }));
+    expect(
+      await screen.findByRole("button", { name: "Cover https://example.com/b.jpg" }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 
   it("toasts a failed upload and deletes its row, leaving the other attachments untouched", async () => {

@@ -22,8 +22,25 @@ import { CardFace } from "./card-face";
  * the popover itself rather than its first button, which would otherwise
  * open wearing a focus ring and its tooltip; Tab reaches the button. Tooltip
  * and popover share one trigger id (docs/standards.md).
+ *
+ * `icon` is the button's (the eye unless another is given: Pick's info
+ * button). `compact` makes it the height of a line of small text, for a
+ * list of titles that should read as tightly with it as without it (a Grid
+ * hand's titles). Not `portalled`, the popover and the tooltip are drawn in place,
+ * for a dialog that hides everything outside itself, and the popover is
+ * placed against the window so the dialog's scrolling body does not cut it.
  */
-export function CardPreviewButton({ card }: { card: DeckCardData }) {
+export function CardPreviewButton({
+  card,
+  icon = <Eye />,
+  portalled = true,
+  compact = false,
+}: {
+  card: DeckCardData;
+  icon?: ReactNode;
+  portalled?: boolean;
+  compact?: boolean;
+}) {
   const triggerId = useId();
   const contentRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -36,13 +53,18 @@ export function CardPreviewButton({ card }: { card: DeckCardData }) {
         if (!details.open) setFlipped(false);
       }}
       initialFocusEl={() => contentRef.current}
-      positioning={{ placement: "left" }}
+      positioning={{ placement: "left", strategy: portalled ? "absolute" : "fixed" }}
       ids={{ trigger: triggerId }}
     >
-      <IconButtonWithTooltip label={`Preview ${card.title}`} popoverTrigger={triggerId}>
-        <Eye />
+      <IconButtonWithTooltip
+        label={`Preview ${card.title}`}
+        popoverTrigger={triggerId}
+        portalled={portalled}
+        {...(compact ? { size: "2xs", h: "5", minW: "5" } : {})}
+      >
+        {icon}
       </IconButtonWithTooltip>
-      <Portal>
+      <Portal disabled={!portalled}>
         <Popover.Positioner>
           <Popover.Content ref={contentRef} w="auto">
             <Popover.Arrow />

@@ -15,7 +15,6 @@ import {
 import {
   Box,
   Button,
-  Card,
   Field,
   Flex,
   Heading,
@@ -32,6 +31,7 @@ import { Dices, Plus, Star, Trash2, X } from "lucide-react";
 import type { StatBlockSystems } from "@/components/prep/actions";
 import { DeleteButton } from "@/components/confirm/delete-button";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
+import { CollapsibleCard } from "@/components/page-cards/collapsible-card";
 import type { ElementFormInput, ElementValues } from "@/lib/element-schemas";
 import {
   carriedGroups,
@@ -67,6 +67,12 @@ type Props = {
   register: UseFormRegister<ElementFormInput>;
   setValue: UseFormSetValue<ElementFormInput>;
   errors: FieldErrors<ElementFormInput>;
+  /**
+   * The section as a card of its own (CollapsibleCard), as an element's edit
+   * page has it, folding to its title and held open while a block has an
+   * error; an h3 among the form's fields otherwise.
+   */
+  card?: boolean;
 };
 
 type FormControl = Control<ElementFormInput, unknown, ElementValues>;
@@ -102,7 +108,14 @@ type InitialRolls = {
  * section. Blocks stored for any other system are neither drawn nor
  * posted, which leaves them as they are.
  */
-export function StatBlockFields({ systems, control, register, setValue, errors }: Props) {
+export function StatBlockFields({
+  systems,
+  control,
+  register,
+  setValue,
+  errors,
+  card = false,
+}: Props) {
   const blocks = useWatch({ control, name: "statBlocks" }) ?? {};
   const own = systems.systems.find((system) => system.idSystem === systems.storySystem);
   if (!own) return null;
@@ -191,11 +204,8 @@ export function StatBlockFields({ systems, control, register, setValue, errors }
   const evaluated = evaluateStatBlock(definition, statBlockFromFields(fields));
   const errorsAt = errors.statBlocks?.[key] as Record<string, GroupErrors> | undefined;
 
-  return (
-    <Stack gap="3" data-testid="stat-block-fields">
-      <Heading as="h3" size="sm">
-        Stat blocks
-      </Heading>
+  const cards = (
+    <>
       {carried.map((group) => (
         <BlockCard
           key={group.name}
@@ -215,6 +225,27 @@ export function StatBlockFields({ systems, control, register, setValue, errors }
         onAdd={add}
         onAddAll={addAll}
       />
+    </>
+  );
+
+  if (card) {
+    return (
+      <CollapsibleCard
+        title="Stat blocks"
+        gap="3"
+        holdOpen={errors.statBlocks !== undefined}
+        data-testid="stat-block-fields"
+      >
+        {cards}
+      </CollapsibleCard>
+    );
+  }
+  return (
+    <Stack gap="3" data-testid="stat-block-fields">
+      <Heading as="h3" size="sm">
+        Stat blocks
+      </Heading>
+      {cards}
     </Stack>
   );
 }
@@ -227,7 +258,8 @@ type GroupErrors = RowErrors & RowErrors[] & { message?: string; root?: { messag
 /**
  * One carried stat block: a card headed by its label with a Remove that
  * asks first, then its stats on the lines statLines lays out, or, for a
- * block that repeats, its table of rows.
+ * block that repeats, its table of rows. It folds to its title
+ * (CollapsibleCard), but not over an error in its fields.
  */
 function BlockCard({
   systemKey: key,
@@ -251,63 +283,61 @@ function BlockCard({
   const title = group.label || group.name;
   const byName = new Map(group.stats.map((stat) => [stat.name, stat]));
   return (
-    <Card.Root size="sm" data-testid={`stat-block-${key}-${group.name}`}>
-      <Card.Header>
-        <HStack justify="space-between" gap="2">
-          <Heading as="h4" size="xs">
-            {title}
-          </Heading>
-          {/* Removed from the form only, so no toast: the element keeps the
-              block until the form is saved without it. */}
-          <DeleteButton
-            thing={title}
-            label={`Remove ${title}`}
-            verb="Remove"
-            icon={<X />}
-            done={null}
-            onDelete={() => {
-              onRemove();
-              return { ok: true };
-            }}
-          >
-            Its values go with it when the element is saved.
-          </DeleteButton>
-        </HStack>
-      </Card.Header>
-      <Card.Body>
-        {isRepeating(group) ? (
-          <RepeatingGroupFields
-            systemKey={key}
-            definition={group}
-            group={evaluated}
-            control={control}
-            register={register}
-            errors={errors}
-            rolls={rolls}
-          />
-        ) : (
-          <Stack gap="3">
-            {statLines(evaluated.stats).map((line) => (
-              <Flex key={line[0].name} wrap="wrap" gap="3" data-stat-line>
-                {line.map((stat) => (
-                  <Box key={stat.name} flex="1 1 10rem">
-                    <StatField
-                      stat={stat}
-                      definition={byName.get(stat.name)!}
-                      path={`statBlocks.${key}.${group.name}.${stat.name}`}
-                      register={register}
-                      errors={errors?.[stat.name]}
-                      at={{ group: group.name, row: null }}
-                      rolls={rolls}
-                    />
-                  </Box>
-                ))}
-              </Flex>
-            ))}
-          </Stack>
-        )}
-      </Card.Body>
-    </Card.Root>
+    <CollapsibleCard
+      variant="inner"
+      title={title}
+      holdOpen={errors !== undefined}
+      data-testid={`stat-block-${key}-${group.name}`}
+      actions={
+        // Removed from the form only, so no toast: the element keeps the
+        // block until the form is saved without it.
+        <DeleteButton
+          thing={title}
+          label={`Remove ${title}`}
+          verb="Remove"
+          icon={<X />}
+          done={null}
+          onDelete={() => {
+            onRemove();
+            return { ok: true };
+          }}
+        >
+          Its values go with it when the element is saved.
+        </DeleteButton>
+      }
+    >
+      {isRepeating(group) ? (
+        <RepeatingGroupFields
+          systemKey={key}
+          definition={group}
+          group={evaluated}
+          control={control}
+          register={register}
+          errors={errors}
+          rolls={rolls}
+        />
+      ) : (
+        <Stack gap="3">
+          {statLines(evaluated.stats).map((line) => (
+            <Flex key={line[0].name} wrap="wrap" gap="3" data-stat-line>
+              {line.map((stat) => (
+                <Box key={stat.name} flex="1 1 10rem">
+                  <StatField
+                    stat={stat}
+                    definition={byName.get(stat.name)!}
+                    path={`statBlocks.${key}.${group.name}.${stat.name}`}
+                    register={register}
+                    errors={errors?.[stat.name]}
+                    at={{ group: group.name, row: null }}
+                    rolls={rolls}
+                  />
+                </Box>
+              ))}
+            </Flex>
+          ))}
+        </Stack>
+      )}
+    </CollapsibleCard>
   );
 }
 

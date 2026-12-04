@@ -11,7 +11,7 @@ import { AddDeckDialog } from "@/components/decks/add-deck-dialog";
 import { DeckCardGrid } from "@/components/decks/deck-card";
 import { DeleteWithWarning } from "@/components/decks/delete-with-warning";
 import type { StorySystemDecks } from "@/components/stories/actions";
-import { StoryPageCard } from "./story-page-card";
+import { PageCard } from "@/components/page-cards/page-card";
 
 type Props = {
   idStory: number;
@@ -19,7 +19,7 @@ type Props = {
   decks: Deck[];
   /** The story's system's set of designs; null when it could not be read. */
   systemDecks: StorySystemDecks | null;
-  /** True when the page has a cover behind it (StoryPageCard). */
+  /** True when the page has a cover behind it (PageCard). */
   onImage: boolean;
   /** The secondary text's colour, which differs on a cover (StoryPanel). */
   mutedColor: string;
@@ -59,7 +59,7 @@ export function StoryDecks({ idStory, decks: initial, systemDecks, onImage, mute
   }
 
   return (
-    <StoryPageCard onImage={onImage} headingId={headingId}>
+    <PageCard onImage={onImage} headingId={headingId}>
       <HStack justify="space-between" gap="4" wrap="wrap">
         <Heading id={headingId} size="xl">
           Decks
@@ -123,6 +123,6 @@ export function StoryDecks({ idStory, decks: initial, systemDecks, onImage, mute
           onClose={() => setAdding(false)}
         />
       )}
-    </StoryPageCard>
+    </PageCard>
   );
 }

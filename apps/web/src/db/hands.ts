@@ -9,7 +9,7 @@ import {
   type Tx,
 } from "@/db/decks";
 import { cards, deckCards, decks, handTemplates, hands, sCardTypes, sHandTypes } from "@/db/schema";
-import { HAND_LAYOUTS, type HandLayout, type HandOwner } from "@/lib/hand-schemas";
+import { HAND_LAYOUTS, layoutOf, type HandLayout, type HandOwner } from "@/lib/hand-schemas";
 import { readStatBlockNeeds } from "@/lib/card-rolls";
 import type { DrawableCard, HandDeck } from "@/lib/hands";
 
@@ -46,12 +46,21 @@ export type Hand = {
   cards: HandCard[];
   /** The home deck and every deck a card of the hand comes from: all of them the hand's story's. */
   decks: HandDeck[];
-  /** The hand template it follows, whose settings are its own (it cannot change them); null for an ordinary hand. */
-  template: { idHandTemplate: number; name: string } | null;
+  /**
+   * The hand template it follows, whose name, deck and slots are the hand's,
+   * and whose layout is too unless the hand was given one of its own (the
+   * template's `layout` then differs from the hand's); null for an ordinary
+   * hand.
+   */
+  template: { idHandTemplate: number; name: string; layout: HandLayout } | null;
   canEdit: boolean;
 };
 
-type HandRow = typeof hands.$inferSelect & { layoutTitle: string; templateName: string | null };
+type HandRow = typeof hands.$inferSelect & {
+  layoutTitle: string;
+  templateName: string | null;
+  templateType: number | null;
+};
 
 const LAYOUT_TITLES = new Set<string>(Object.keys(HAND_LAYOUTS));
 
@@ -172,8 +181,12 @@ async function assemble(
       cards: own.map(({ idHand: _idHand, ...card }) => toHandCard(card)),
       decks: [...ids].flatMap((id) => handDecks.get(id) ?? []),
       template:
-        row.idHandTemplate !== null && row.templateName !== null
-          ? { idHandTemplate: row.idHandTemplate, name: row.templateName }
+        row.idHandTemplate !== null && row.templateName !== null && row.templateType !== null
+          ? {
+              idHandTemplate: row.idHandTemplate,
+              name: row.templateName,
+              layout: layoutOf(row.templateType),
+            }
           : null,
       canEdit,
     };
@@ -186,6 +199,7 @@ const handRows = (executor: Tx | typeof db) =>
       ...getTableColumns(hands),
       layoutTitle: sHandTypes.typeTitle,
       templateName: handTemplates.name,
+      templateType: handTemplates.idHandType,
     })
     .from(hands)
     .innerJoin(sHandTypes, eq(sHandTypes.idHandType, hands.idHandType))

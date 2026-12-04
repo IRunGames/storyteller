@@ -29,22 +29,22 @@ type Props = {
   extra?: ReactNode;
   /** Where the table rolls the card's rolls from; without it they are listed as text. */
   rollFrom?: RollFrom;
+  /**
+   * The card's slot is the card's own width while it is untapped, so more
+   * fit to a row: a Grid hand's. A tapped card keeps the wider square.
+   */
+  tight?: boolean;
 };
 
 /**
  * A dealt card with the buttons its kind allows: Tap or Untap (Tappable),
  * Spend (Spendable), Discard, Return to deck, and a counter with − and + when
  * it has a Counter max. A Tapped card is drawn turned a quarter inside a
- * square slot that leaves room for it, with a Tapped badge. A refusal shows
+ * square slot that leaves room for it, with a Tapped badge; in a `tight`
+ * hand an untapped card's slot is no wider than the card. A refusal shows
  * under the card; a success redraws from the hand the server sends back.
  */
-export function HandCardView({
-  card,
-  canEdit,
-  onChanged,
-  extra,
-  rollFrom,
-}: Props) {
+export function HandCardView({ card, canEdit, onChanged, extra, rollFrom, tight = false }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -64,18 +64,21 @@ export function HandCardView({
 
   const counter = card.counter ?? 0;
   const max = card.counterMax;
+  // Wide and tall enough for the card turned on its side; tight and
+  // untapped, the card's own width (CardFace's 11rem) and no taller than it.
+  const square = !tight || card.isTapped;
 
   return (
     <Stack
       gap="2"
-      w="15rem"
+      w={square ? "15rem" : "11rem"}
       align="center"
       role="group"
       aria-label={card.title}
     >
       <Box
-        w="15rem"
-        minH="15rem"
+        w={square ? "15rem" : "11rem"}
+        minH={square ? "15rem" : undefined}
         display="flex"
         alignItems="center"
         justifyContent="center"
@@ -96,9 +99,7 @@ export function HandCardView({
                 label={`Lower ${card.title}'s counter`}
                 portalled={false}
                 disabled={busy || counter <= 0}
-                onClick={() =>
-                  run(() => sa_setCardCounter(card.idCard, counter - 1))
-                }
+                onClick={() => run(() => sa_setCardCounter(card.idCard, counter - 1))}
               >
                 <Minus />
               </IconButtonWithTooltip>
@@ -109,9 +110,7 @@ export function HandCardView({
                 label={`Raise ${card.title}'s counter`}
                 portalled={false}
                 disabled={busy || counter >= max}
-                onClick={() =>
-                  run(() => sa_setCardCounter(card.idCard, counter + 1))
-                }
+                onClick={() => run(() => sa_setCardCounter(card.idCard, counter + 1))}
               >
                 <Plus />
               </IconButtonWithTooltip>
@@ -126,9 +125,7 @@ export function HandCardView({
               size="xs"
               variant="outline"
               disabled={busy}
-              onClick={() =>
-                run(() => sa_setCardTapped(card.idCard, !card.isTapped))
-              }
+              onClick={() => run(() => sa_setCardTapped(card.idCard, !card.isTapped))}
             >
               {card.isTapped ? "Untap" : "Tap"}
             </Button>
@@ -161,11 +158,7 @@ export function HandCardView({
           </Button>
         </HStack>
       )}
-      <CardRollDice
-        idCard={card.idCard}
-        rolls={card.rolls}
-        rollFrom={rollFrom}
-      />
+      <CardRollDice idCard={card.idCard} rolls={card.rolls} rollFrom={rollFrom} />
       {extra}
       <FormError message={error} size="sm" />
     </Stack>

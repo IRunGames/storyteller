@@ -20,6 +20,14 @@ export const HAND_LAYOUTS = {
 } as const;
 export type HandLayout = keyof typeof HAND_LAYOUTS;
 
+/** The layout of a hand type id; Grid for one no layout names. */
+export function layoutOf(idHandType: number): HandLayout {
+  const found = (Object.entries(HAND_LAYOUTS) as [HandLayout, number][]).find(
+    ([, id]) => id === idHandType,
+  );
+  return found?.[0] ?? "grid";
+}
+
 /** The layouts a hand may be given. */
 export const OFFERED_LAYOUTS = [
   "grid",
@@ -79,10 +87,14 @@ export const handFieldsSchema = z.object({
 });
 export type HandFields = z.infer<typeof handFieldsSchema>;
 
-/** A blind draw: how many cards, optionally only those with a tag. */
+/**
+ * A blind draw: how many cards, optionally only those with a tag, from one of
+ * the story's decks, or from the hand's home deck when none is named.
+ */
 export const drawSchema = z.object({
   count: z.int().min(1).max(20),
   tag: tagSchema.nullable(),
+  idDeck: idSchema.optional(),
 });
 export type DrawInput = z.infer<typeof drawSchema>;
 

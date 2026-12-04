@@ -235,7 +235,8 @@ export function AttachmentListField({
         url: parsed.data,
         isUploaded: false,
         fileName: null,
-        isCover: false,
+        // An element's first picture is its cover from the start.
+        isCover: created.isCover,
         tags: [],
         ...justNow(),
       });

@@ -28,8 +28,6 @@ import {
 } from "@/components/uploads/actions";
 import { toaster } from "@/components/ui/toaster";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
-import type { RollAs, StatBlockHolder } from "@/components/stat-blocks/actions";
-import { ElementStatBlocks } from "@/components/stat-blocks/stat-block-view";
 import { StatusPill } from "@/components/status/status-pill";
 import { AnnotationControls } from "@/components/annotations/annotation-controls";
 import { FogCoveredNote } from "@/components/annotations/fog-covered-note";
@@ -64,12 +62,6 @@ type Props = {
   sceneStacks?: string[];
   /** The stack of the pill the panel was opened from, which a move leaves; null from the library. */
   stackTag: string | null;
-  /** The link, whose stat blocks are drawn and changed here. */
-  holder: StatBlockHolder;
-  /** How a die here rolls: as the pill names the element, quietly for an invisible one. */
-  rollAs: RollAs;
-  /** Whether the element itself carries a stat block, for the copy from it to be offered. */
-  elementHasStats: boolean;
   /** The element's status in the scene has been moved from here. */
   onStatusChange: (status: string) => void;
   /** The info toggle has been pressed, or put back after a refusal. */
@@ -114,11 +106,8 @@ type Props = {
  * the info toggle the pill has (RunInfoToggle), pressing the same way, and
  * at its right end a thumbnail of the link's cover for this scene, or a
  * placeholder for none, which opens the link's pictures in a popover. The
- * one row is Link. Under it, the link's
- * stat blocks (ElementStatBlocks), closed until pressed open, changed in
- * place as play goes, with a paste beside each block's pencil that writes
- * the element's own blocks over them (sa_copyStatBlocksFromElement) when
- * the element has any.
+ * one row is Link. The link's stat blocks are under the panel's Stat blocks
+ * line (ElementStatBlocks, folded), beside the element's own.
  *
  * In the popover: Cover, the element's picture for this scene alone (the
  * cover of its link's SCENE_ELEMENT uses), which its pill shows here instead
@@ -151,9 +140,6 @@ export function RunSceneSection({
   locked,
   sceneOptions,
   sceneStacks,
-  holder,
-  rollAs,
-  elementHasStats,
   onStatusChange,
   onShowInfoChange,
   stackTag,
@@ -584,16 +570,6 @@ export function RunSceneSection({
           {picturesCell}
         </HStack>
         <DetailSection rows={rows} />
-        {/* The link's stat blocks, closed to start, as play changes them;
-            the paste beside the pencil starts them again from what the
-            element was prepared with. */}
-        <ElementStatBlocks
-          holder={holder}
-          canEdit={!locked}
-          rollAs={rollAs}
-          copyFromElement={elementHasStats}
-          folded
-        />
       </Stack>
     </Stack>
   );

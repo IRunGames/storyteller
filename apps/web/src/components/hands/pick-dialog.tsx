@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Button,
+  chakra,
   Checkbox,
   Dialog,
   Field,
@@ -14,10 +15,14 @@ import {
   Portal,
   Stack,
   Text,
+  VisuallyHidden,
 } from "@chakra-ui/react";
-import { Search } from "lucide-react";
+import { Info, Infinity as InfinityIcon, Minus, Plus, Search } from "lucide-react";
 import { FormError } from "@/components/forms/form-error";
+import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
+import { WithTooltip } from "@/components/buttons/with-tooltip";
 import { CardListControls } from "@/components/decks/card-list-controls";
+import { CardPreviewButton } from "@/components/decks/card-preview-button";
 import { useDeckView } from "@/components/decks/use-deck-view";
 import { groupCards, hideValues, sortCards } from "@/lib/decks";
 import { sa_listDecks } from "@/components/decks/actions";
@@ -42,6 +47,12 @@ type Props = {
  * Filter and Ungroup (CardListControls) and a tag filter; none of them
  * changes what is chosen, and the footer counts it. One Pick sends it all in
  * one action. The hand's own decks come first, then the story's others.
+ *
+ * Each card's line starts with an info button that shows the card in a
+ * popover (CardPreviewButton). A Supply card's quantity has a − and a +
+ * before it, one fewer or one more within 0 and what may be taken; a card
+ * with no limit says so with ∞. A card the hand already holds a copy of is
+ * drawn on a tinted ground.
  */
 export function PickDialog({ hand, onPicked, onClose }: Props) {
   const homeFirst = useMemo(
@@ -71,6 +82,12 @@ export function PickDialog({ hand, onPicked, onClose }: Props) {
   const [fromDiscard, setFromDiscard] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // How many copies of each deck card the hand holds, by deck card.
+  const held = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const card of hand.cards) counts.set(card.id, (counts.get(card.id) ?? 0) + 1);
+    return counts;
+  }, [hand.cards]);
 
   useEffect(() => {
     let current = true;
@@ -208,25 +225,89 @@ export function PickDialog({ hand, onPicked, onClose }: Props) {
     }
   }
 
-  /** One deck card's line: its quantity (a Supply) or its checkbox, and how many are left. */
+  /**
+   * A Supply card's quantity moved by its − or +, kept within 0 and `most`.
+   * From the quantity as it stands when the press lands, so quick presses
+   * each count.
+   */
+  function step(idDeckCard: number, by: number, most: number) {
+    setQuantities((now) => {
+      const current = Math.max(0, Number(now[idDeckCard]) || 0);
+      return { ...now, [idDeckCard]: String(Math.min(most, Math.max(0, current + by))) };
+    });
+  }
+
+  /**
+   * One deck card's line: its info button, its quantity (a Supply) with its
+   * − and +, or its checkbox, and how many are left; tinted when the hand
+   * holds a copy.
+   */
   function entryRow({ deckCard, left }: PickEntry) {
     const none = left !== null && left <= 0;
-    const leftText = left === null ? "Unlimited" : `${left} left`;
+    // What one pick may take of it: what is left, and never more than 20.
+    const most = Math.min(left ?? 20, 20);
+    const quantity = Math.max(0, Number(quantities[deckCard.id]) || 0);
+    const inHand = held.get(deckCard.id) ?? 0;
+    // Tooltips drawn in place: the dialog hides what is outside it.
+    const leftShown =
+      left === null ? (
+        <WithTooltip tooltip="Unlimited" portalled={false}>
+          <chakra.span color="fg.muted" display="inline-flex" role="img" aria-label="Unlimited">
+            <InfinityIcon size={16} />
+          </chakra.span>
+        </WithTooltip>
+      ) : (
+        <Text textStyle="sm" color="fg.muted">
+          {left} left
+        </Text>
+      );
+    const preview = <CardPreviewButton card={deckCard} icon={<Info />} portalled={false} />;
     return (
-      <HStack key={deckCard.id} justify="space-between" gap="3">
+      <HStack
+        key={deckCard.id}
+        justify="space-between"
+        gap="3"
+        px="2"
+        py="1"
+        rounded="l2"
+        bg={inHand > 0 ? "bg.muted" : undefined}
+        data-in-hand={inHand > 0 || undefined}
+      >
+        {inHand > 0 && <VisuallyHidden>{inHand} in the hand</VisuallyHidden>}
         {isSupply ? (
           <>
-            <Text>{deckCard.title}</Text>
+            <HStack gap="1">
+              {preview}
+              <Text>{deckCard.title}</Text>
+            </HStack>
             <HStack gap="2">
-              <Text textStyle="sm" color="fg.muted">
-                {leftText}
-              </Text>
+              {leftShown}
+              <IconButtonWithTooltip
+                label={`One fewer ${deckCard.title}`}
+                tooltip="One fewer"
+                portalled={false}
+                outlined
+                disabled={none || quantity <= 0}
+                onClick={() => step(deckCard.id, -1, most)}
+              >
+                <Minus />
+              </IconButtonWithTooltip>
+              <IconButtonWithTooltip
+                label={`One more ${deckCard.title}`}
+                tooltip="One more"
+                portalled={false}
+                outlined
+                disabled={none || quantity >= most}
+                onClick={() => step(deckCard.id, 1, most)}
+              >
+                <Plus />
+              </IconButtonWithTooltip>
               <Input
                 type="number"
                 size="sm"
                 w="20"
                 min={0}
-                max={Math.min(left ?? 20, 20)}
+                max={most}
                 disabled={none}
                 aria-label={`Quantity of ${deckCard.title}`}
                 value={quantities[deckCard.id] ?? "0"}
@@ -241,20 +322,21 @@ export function PickDialog({ hand, onPicked, onClose }: Props) {
           </>
         ) : (
           <>
-            <Checkbox.Root
-              disabled={none}
-              checked={taken.has(deckCard.id)}
-              onCheckedChange={(details) =>
-                toggle(taken, deckCard.id, details.checked === true, setTaken)
-              }
-            >
-              <Checkbox.HiddenInput />
-              <Checkbox.Control />
-              <Checkbox.Label>{deckCard.title}</Checkbox.Label>
-            </Checkbox.Root>
-            <Text textStyle="sm" color="fg.muted">
-              {leftText}
-            </Text>
+            <HStack gap="1">
+              {preview}
+              <Checkbox.Root
+                disabled={none}
+                checked={taken.has(deckCard.id)}
+                onCheckedChange={(details) =>
+                  toggle(taken, deckCard.id, details.checked === true, setTaken)
+                }
+              >
+                <Checkbox.HiddenInput />
+                <Checkbox.Control />
+                <Checkbox.Label>{deckCard.title}</Checkbox.Label>
+              </Checkbox.Root>
+            </HStack>
+            {leftShown}
           </>
         )}
       </HStack>

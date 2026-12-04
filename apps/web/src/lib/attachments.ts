@@ -3,7 +3,8 @@
  * holder's cover: the one picture a story card, story page, session popover,
  * scene panel or element pill shows. Nothing else qualifies, not even a
  * holder's only attachment, and the database allows at most one per holder
- * (attachment_uses_one_cover_idx).
+ * (attachment_uses_one_cover_idx). An element's first picture is given the
+ * tag as it is added (coverFirstPicture in db/covers.ts).
  */
 export const COVER_TAG = "cover";
 

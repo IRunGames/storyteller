@@ -1764,7 +1764,7 @@ describe("RunPlayPill", () => {
     ).toBeInTheDocument();
   });
 
-  it("folds the element's own stat blocks under its rows, to read, and copies them to the link", async () => {
+  it("folds the link's stat blocks and the element's own under one counted line, and copies the element's to the link", async () => {
     const u = userEvent.setup();
     elementBlocks = [blockOf({ combat: { hp: { value: 7, min: 0, max: 9 } } })];
     linkBlocks = [blockOf({ combat: { hp: { value: 5, min: 0, max: 9 } } })];
@@ -1786,26 +1786,24 @@ describe("RunPlayPill", () => {
       await u.click(screen.getByRole("button", { name: "About A hooded figure" }));
       const popover = await screen.findByRole("region", { name: "About A hooded figure" });
 
-      // The link's own copy, in the scene card, closed to start and opened
-      // from its line, to change in place.
-      const sceneFold = await within(popover).findByRole("button", {
-        name: "1 stat block in this scene",
-      });
-      expect(sceneFold).toHaveAttribute("aria-expanded", "false");
-      expect(within(popover).queryByTestId("element-stat-blocks")).toBeNull();
-      await u.click(sceneFold);
-      const sceneBlocks = await within(popover).findByTestId("element-stat-blocks");
-      expect(within(sceneBlocks).getByTestId("stat-hp")).toHaveValue("5");
-      // Folded, with the count; opened, the block to read and not to change.
+      // One line counting the link's copy and the element's own, closed to
+      // start and opened from it.
       const fold = await within(popover).findByRole("button", {
-        name: "1 stat block on the element",
+        name: "Stat blocks Scene: 1 Story: 1",
       });
       expect(fold).toHaveAttribute("aria-expanded", "false");
       const folded = within(popover).getByTestId("element-stat-blocks-fold");
       expect(within(folded).queryByTestId("stat-hp")).toBeNull();
       await u.click(fold);
-      expect(await within(folded).findByTestId("stat-hp")).toHaveTextContent("7");
-      expect(within(folded).queryByRole("button", { name: "HP up" })).toBeNull();
+      // In this scene, the link's copy, to change in place.
+      const sceneBlocks = await within(folded).findByTestId("element-stat-blocks");
+      expect(within(sceneBlocks).getByTestId("stat-hp")).toHaveValue("5");
+      // Under Story, the element's own block, to read and not to change.
+      const own = within(folded)
+        .getAllByTestId("stat-hp")
+        .filter((stat) => !sceneBlocks.contains(stat));
+      expect(own.map((stat) => stat.textContent)).toEqual(["7"]);
+      expect(within(folded).getAllByRole("button", { name: "HP up" })).toHaveLength(1);
 
       // The paste beside the block's pencil writes the element's blocks over
       // the link's, which show as they come back. The link carries stats of

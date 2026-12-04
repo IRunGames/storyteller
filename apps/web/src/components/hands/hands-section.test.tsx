@@ -1,6 +1,6 @@
 import { before, beforeEach, describe, it, mock } from "node:test";
 import { expect } from "expect";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
@@ -55,7 +55,11 @@ const sa_listHandTemplateChoices = mock.fn(async (_owner: unknown) => [
 ]);
 const sa_addHandFromTemplate = mock.fn(async (_owner: unknown, _id: number): Promise<unknown> => ({
   ok: true,
-  hand: hand({ idHand: 13, name: "Spells", template: { idHandTemplate: 21, name: "Spells" } }),
+  hand: hand({
+    idHand: 13,
+    name: "Spells",
+    template: { idHandTemplate: 21, name: "Spells", layout: "grid" },
+  }),
   drawn: 0,
   short: 0,
 }));
@@ -145,6 +149,27 @@ describe("HandsSection", () => {
     expect(screen.queryByText("No hands yet.")).toBeNull();
   });
 
+  it("draws the hands a caller read, reading none itself, and keeps a new one in the caller's list", async () => {
+    let list = [hand({ idHand: 10, name: "Spell hand" })];
+    const update = mock.fn((change: (hands: Hand[]) => Hand[]) => {
+      list = change(list);
+    });
+    sa_saveHand.mock.mockImplementationOnce(async () => ({
+      ok: true,
+      hand: hand({ idHand: 12, name: "Fresh hand" }),
+    }));
+    show({ loaded: { hands: list, update } });
+    expect(await screen.findByRole("group", { name: "Spell hand" })).toBeInTheDocument();
+    expect(sa_listHands.mock.callCount()).toBe(0);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "New hand" }));
+    await user.type(await screen.findByLabelText("Name"), "Fresh hand");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(update.mock.callCount()).toBe(1));
+    expect(list.map((one) => one.name)).toEqual(["Spell hand", "Fresh hand"]);
+  });
+
   it("offers no New hand when the hands cannot be changed", async () => {
     sa_listHands.mock.mockImplementationOnce(async () => [
       hand({ name: "Locked hand", canEdit: false }),
@@ -166,6 +191,44 @@ describe("HandsSection", () => {
     show();
     await waitFor(() => expect(sa_listHands.mock.callCount()).toBe(1));
     expect(screen.queryByText("Hands")).toBeNull();
+  });
+
+  it("as a card, is a region named by its heading before the hands load, and stays when they cannot be read", async () => {
+    let answer: (hands: null) => void = () => {};
+    sa_listHands.mock.mockImplementationOnce(
+      () => new Promise<null>((resolve) => (answer = resolve)),
+    );
+    show({ card: true });
+    expect(screen.getByRole("region", { name: "Hands" })).toBeInTheDocument();
+    await act(async () => answer(null));
+    expect(sa_listHands.mock.callCount()).toBe(1);
+    expect(screen.getByRole("region", { name: "Hands" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New hand" })).toBeNull();
+  });
+
+  it("as a card, lists the hands once they load", async () => {
+    sa_listHands.mock.mockImplementationOnce(async () => [hand({ name: "Spell hand" })]);
+    show({ card: true });
+    const region = screen.getByRole("region", { name: "Hands" });
+    expect(await within(region).findByRole("group", { name: "Spell hand" })).toBeInTheDocument();
+  });
+
+  it("as a card, folds to its heading, its New hand with it, and opens again", async () => {
+    sa_listHands.mock.mockImplementationOnce(async () => [hand({ name: "Spell hand" })]);
+    show({ card: true });
+    const region = screen.getByRole("region", { name: "Hands" });
+    expect(await within(region).findByRole("group", { name: "Spell hand" })).toBeInTheDocument();
+
+    const fold = within(region).getByRole("button", { name: "Hands" });
+    await userEvent.click(fold);
+    await waitFor(() =>
+      expect(within(region).queryByRole("group", { name: "Spell hand" })).toBeNull(),
+    );
+    expect(within(region).queryByRole("button", { name: "New hand" })).toBeNull();
+
+    await userEvent.click(fold);
+    expect(await within(region).findByRole("group", { name: "Spell hand" })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "New hand" })).toBeInTheDocument();
   });
 
   it("asks what the holder carries, from the section's link, and says what a deck needs", async () => {

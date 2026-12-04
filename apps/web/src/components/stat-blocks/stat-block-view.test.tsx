@@ -800,7 +800,7 @@ describe("ElementStatBlocks", () => {
     renderWithProviders(<ElementStatBlocks holder={holder} canEdit folded />);
 
     // Every carried group counts, the hidden one with the rest.
-    const fold = await screen.findByRole("button", { name: "3 stat blocks in this scene" });
+    const fold = await screen.findByRole("button", { name: "Stat blocks Scene: 3" });
     expect(fold).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByTestId("stat-hp")).toBeNull();
     await user.click(fold);
@@ -809,6 +809,65 @@ describe("ElementStatBlocks", () => {
     await user.click(fold);
     // The Collapsible unmounts its content once the closing is through.
     await waitFor(() => expect(screen.queryByTestId("stat-hp")).toBeNull());
+  });
+
+  it("counts an element's own blocks as the story's when folded", async () => {
+    renderWithProviders(<ElementStatBlocks holder={{ idStory: 1, idElement: 5 }} canEdit folded />);
+    expect(await screen.findByRole("button", { name: "Stat blocks Story: 3" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+
+  it("folded with its element, counts the scene's copy apart from the element's and opens on both, the element's to read", async () => {
+    const user = userEvent.setup();
+    const own = blockOf({ combat: { hp: { value: 7, min: 0, max: 9 } } });
+    renderWithProviders(
+      <ElementStatBlocks
+        holder={holder}
+        canEdit
+        element={{ idElement: 5, blocks: [own] }}
+        folded
+      />,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Stat blocks Scene: 3 Story: 1" }));
+    const scene = await screen.findByTestId("element-stat-blocks");
+    expect(within(scene).getByTestId("stat-hp")).toHaveValue("13");
+    // The element carries a block, so the paste from it is offered.
+    expect(
+      within(scene).getByRole("button", { name: "Copy stats from the element" }),
+    ).toBeInTheDocument();
+    const story = screen.getAllByTestId("stat-hp").filter((found) => !scene.contains(found));
+    expect(story.map((found) => found.textContent)).toEqual(["+7"]);
+    expect(screen.getAllByRole("button", { name: "HP up" })).toHaveLength(1);
+  });
+
+  it("keeps the folded line's count as the scene's copy changes", async () => {
+    const user = userEvent.setup();
+    sa_getStatBlocks.mock.mockImplementationOnce(async () => [{ ...blockOf({}), stored: false }]);
+    renderWithProviders(
+      <>
+        <ElementStatBlocks
+          holder={holder}
+          canEdit
+          element={{ idElement: 5, blocks: [blockOf()] }}
+          folded
+        />
+        <Toaster />
+      </>,
+    );
+
+    // No stats in the scene yet: the line counts the element's alone.
+    await user.click(await screen.findByRole("button", { name: "Stat blocks Story: 3" }));
+    await user.click(
+      within(await screen.findByTestId("element-stat-blocks")).getByRole("button", {
+        name: "Copy stats from the element",
+      }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Stat blocks Scene: 3 Story: 3" }),
+    ).toBeInTheDocument();
   });
 
   it("pastes the element's blocks over a scene element's from beside the pencil, asking first over the stats it has", async () => {

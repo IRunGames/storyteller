@@ -1030,6 +1030,9 @@ export const hands = pgTable("hands", {
   idStoryPlayer: integer("id_story_player"),
   idDeck: integer("id_deck"),
   idHandTemplate: integer("id_hand_template"),
+  // A template's hand keeps the layout it was given rather than its
+  // template's (hands.own_layout); meaningless for a hand with no template.
+  ownLayout: boolean("own_layout").notNull().default(false),
   activityLog: jsonb("activity_log")
     .default(sql`'[]'::jsonb`)
     .notNull(),

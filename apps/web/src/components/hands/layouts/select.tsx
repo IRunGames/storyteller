@@ -32,8 +32,7 @@ export function SelectLayout({
 
   async function choose(value: string) {
     if (!onSelect) return setLocal(value === "" ? null : Number(value));
-    const target =
-      value === "" ? active : order.find((c) => c.idCard === Number(value));
+    const target = value === "" ? active : order.find((c) => c.idCard === Number(value));
     if (!target) return;
     setBusy(true);
     setPending(value === "" ? null : target.idCard);

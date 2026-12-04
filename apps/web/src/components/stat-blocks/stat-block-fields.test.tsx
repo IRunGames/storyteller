@@ -704,6 +704,124 @@ describe("ElementForm stat blocks", () => {
     expect(values.removedSystems).toEqual([]);
   });
 
+  it("edits in two cards, the details and then the stat blocks, one form that Enter in a stat posts whole", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ElementForm
+        idStory={-15}
+        statBlockSystems={systems}
+        element={{
+          idElement: 9,
+          values: { ...grok, statBlocks: { "-90": { defense: { ar: { value: 12 } } } } },
+        }}
+      />,
+    );
+    const details = screen.getByRole("region", { name: "Edit element" });
+    const stats = screen.getByRole("region", { name: "Stat blocks" });
+    expect(details.compareDocumentPosition(stats) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(details).getByRole("textbox", { name: /^Name/ })).toBeInTheDocument();
+    const ar = within(stats).getByRole("textbox", { name: "AR" });
+    // Save changes is the details card's alone, and saves both.
+    expect(within(details).getByRole("button", { name: "Save changes" })).toBeInTheDocument();
+    expect(within(stats).queryByRole("button", { name: "Save changes" })).toBeNull();
+
+    await user.type(within(details).getByRole("textbox", { name: /^Title/ }), "Chief");
+    await user.clear(ar);
+    await user.type(ar, "14{Enter}");
+    await waitFor(() => expect(sa_updateElement.mock.callCount()).toBe(1));
+    const [, values] = sa_updateElement.mock.calls[0].arguments;
+    expect(values.title).toBe("Chief");
+    expect(values.statBlocks?.["-90"]).toMatchObject({ defense: { ar: { value: 14 } } });
+  });
+
+  it("folds each card and each stat block to its heading, posting what is folded all the same", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ElementForm
+        idStory={-15}
+        statBlockSystems={systems}
+        element={{
+          idElement: 9,
+          values: { ...grok, statBlocks: { "-90": { defense: { ar: { value: 12 } } } } },
+        }}
+      />,
+    );
+    const stats = screen.getByRole("region", { name: "Stat blocks" });
+    const defense = within(stats).getByRole("button", { name: "Defense" });
+    expect(defense).toHaveAttribute("aria-expanded", "true");
+
+    // A block folds to its heading, its Remove with it.
+    await user.click(defense);
+    await waitFor(() => expect(defense).toHaveAttribute("aria-expanded", "false"));
+    await waitFor(() => expect(within(stats).queryByRole("textbox", { name: "AR" })).toBeNull());
+    expect(within(stats).queryByRole("button", { name: "Remove Defense" })).toBeNull();
+
+    // So do the blocks to add, and the whole card.
+    await user.click(within(stats).getByRole("button", { name: "Stat blocks to add" }));
+    await waitFor(() => expect(within(stats).queryByRole("button", { name: /^Add / })).toBeNull());
+    const card = within(stats).getByRole("button", { name: "Stat blocks" });
+    await user.click(card);
+    await waitFor(() => expect(card).toHaveAttribute("aria-expanded", "false"));
+    await waitFor(() =>
+      expect(within(stats).queryByRole("button", { name: "Defense" })).toBeNull(),
+    );
+
+    // Folded fields are still the form's.
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(sa_updateElement.mock.callCount()).toBe(1));
+    const [, values] = sa_updateElement.mock.calls[0].arguments;
+    expect(values.statBlocks?.["-90"]).toMatchObject({ defense: { ar: { value: 12 } } });
+
+    // Opened again, the block is as it was left: folded.
+    await user.click(card);
+    expect(within(stats).getByRole("button", { name: "Defense" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+
+  it("holds a folded card open while its fields have an error", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ElementForm
+        idStory={-15}
+        statBlockSystems={systems}
+        element={{
+          idElement: 9,
+          values: { ...grok, statBlocks: { "-90": { defense: { ar: { value: 12 } } } } },
+        }}
+      />,
+    );
+    const details = screen.getByRole("region", { name: "Edit element" });
+    await user.clear(within(details).getByRole("textbox", { name: /^Name/ }));
+    await user.click(within(details).getByRole("button", { name: "Edit element" }));
+    await waitFor(() =>
+      expect(within(details).queryByRole("textbox", { name: /^Name/ })).toBeNull(),
+    );
+
+    // Enter in a stat posts the form, and the empty name opens its card.
+    const stats = screen.getByRole("region", { name: "Stat blocks" });
+    await user.type(within(stats).getByRole("textbox", { name: "AR" }), "{Enter}");
+    expect(await within(details).findByRole("textbox", { name: /^Name/ })).toBeInTheDocument();
+    expect(within(details).getByRole("button", { name: "Edit element" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(sa_updateElement.mock.callCount()).toBe(0);
+  });
+
+  it("draws no stat blocks card for a story with no system", () => {
+    renderWithProviders(
+      <ElementForm
+        idStory={-15}
+        statBlockSystems={{ ...systems, storySystem: null }}
+        element={{ idElement: 9, values: grok }}
+      />,
+    );
+    expect(screen.getByRole("region", { name: "Edit element" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Stat blocks" })).toBeNull();
+  });
+
   it("draws no section for a story with no system, and posts no blocks", async () => {
     const user = userEvent.setup();
     renderWithProviders(

@@ -19,13 +19,65 @@ export type LayoutProps = {
  * groupings shows its cards under its group headings ("Cleric › Level 1"),
  * in the deck's order, as the deck editor and Pick do; every layout that
  * lists cards draws them through here, so each gets the headings.
+ *
+ * In "columns" flow (a Grid hand's titles) a deck's groups run down one
+ * column and on into the next, as many columns as the width holds, each
+ * group kept whole in its column; a deck with no groupings runs its cards
+ * the same way.
  */
 export function GroupedCards({
   groups,
   renderCard,
   homeDeck = null,
   flow,
-}: LayoutProps & { flow: "wrap" | "row" | "column" }) {
+  gap = "3",
+}: LayoutProps & {
+  flow: "wrap" | "row" | "column" | "columns";
+  /** The space between one card and the next. */
+  gap?: string;
+}) {
+  if (flow === "columns") {
+    return (
+      <Stack gap="4">
+        {groups.map(({ deck, cards }) => (
+          <Stack key={deck.idDeck} gap="2">
+            {deck.idDeck !== homeDeck && (
+              <Heading as="h4" size="sm">
+                {deck.name}
+              </Heading>
+            )}
+            <Box columnWidth="9rem" columnGap="3">
+              {deck.order.groupBy.length > 0
+                ? groupCards(cards, deck.order).map((group) => (
+                    <Stack
+                      key={group.key}
+                      gap="1.5"
+                      pb="3"
+                      role="group"
+                      aria-label={group.heading}
+                      css={{ breakInside: "avoid" }}
+                    >
+                      <Heading as="h5" size="xs" color="fg.muted">
+                        {group.heading}
+                      </Heading>
+                      <Stack gap={gap}>
+                        {group.cards.map((card) => (
+                          <Box key={card.idCard}>{renderCard(card, deck)}</Box>
+                        ))}
+                      </Stack>
+                    </Stack>
+                  ))
+                : cards.map((card) => (
+                    <Box key={card.idCard} pb={gap} css={{ breakInside: "avoid" }}>
+                      {renderCard(card, deck)}
+                    </Box>
+                  ))}
+            </Box>
+          </Stack>
+        ))}
+      </Stack>
+    );
+  }
   return (
     <Stack gap="4">
       {groups.map(({ deck, cards }) => (
@@ -41,11 +93,17 @@ export function GroupedCards({
                 <Heading as="h5" size="xs" color="fg.muted">
                   {group.heading}
                 </Heading>
-                <CardsFlow cards={group.cards} deck={deck} renderCard={renderCard} flow={flow} />
+                <CardsFlow
+                  cards={group.cards}
+                  deck={deck}
+                  renderCard={renderCard}
+                  flow={flow}
+                  gap={gap}
+                />
               </Stack>
             ))
           ) : (
-            <CardsFlow cards={cards} deck={deck} renderCard={renderCard} flow={flow} />
+            <CardsFlow cards={cards} deck={deck} renderCard={renderCard} flow={flow} gap={gap} />
           )}
         </Stack>
       ))}
@@ -59,15 +117,17 @@ function CardsFlow({
   deck,
   renderCard,
   flow,
+  gap,
 }: {
   cards: HandCard[];
   deck: HandDeck;
   renderCard: LayoutProps["renderCard"];
   flow: "wrap" | "row" | "column";
+  gap: string;
 }) {
   return (
     <Flex
-      gap="3"
+      gap={gap}
       align="flex-start"
       direction={flow === "column" ? "column" : "row"}
       wrap={flow === "wrap" ? "wrap" : "nowrap"}

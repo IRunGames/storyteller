@@ -35,9 +35,7 @@ export function CurrentLayout({
 
   return (
     <Stack gap="4">
-      {order.length === 0 && (
-        <Text color="fg.muted">No selectable cards in this hand.</Text>
-      )}
+      {order.length === 0 && <Text color="fg.muted">No selectable cards in this hand.</Text>}
       {active.length > 0 && (
         <HStack gap="2" wrap="wrap">
           {active.map((card) => (
@@ -59,11 +57,7 @@ export function CurrentLayout({
         </HStack>
       )}
       <HStack>
-        <Button
-          size="xs"
-          variant="outline"
-          onClick={() => setOpen((now) => !now)}
-        >
+        <Button size="xs" variant="outline" onClick={() => setOpen((now) => !now)}>
           {open ? "Hide all" : "Show all"}
         </Button>
       </HStack>

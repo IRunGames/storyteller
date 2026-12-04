@@ -1,6 +1,6 @@
-import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { db } from "./index";
-import { attachments, attachmentUses } from "./schema";
+import { attachments, attachmentUses, elements } from "./schema";
 import { COVER_TAG, PDF_CONTENT_TYPE, type AttachmentKind } from "@/lib/attachments";
 
 /**
@@ -113,6 +113,64 @@ export async function clearCover(
       ),
     );
   if (showsOnlyCover(holder.kind)) await dropEmptyUses(holder, executor);
+}
+
+/** A transaction of the pool's, which the first picture's lock is held for. */
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * The holders whose first picture is their cover: an element, whose pill,
+ * card and panel show the one picture, so the first it is given shows there
+ * until the storyteller makes another the cover. A scene's, a session's, a
+ * link's and a card's cover is the storyteller's alone to choose.
+ */
+function firstPictureIsCover(kind: AttachmentKind): boolean {
+  return kind === "ELEMENT";
+}
+
+/**
+ * Makes the first of some pictures just given to a holder its cover, when
+ * they are its first: a holder that takes its first picture as its cover (an
+ * element), with no cover and no finished picture besides these. One still
+ * uploading or one that failed is not a picture yet, so whichever finishes
+ * first is the first. An element whose pictures are already there keeps the
+ * cover it has, or the none the storyteller left it with.
+ *
+ * The element's row is locked first, in the caller's transaction, so two
+ * pictures finishing at once are decided one after the other and only the
+ * first becomes the cover, rather than both finding none.
+ * FOR NO KEY UPDATE, which leaves rows that point at the element free to be
+ * written meanwhile. The pictures are the holder's and READY: the caller's to
+ * have checked, as for setCover. Says whether the cover was set.
+ */
+export async function coverFirstPicture(
+  holder: Holder,
+  idAttachments: number[],
+  userId: string,
+  tx: Tx,
+): Promise<boolean> {
+  const [first] = idAttachments;
+  if (first === undefined || !firstPictureIsCover(holder.kind)) return false;
+  await tx
+    .select({ idElement: elements.idElement })
+    .from(elements)
+    .where(eq(elements.idElement, holder.idExternal))
+    .for("no key update");
+  const [earlier] = await tx
+    .select({ idAttachment: attachmentUses.idAttachment })
+    .from(attachmentUses)
+    .innerJoin(attachments, eq(attachments.idAttachment, attachmentUses.idAttachment))
+    .where(
+      and(
+        holderIs(holder),
+        notInArray(attachmentUses.idAttachment, idAttachments),
+        or(useIsCover, eq(attachments.status, "READY")),
+      ),
+    )
+    .limit(1);
+  if (earlier) return false;
+  await setCover(holder, first, userId, tx);
+  return true;
 }
 
 /** A use of the holder's with no tags left says nothing and goes; the file stays the story's. */

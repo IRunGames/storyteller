@@ -115,15 +115,20 @@ describe("HandSettingsDialog slots", () => {
     expect(await screen.findByText("Each slot needs its own name.")).toBeDefined();
   });
 
-  it("a template-made hand's name, layout, deck and slots cannot be changed", async () => {
+  it("a template-made hand's layout is its own to change, its name, deck and slots the template's", async () => {
     await renderDialog({
       ...equipment(["Head", "Hand"]),
-      template: { idHandTemplate: 21, name: "Gear" },
+      template: { idHandTemplate: 21, name: "Gear", layout: "character" },
     });
     expect(screen.getByRole("textbox", { name: "Name" })).toBeDisabled();
-    expect(screen.getByRole("combobox", { name: "Layout" })).toBeDisabled();
     expect(screen.getByRole("combobox", { name: "Home deck" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Add slot" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+
+    const layout = screen.getByRole("combobox", { name: "Layout" });
+    expect(layout).toBeEnabled();
+    await userEvent.selectOptions(layout, "grid");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sa_saveHand.mock.callCount()).toBe(1));
+    expect(sa_saveHand.mock.calls[0].arguments[0]).toMatchObject({ idHand: 10, layout: "grid" });
   });
 });

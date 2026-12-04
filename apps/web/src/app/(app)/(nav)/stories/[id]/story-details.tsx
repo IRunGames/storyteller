@@ -21,7 +21,7 @@ import type { StorySystemDecks } from "@/components/stories/actions";
 import { StorySessions } from "@/components/stories/story-sessions";
 import { StoryStatBlock } from "./story-stat-block";
 import { CoverBackdrop } from "@/components/covers/cover-backdrop";
-import { StoryPageCard } from "./story-page-card";
+import { PageCard } from "@/components/page-cards/page-card";
 import { StoryDecks } from "./story-decks";
 
 type Props = {
@@ -42,7 +42,7 @@ type Props = {
 // The story page's body: the cover as a full-bleed backdrop when there is one,
 // and the text in cards over it, the story's own with its Players first and a
 // card for each section after (StoryPanel, which also holds the column's
-// width, and StoryPageCard). No hooks beyond useId, so the page can render it on the
+// width, and PageCard). No hooks beyond useId, so the page can render it on the
 // server. Presentational only; stories/[id]/page.tsx loads the data.
 export function StoryDetails({
   story,
@@ -134,7 +134,7 @@ export function StoryDetails({
           </Stack>
         }
       >
-        <StoryPageCard onImage={!!story.imageUrl} headingId={sessionsId}>
+        <PageCard onImage={!!story.imageUrl} headingId={sessionsId}>
           <HStack justify="space-between" gap="4">
             <Heading id={sessionsId} size="xl">
               Recent sessions
@@ -161,7 +161,7 @@ export function StoryDetails({
             canEditStatus={story.isOwner}
             showTitles
           />
-        </StoryPageCard>
+        </PageCard>
 
         {statBlock && (
           // After the sessions, since it is what the table plays with rather

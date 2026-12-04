@@ -6,7 +6,13 @@ import { z } from "zod";
 import { searchSchema } from "@/lib/schemas";
 import { db, schema } from "@/db";
 import { attachmentFogActive, attachmentFogCovered } from "@/db/attachment-url";
-import { attachmentIsPicture, clearCover, setCover, useIsCover } from "@/db/covers";
+import {
+  attachmentIsPicture,
+  clearCover,
+  coverFirstPicture,
+  setCover,
+  useIsCover,
+} from "@/db/covers";
 import {
   ownedDeckCard,
   ownedElement,
@@ -146,7 +152,10 @@ async function ownedAttachmentStory(userId: string, attachmentId: number): Promi
  * other than the story itself gets its use of it as well, so the picture is
  * in the scene's or session's list it was added from. Added to the story's
  * own list it is the story's and nothing more: the story shows a file only
- * as its cover, which is sa_setAttachmentCover's to make.
+ * as its cover, which is sa_setAttachmentCover's to make. A typed link that
+ * is an element's first picture is its cover too (coverFirstPicture); an
+ * upload is not a picture until it is READY, so sa_markAttachmentReady
+ * decides it for one.
  *
  * A create form's first upload has no holder yet -- idExternal is null and
  * there is nothing to own, so the row has no story until a use claims it.
@@ -162,7 +171,7 @@ export async function sa_createAttachment(input: {
   fileName?: string;
   contentType?: string;
   byteSize?: number;
-}): Promise<{ idAttachment: number; status: string }> {
+}): Promise<{ idAttachment: number; status: string; isCover: boolean }> {
   const user = await requireAccount();
   const kind = attachmentKindSchema.parse(input.kind);
   const idExternal = idExternalSchema.nullable().parse(input.idExternal);
@@ -188,7 +197,7 @@ export async function sa_createAttachment(input: {
   // types themselves rather than one Blob hands back.
   const url = input.url ? attachmentUrlSchema.parse(input.url) : null;
   const isLink = url !== null;
-  return db.transaction(async (tx) => {
+  const created = await db.transaction(async (tx) => {
     const [row] = await tx
       .insert(attachments)
       .values({
@@ -204,17 +213,22 @@ export async function sa_createAttachment(input: {
         idUpdatedByUser: user.id,
       })
       .returning({ idAttachment: attachments.idAttachment, status: attachments.status });
-    if (idExternal !== null && kind !== "STORY") {
-      await tx.insert(attachmentUses).values({
-        idAttachment: row.idAttachment,
-        kind,
-        idExternal,
-        idCreatedByUser: user.id,
-        idUpdatedByUser: user.id,
-      });
-    }
-    return row;
+    if (idExternal === null || kind === "STORY") return { ...row, isCover: false };
+    await tx.insert(attachmentUses).values({
+      idAttachment: row.idAttachment,
+      kind,
+      idExternal,
+      idCreatedByUser: user.id,
+      idUpdatedByUser: user.id,
+    });
+    const isCover =
+      isLink && (await coverFirstPicture({ kind, idExternal }, [row.idAttachment], user.id, tx));
+    return { ...row, isCover };
   });
+  if (created.isCover && idStory !== null && idExternal !== null) {
+    tellPlayers(idStory, kind, idExternal);
+  }
+  return created;
 }
 
 /**
@@ -231,12 +245,17 @@ export async function sa_createAttachment(input: {
  * `previewUrl` is the picture of a PDF's first page the field drew and
  * uploaded beside it, held to the caller's own uploads the same way, since
  * it is deleted with the file.
+ *
+ * A picture uploaded to an element that has none finished yet is its cover
+ * (coverFirstPicture), in the same transaction as it becomes READY, and the
+ * players' table is told; whether it became one comes back, for the field
+ * to show it as the cover.
  */
 export async function sa_markAttachmentReady(
   id: number,
   url: string,
   previewUrl: string | null = null,
-): Promise<void> {
+): Promise<{ isCover: boolean }> {
   const user = await requireAccount();
   const attachmentId = idAttachmentSchema.parse(id);
   // Pinned to http(s) like a typed link, for the same reason: this row's url
@@ -253,17 +272,40 @@ export async function sa_markAttachmentReady(
     throw new Error("That preview does not belong to you.");
   }
 
-  await db
-    .update(attachments)
-    .set({
-      status: "READY",
-      url: readyUrl,
-      ...(preview === null ? {} : { previewUrl: preview }),
-      idUpdatedByUser: user.id,
-    })
-    .where(
-      and(eq(attachments.idAttachment, attachmentId), eq(attachments.idCreatedByUser, user.id)),
-    );
+  const covered = await db.transaction(async (tx) => {
+    const [ready] = await tx
+      .update(attachments)
+      .set({
+        status: "READY",
+        url: readyUrl,
+        ...(preview === null ? {} : { previewUrl: preview }),
+        idUpdatedByUser: user.id,
+      })
+      .where(
+        and(eq(attachments.idAttachment, attachmentId), eq(attachments.idCreatedByUser, user.id)),
+      )
+      .returning({ contentType: attachments.contentType });
+    if (!ready || isPdf(ready)) return [];
+    // The element it was uploaded to, whose use sa_createAttachment made.
+    const uses = await tx
+      .select({ idExternal: attachmentUses.idExternal })
+      .from(attachmentUses)
+      .where(
+        and(eq(attachmentUses.idAttachment, attachmentId), eq(attachmentUses.kind, "ELEMENT")),
+      );
+    const shown: { idStory: number; idExternal: number }[] = [];
+    for (const { idExternal } of uses) {
+      const access = await holderStory(user.id, "ELEMENT", idExternal);
+      if (access.refused !== null) continue;
+      const holder = { kind: "ELEMENT" as const, idExternal };
+      if (await coverFirstPicture(holder, [attachmentId], user.id, tx)) {
+        shown.push({ idStory: access.idStory, idExternal });
+      }
+    }
+    return shown;
+  });
+  for (const { idStory, idExternal } of covered) tellPlayers(idStory, "ELEMENT", idExternal);
+  return { isCover: covered.length > 0 };
 }
 
 /** Moves an upload from UPLOADING to ERROR when Blob reports a failure. */
@@ -874,6 +916,8 @@ function tellPlayers(idStory: number, kind: AttachmentKind, idExternal: number):
  * There is no ceiling on how many a holder uses: a story's pool is as big
  * as the storyteller makes it, and a scene may take all of it. A link to a
  * complete scene is refused: its pictures are part of what was played.
+ * Given to an element with no picture yet, the first of them asked for is
+ * its cover (coverFirstPicture).
  */
 export async function sa_attachToHolder(
   kind: AttachHolderKind,
@@ -917,16 +961,20 @@ export async function sa_attachToHolder(
       );
     if (candidates.length === 0) return { ok: true as const, attached: [] };
 
+    // In the order they were asked for, so the first picked is the first.
+    const found = new Set(candidates.map((row) => row.idAttachment));
+    const attached = [...new Set(parsedIds)].filter((idAttachment) => found.has(idAttachment));
     await tx.insert(attachmentUses).values(
-      candidates.map((row) => ({
-        idAttachment: row.idAttachment,
+      attached.map((idAttachment) => ({
+        idAttachment,
         kind: holderKind,
         idExternal: holderId,
         idCreatedByUser: user.id,
         idUpdatedByUser: user.id,
       })),
     );
-    return { ok: true as const, attached: candidates.map((row) => row.idAttachment) };
+    await coverFirstPicture({ kind: holderKind, idExternal: holderId }, attached, user.id, tx);
+    return { ok: true as const, attached };
   });
   if (result.ok && result.attached.length > 0) tellPlayers(idStory, holderKind, holderId);
   return result;

@@ -12,7 +12,7 @@ import { LocalDate } from "@/components/dates/local-date";
 import { StatBlockDefinitionView } from "./stat-block-definition-view";
 import { toaster } from "@/components/ui/toaster";
 import { FormError } from "@/components/forms/form-error";
-import { StoryPageCard } from "./story-page-card";
+import { PageCard } from "@/components/page-cards/page-card";
 
 /** Whether one stamp is later than another; a missing stamp is older than any. */
 function isNewer(stamp: string | undefined, than: string | undefined): boolean {
@@ -44,7 +44,7 @@ function Updated({ stamp }: { stamp: string | undefined }) {
  * nothing to copy or overwrite with, so the storyteller is offered the
  * story's own page instead, to start one from nothing; it becomes the
  * story's copy when saved. A story with no game system and no copy has no
- * section. The section is a card of its own on the page (StoryPageCard).
+ * section. The section is a card of its own on the page (PageCard).
  */
 export function StoryStatBlock({
   idStory,
@@ -54,7 +54,7 @@ export function StoryStatBlock({
 }: {
   idStory: number;
   initial: StoryStatBlockDefinition;
-  /** True when the page has a cover behind it (StoryPageCard). */
+  /** True when the page has a cover behind it (PageCard). */
   onImage: boolean;
   /** The secondary text's colour, which differs on a cover (StoryPanel). */
   mutedColor: string;
@@ -95,7 +95,7 @@ export function StoryStatBlock({
   }
 
   return (
-    <StoryPageCard onImage={onImage} headingId={headingId}>
+    <PageCard onImage={onImage} headingId={headingId}>
       <HStack gap="2" align="center" wrap="wrap">
         <Heading id={headingId} size="xl">
           Stat Block Definitions
@@ -205,6 +205,6 @@ export function StoryStatBlock({
       {!hasNone && (
         <StatBlockDefinitionView definition={shown} mutedColor={mutedColor} onImage={onImage} />
       )}
-    </StoryPageCard>
+    </PageCard>
   );
 }

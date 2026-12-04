@@ -2,7 +2,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { schema } from "@/db";
 import type { Tx } from "@/db/decks";
-import { HAND_LAYOUTS, type HandLayout } from "@/lib/hand-schemas";
+import { HAND_LAYOUTS, layoutOf, type HandLayout } from "@/lib/hand-schemas";
 
 const { hands, cards, deckCards, decks, stories, sHandTypes, handTemplates } = schema;
 
@@ -70,6 +70,8 @@ export async function lockHandForWrite(
       idHandType: hands.idHandType,
       slots: hands.slots,
       idHandTemplate: hands.idHandTemplate,
+      name: hands.name,
+      ownLayout: hands.ownLayout,
     })
     .from(hands)
     .where(eq(hands.idHand, idHand))
@@ -130,27 +132,26 @@ export async function defaultSlots(tx: Tx): Promise<string[]> {
   return parsed.success ? parsed.data.slots : [];
 }
 
-/** The layout of a hand type id; Grid for one no layout names. */
-function layoutOf(idHandType: number): HandLayout {
-  const found = (Object.entries(HAND_LAYOUTS) as [HandLayout, number][]).find(
-    ([, id]) => id === idHandType,
-  );
-  return found?.[0] ?? "grid";
-}
-
 /**
  * Writes a hand's settings under the locks lockHandCards took, with what the
  * change does to its cards: a card whose slot the hand no longer has, or any
  * card once the hand is not Equipment, is Not equipped; a new layout starts
  * with no card active; a Stack keeps its open state, and any other layout
  * has none (a hand that becomes a Stack starts closed). The home deck is
- * written only when `idDeck` is given.
+ * written only when `idDeck` is given, and whether a template's hand keeps
+ * its own layout (hands.own_layout) only when `ownLayout` is.
  */
 export async function applyHandSettings(
   tx: Tx,
   idUser: string,
   locked: LockedHand,
-  settings: { name: string; layout: HandLayout; slots: string[]; idDeck?: number | null },
+  settings: {
+    name: string;
+    layout: HandLayout;
+    slots: string[];
+    idDeck?: number | null;
+    ownLayout?: boolean;
+  },
 ): Promise<void> {
   const { name, layout, slots } = settings;
   const before = locked.hand;
@@ -178,6 +179,7 @@ export async function applyHandSettings(
       idHandType: HAND_LAYOUTS[layout],
       handState,
       ...(settings.idDeck !== undefined ? { idDeck: settings.idDeck } : {}),
+      ...(settings.ownLayout !== undefined ? { ownLayout: settings.ownLayout } : {}),
       slots,
       idUpdatedByUser: idUser,
     })
@@ -187,7 +189,8 @@ export async function applyHandSettings(
 /**
  * Rewrites every hand of the story that follows one of the given hand
  * templates to the template as it now stands (its name, layout and slots;
- * the default slots for an Equipment template with none), through
+ * the default slots for an Equipment hand with none), but for the layout of
+ * a hand given one of its own (hands.own_layout), which it keeps, through
  * applyHandSettings. The caller holds the templates' deck for an edit
  * (lockDeckForEdit) and has written the templates; each hand is then locked
  * by lockHandCards in id_hand order, one order for every such write. A hand
@@ -221,7 +224,7 @@ export async function followTemplates(
     const template =
       locked?.hand.idHandTemplate == null ? undefined : byId.get(locked.hand.idHandTemplate);
     if (!locked || !template) continue;
-    const layout = layoutOf(template.idHandType);
+    const layout = layoutOf(locked.hand.ownLayout ? locked.hand.idHandType : template.idHandType);
     let slots = template.slots;
     if (layout === "character" && slots.length === 0) slots = equipment ??= await defaultSlots(tx);
     await applyHandSettings(tx, idUser, locked, { name: template.name, layout, slots });

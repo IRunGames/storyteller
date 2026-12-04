@@ -171,9 +171,10 @@ export function useAttachmentUploads({
       // A PDF's first page, drawn and sent once the file itself is safe.
       const previewUrl = pdf ? await uploadPdfPreview(file, userId) : null;
       if (!isCurrentAttempt(id, ticket)) return;
-      await sa_markAttachmentReady(id, blob.url, previewUrl);
+      // An element's first picture comes back as its cover.
+      const { isCover } = await sa_markAttachmentReady(id, blob.url, previewUrl);
       if (!isCurrentAttempt(id, ticket)) return;
-      updateRow(id, { status: "READY", url: blob.url, previewUrl });
+      updateRow(id, { status: "READY", url: blob.url, previewUrl, isCover });
       // A PDF is a resource from the start, so the page's resources menu
       // has one more to list.
       if (pdf) announceStoryResourcesChanged();

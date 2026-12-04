@@ -2,6 +2,7 @@
 
 import { Box, Button, Card, Heading, HStack, SimpleGrid, Stack, Text } from "@chakra-ui/react";
 import { Plus } from "lucide-react";
+import { CollapsibleCard } from "@/components/page-cards/collapsible-card";
 import {
   initializedAs,
   isRepeating,
@@ -26,23 +27,28 @@ type Props = {
  * saying what the stat is), with an Add on each and an Add all above them
  * when there is more than one to add. Draws nothing once every block is
  * carried. What adding does is the caller's: the prep form puts the block's
- * starting values in its fields, the run panel's action writes them.
+ * starting values in its fields, the run panel's action writes them. The
+ * previews fold under their heading (CollapsibleCard, drawn plain), Add
+ * all with them.
  */
 export function StatBlockPicker({ definition, carried, onAdd, onAddAll }: Props) {
   const offered = definition.groups.filter((group) => !carried.includes(group.name));
   if (offered.length === 0) return null;
   return (
-    <Stack gap="3" data-testid="stat-block-picker">
-      <HStack justify="space-between" gap="3">
-        <Heading as="h4" size="xs" color="fg.muted">
-          Stat blocks to add
-        </Heading>
-        {offered.length > 1 && (
+    <CollapsibleCard
+      variant="plain"
+      title="Stat blocks to add"
+      titleColor="fg.muted"
+      gap="3"
+      data-testid="stat-block-picker"
+      actions={
+        offered.length > 1 && (
           <Button type="button" size="xs" variant="outline" onClick={onAddAll}>
             <Plus /> Add all
           </Button>
-        )}
-      </HStack>
+        )
+      }
+    >
       <SimpleGrid columns={{ base: 1, md: 2 }} gap="3">
         {offered.map((group) => (
           <PreviewCard
@@ -53,7 +59,7 @@ export function StatBlockPicker({ definition, carried, onAdd, onAddAll }: Props)
           />
         ))}
       </SimpleGrid>
-    </Stack>
+    </CollapsibleCard>
   );
 }
 

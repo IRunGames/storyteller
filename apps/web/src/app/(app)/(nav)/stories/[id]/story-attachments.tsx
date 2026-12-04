@@ -7,7 +7,7 @@ import { COVERS_FILTER } from "@/lib/attachments";
 import { PrepAttachments } from "./prep-attachments";
 import { StatusSearch } from "@/components/status/status-search";
 import { allSelected } from "@/lib/status";
-import { StoryPageCard } from "./story-page-card";
+import { PageCard } from "@/components/page-cards/page-card";
 
 type Props = {
   idStory: number;
@@ -35,7 +35,7 @@ export function StoryAttachments({ idStory, onImage }: Props) {
   const [filter, setFilter] = useState(() => allSelected([COVERS_FILTER]));
 
   return (
-    <StoryPageCard onImage={onImage} headingId={headingId}>
+    <PageCard onImage={onImage} headingId={headingId}>
       <HStack gap="2" align="center">
         <Heading id={headingId} size="xl">
           Attachments
@@ -87,6 +87,6 @@ export function StoryAttachments({ idStory, onImage }: Props) {
         showAdd={isAdding}
         addId={addId}
       />
-    </StoryPageCard>
+    </PageCard>
   );
 }

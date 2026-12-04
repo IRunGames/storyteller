@@ -111,6 +111,12 @@ describe("drawSchema", () => {
     expect(drawSchema.safeParse({ count: 0, tag: null }).success).toBe(false);
     expect(drawSchema.safeParse({ count: 21, tag: null }).success).toBe(false);
   });
+
+  it("takes a deck by its id, or none for the hand's home deck", () => {
+    expect(drawSchema.safeParse({ count: 1, tag: null, idDeck: 5 }).success).toBe(true);
+    expect(drawSchema.safeParse({ count: 1, tag: null }).success).toBe(true);
+    expect(drawSchema.safeParse({ count: 1, tag: null, idDeck: 1.5 }).success).toBe(false);
+  });
 });
 
 describe("pickSchema", () => {

@@ -15,9 +15,7 @@ import { ElementHistory } from "@/components/elements/element-history";
 import { sa_getStatBlocks, type ElementStatBlock } from "@/components/stat-blocks/actions";
 import { ElementStatBlocks } from "@/components/stat-blocks/stat-block-view";
 import { useSceneItemsContext } from "@/components/table-shell/scene-items-context";
-import { HandsSection } from "@/components/hands/hands-section";
-import { handSectionsFor } from "./run-hand-sections";
-import { ElementStatBlocksFold } from "./element-stat-blocks-fold";
+import { ElementHands } from "@/components/hands/element-hands";
 import { RunElementForm } from "./run-element-form";
 import { ElementDetailRows } from "./run-element-detail";
 import { RunSceneSection } from "./run-scene-section";
@@ -278,11 +276,6 @@ export function RunElementPanel({
               sceneOptions={loaded.sceneOptions}
               sceneStacks={sceneStacks}
               stackTag={stackTag}
-              holder={{ idStory, idSceneElement: loaded.link.idSceneElement }}
-              // The chat names the element as its pill does; an invisible
-              // element's roll stays with the storyteller.
-              rollAs={{ title: label, quiet: loaded.link.status === SCENE_ELEMENT_HIDDEN }}
-              elementHasStats={loaded.elementBlocks.some((block) => block.carried.length > 0)}
               onStatusChange={(status) => {
                 patchLink({ status });
                 sceneItems.patchLink(loaded.link!.idSceneElement, { sceneStatus: status });
@@ -374,37 +367,44 @@ export function RunElementPanel({
               );
             }}
           />
-          {/* From a pill, the element's own blocks folded under its rows, to
-              read beside the link's copy above; from the library, the
-              element's blocks themselves, to change. */}
+          {/* The stat blocks folded under the rows: from a pill, the link's
+              copy that play changes and the element's own to read beside
+              it; from the library, the element's blocks, to change. */}
           {inScene && loaded.link ? (
-            <ElementStatBlocksFold
-              holder={{ idStory, idElement: loaded.element.idElement }}
-              blocks={loaded.elementBlocks}
+            <ElementStatBlocks
+              holder={{ idStory, idSceneElement: loaded.link.idSceneElement }}
+              canEdit={!locked}
+              // The chat names the element as its pill does; an invisible
+              // element's roll stays with the storyteller.
+              rollAs={{ title: label, quiet: loaded.link.status === SCENE_ELEMENT_HIDDEN }}
+              element={{ idElement: loaded.element.idElement, blocks: loaded.elementBlocks }}
+              folded
             />
           ) : (
             <ElementStatBlocks
               holder={{ idStory, idElement: loaded.element.idElement }}
               canEdit={!locked}
               rollAs={{ title: label, quiet: false }}
+              folded
             />
           )}
-          {handSectionsFor({
-            idSceneElement,
-            linkIdSceneElement: loaded.link?.idSceneElement ?? null,
-            idElement: loaded.element.idElement,
-            locked: Boolean(locked),
-          }).map((section) => (
-            <HandsSection
-              key={section.heading}
+          {/* The hands folded under the stat blocks: from a pill, the
+              link's and the element's own; from the library, the element's
+              alone, even when it is in the scene. */}
+          {idSceneElement != null && loaded.link ? (
+            <ElementHands
               idStory={idStory}
-              owner={section.owner}
-              heading={section.heading}
-              headingLevel={3}
-              canAdd={section.canAdd}
-              rollFrom={section.rollFrom}
+              owner={{ idSceneElement: loaded.link.idSceneElement }}
+              canAdd={!locked}
+              element={{ idElement: loaded.element.idElement }}
             />
-          ))}
+          ) : (
+            <ElementHands
+              idStory={idStory}
+              owner={{ idElement: loaded.element.idElement }}
+              canAdd
+            />
+          )}
           <Separator />
           <ElementHistory idStory={idStory} idElement={idElement} idStoryScene={idStoryScene} />
         </Stack>

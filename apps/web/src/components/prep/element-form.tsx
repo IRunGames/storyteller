@@ -3,7 +3,7 @@
 import NextLink from "next/link";
 import { useForm, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Button, Field, Heading, HStack, Input, Stack, Textarea } from "@chakra-ui/react";
+import { Button, chakra, Field, HStack, Input, Stack, Textarea } from "@chakra-ui/react";
 import {
   elementSchema,
   elementFormSchema,
@@ -20,6 +20,8 @@ import {
 } from "@/components/prep/actions";
 import { StatBlockFields } from "@/components/stat-blocks/stat-block-fields";
 import { FormError } from "@/components/forms/form-error";
+import { CollapsibleCard } from "@/components/page-cards/collapsible-card";
+import { PageCell } from "@/components/page-cards/page-columns";
 import { DeleteElementButton } from "./delete-element-button";
 import { ElementKindSelect } from "./element-kind-select";
 
@@ -72,8 +74,11 @@ function initialBlocks(
 // One form for a new element and an edited one, as SceneForm is for scenes:
 // a new element is written in the board's dialog, which carries the title
 // and closes when it is done, and an edited one on a page of its own, which
-// goes back to the board when it saves. The status is not here; it moves by
-// its pill.
+// goes back to the board when it saves. On that page the form is two cards
+// of the page's PageColumns, its details and then its stat blocks, with the
+// page's other cards after them; one form still, so Save changes at the foot
+// of the details posts the stat blocks too, and Enter in either card saves.
+// The status is not here; it moves by its pill.
 export function ElementForm({
   idStory,
   kind = "PERSON",
@@ -141,96 +146,137 @@ export function ElementForm({
     );
   }
 
+  const details = (
+    <>
+      <Field.Root required invalid={!!errors.kind}>
+        <Field.Label>Kind</Field.Label>
+        <ElementKindSelect {...register("kind")} />
+        <Field.ErrorText>{errors.kind?.message}</Field.ErrorText>
+      </Field.Root>
+
+      <Field.Root required invalid={!!errors.name}>
+        <Field.Label>Name</Field.Label>
+        <Input autoComplete="off" {...register("name")} />
+        <Field.ErrorText>{errors.name?.message}</Field.ErrorText>
+      </Field.Root>
+
+      <Field.Root invalid={!!errors.initialName}>
+        <Field.Label>Initial name (optional)</Field.Label>
+        <Input autoComplete="off" {...register("initialName")} />
+        <Field.ErrorText>{errors.initialName?.message}</Field.ErrorText>
+      </Field.Root>
+
+      <Field.Root invalid={!!errors.title}>
+        <Field.Label>Title (optional)</Field.Label>
+        <Input autoComplete="off" {...register("title")} />
+        <Field.ErrorText>{errors.title?.message}</Field.ErrorText>
+      </Field.Root>
+
+      <Field.Root invalid={!!errors.description}>
+        <Field.Label>Description (optional)</Field.Label>
+        <Textarea rows={5} {...register("description")} />
+        <Field.ErrorText>{errors.description?.message}</Field.ErrorText>
+      </Field.Root>
+
+      <Field.Root invalid={!!errors.notes}>
+        <Field.Label>Notes (optional)</Field.Label>
+        <Textarea rows={5} {...register("notes")} />
+        <Field.ErrorText>{errors.notes?.message}</Field.ErrorText>
+      </Field.Root>
+    </>
+  );
+
+  const link = (
+    <>
+      <Field.Root invalid={!!errors.url}>
+        <Field.Label>Link (optional)</Field.Label>
+        <Input autoComplete="off" inputMode="url" {...register("url")} />
+        <Field.HelperText>A web address the players can open from the pill.</Field.HelperText>
+        <Field.ErrorText>{errors.url?.message}</Field.ErrorText>
+      </Field.Root>
+
+      <Field.Root invalid={!!errors.urlText}>
+        <Field.Label>Link text (optional)</Field.Label>
+        <Input autoComplete="off" {...register("urlText")} />
+        <Field.ErrorText>{errors.urlText?.message}</Field.ErrorText>
+      </Field.Root>
+    </>
+  );
+
+  // Cancel at the lower left and the action at the far end of the same line.
+  const buttons = (
+    <HStack justify="space-between" gap="3">
+      {element ? (
+        <Button asChild variant="ghost">
+          <NextLink href={`/stories/${idStory}/library`}>Cancel</NextLink>
+        </Button>
+      ) : (
+        <Button type="button" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      )}
+      <Button type="submit" loading={isSubmitting || isSubmitSuccessful}>
+        {element ? "Save changes" : "Create element"}
+      </Button>
+    </HStack>
+  );
+
+  const statBlockProps = statBlockSystems && {
+    systems: statBlockSystems,
+    control,
+    register,
+    setValue,
+    errors,
+  };
+
+  if (element) {
+    // Each card folds, but not over an error of its own: the details hold
+    // every field but the stat blocks, and the form's own refusal. The stat
+    // blocks card is StatBlockFields' own, and a story with no system has
+    // none: its cell is then empty, and an empty cell takes no place.
+    const detailsErred = Object.keys(errors).some((name) => name !== "statBlocks");
+    return (
+      <chakra.form onSubmit={handleSubmit(onSubmit)} noValidate>
+        <PageCell>
+          {/* The trashcan at the heading's far end, well away from Save at
+              the foot: an edit's way out of the story altogether, which
+              asks first. */}
+          <CollapsibleCard
+            title="Edit element"
+            titleSize="2xl"
+            gap="6"
+            holdOpen={detailsErred}
+            actions={
+              <DeleteElementButton idElement={element.idElement} name={element.values.name} />
+            }
+          >
+            <FormError message={errors.root?.message} />
+            <Stack gap="4">
+              {details}
+              {link}
+              {buttons}
+            </Stack>
+          </CollapsibleCard>
+        </PageCell>
+        {statBlockProps && (
+          <PageCell>
+            <StatBlockFields {...statBlockProps} card />
+          </PageCell>
+        )}
+      </chakra.form>
+    );
+  }
+
   return (
     <Stack gap="6">
-      {/* The trashcan at the heading's far end, well away from Save at the
-          foot: an edit's way out of the story altogether, which asks first. */}
-      {element && (
-        <HStack justify="space-between" align="center" gap="4">
-          <Heading size="2xl">Edit element</Heading>
-          <DeleteElementButton idElement={element.idElement} name={element.values.name} />
-        </HStack>
-      )}
-
       <FormError message={errors.root?.message} />
 
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <Stack gap="4">
-          <Field.Root required invalid={!!errors.kind}>
-            <Field.Label>Kind</Field.Label>
-            <ElementKindSelect {...register("kind")} />
-            <Field.ErrorText>{errors.kind?.message}</Field.ErrorText>
-          </Field.Root>
-
-          <Field.Root required invalid={!!errors.name}>
-            <Field.Label>Name</Field.Label>
-            <Input autoComplete="off" {...register("name")} />
-            <Field.ErrorText>{errors.name?.message}</Field.ErrorText>
-          </Field.Root>
-
-          <Field.Root invalid={!!errors.initialName}>
-            <Field.Label>Initial name (optional)</Field.Label>
-            <Input autoComplete="off" {...register("initialName")} />
-            <Field.ErrorText>{errors.initialName?.message}</Field.ErrorText>
-          </Field.Root>
-
-          <Field.Root invalid={!!errors.title}>
-            <Field.Label>Title (optional)</Field.Label>
-            <Input autoComplete="off" {...register("title")} />
-            <Field.ErrorText>{errors.title?.message}</Field.ErrorText>
-          </Field.Root>
-
-          <Field.Root invalid={!!errors.description}>
-            <Field.Label>Description (optional)</Field.Label>
-            <Textarea rows={5} {...register("description")} />
-            <Field.ErrorText>{errors.description?.message}</Field.ErrorText>
-          </Field.Root>
-
-          <Field.Root invalid={!!errors.notes}>
-            <Field.Label>Notes (optional)</Field.Label>
-            <Textarea rows={5} {...register("notes")} />
-            <Field.ErrorText>{errors.notes?.message}</Field.ErrorText>
-          </Field.Root>
-
-          {statBlockSystems && (
-            <StatBlockFields
-              systems={statBlockSystems}
-              control={control}
-              register={register}
-              setValue={setValue}
-              errors={errors}
-            />
-          )}
-
-          <Field.Root invalid={!!errors.url}>
-            <Field.Label>Link (optional)</Field.Label>
-            <Input autoComplete="off" inputMode="url" {...register("url")} />
-            <Field.HelperText>A web address the players can open from the pill.</Field.HelperText>
-            <Field.ErrorText>{errors.url?.message}</Field.ErrorText>
-          </Field.Root>
-
-          <Field.Root invalid={!!errors.urlText}>
-            <Field.Label>Link text (optional)</Field.Label>
-            <Input autoComplete="off" {...register("urlText")} />
-            <Field.ErrorText>{errors.urlText?.message}</Field.ErrorText>
-          </Field.Root>
-
-          {/* Cancel at the lower left and the action at the far end of the
-              same line. */}
-          <HStack justify="space-between" gap="3">
-            {element ? (
-              <Button asChild variant="ghost">
-                <NextLink href={`/stories/${idStory}/library`}>Cancel</NextLink>
-              </Button>
-            ) : (
-              <Button type="button" variant="ghost" onClick={onCancel}>
-                Cancel
-              </Button>
-            )}
-            <Button type="submit" loading={isSubmitting || isSubmitSuccessful}>
-              {element ? "Save changes" : "Create element"}
-            </Button>
-          </HStack>
+          {details}
+          {statBlockProps && <StatBlockFields {...statBlockProps} />}
+          {link}
+          {buttons}
         </Stack>
       </form>
     </Stack>

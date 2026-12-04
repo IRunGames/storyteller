@@ -1,14 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import {
-  Box,
-  Button,
-  Heading,
-  NativeSelect,
-  Stack,
-  Text,
-} from "@chakra-ui/react";
+import { Box, Button, Heading, NativeSelect, Stack, Text } from "@chakra-ui/react";
 import type { HandCard } from "../actions";
 import { deckOf, GroupedCards, type LayoutProps } from "./layout-props";
 
@@ -31,9 +24,7 @@ export function CharacterLayout({
   const loose = layout.groups
     .map((group) => ({
       ...group,
-      cards: group.cards.filter(
-        (card) => card.slot === null || !slots.includes(card.slot),
-      ),
+      cards: group.cards.filter((card) => card.slot === null || !slots.includes(card.slot)),
     }))
     .filter((group) => group.cards.length > 0);
 
@@ -46,19 +37,9 @@ export function CharacterLayout({
           <Stack key={slot} gap="1" role="group" aria-label={slot}>
             <Text fontWeight="semibold">{slot}</Text>
             {card && deck ? (
-              layout.renderCard(
-                card,
-                deck,
-                onSlot && <Unequip card={card} onSlot={onSlot} />,
-              )
+              layout.renderCard(card, deck, onSlot && <Unequip card={card} onSlot={onSlot} />)
             ) : (
-              <Box
-                borderWidth="1px"
-                borderStyle="dashed"
-                rounded="md"
-                p="4"
-                color="fg.muted"
-              >
+              <Box borderWidth="1px" borderStyle="dashed" rounded="md" p="4" color="fg.muted">
                 Empty
               </Box>
             )}
@@ -70,12 +51,7 @@ export function CharacterLayout({
           <Heading as="h4" size="sm">
             Not equipped
           </Heading>
-          <GroupedCardsWithEquip
-            {...layout}
-            groups={loose}
-            slots={slots}
-            onSlot={onSlot}
-          />
+          <GroupedCardsWithEquip {...layout} groups={loose} slots={slots} onSlot={onSlot} />
         </Stack>
       )}
     </Stack>

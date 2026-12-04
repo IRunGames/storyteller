@@ -22,23 +22,33 @@ import {
   type RollAs,
 } from "./actions";
 import { StatBlockPanelForm } from "./stat-block-panel-form";
-import { Fold } from "./fold";
-import { plural } from "@/lib/plural";
+import { Fold, FoldCounts } from "./fold";
 import { rollText } from "@/lib/roll";
 import { ROLLS_FAILED, toastRollAll } from "./roll-toasts";
 import { GroupView, type Roller } from "./stat-block-group-view";
 import { RepeatingGroupView } from "./stat-block-repeating-view";
 
+/** The blocks a holder has filled in, every carried group of each: what a folded line counts. */
+function filledIn(blocks: ElementStatBlock[]): number {
+  return blocks.reduce((sum, block) => sum + (block.stored ? block.carried.length : 0), 0);
+}
+
 /**
- * A holder's stat blocks at the table, under its rows in the element
- * panel: loaded as this mounts (sa_getStatBlocks), one StatBlockView per
- * system. The holder is the scene element when the panel was opened from
- * a pill, so play changes the scene's copy, and the element itself when it
- * was opened from the library. Nothing is drawn for a holder with no block
- * and no story system to start one, and nothing while loading, so the rows
- * above do not jump. Folded, the blocks start closed behind a line that
- * counts them (Fold), as the panel's scene card wants them, so the
- * card opens short; the pill's die region shows them open.
+ * A holder's stat blocks at the table: loaded as this mounts
+ * (sa_getStatBlocks), one StatBlockView per system. The holder is the scene
+ * element when the panel was opened from a pill, so play changes the
+ * scene's copy, and the element itself when it was opened from the library.
+ * Nothing is drawn for a holder with no block and no story system to start
+ * one, and nothing while loading, so the rows above do not jump. The pill's
+ * die region shows them open.
+ *
+ * Folded, as the element panel draws them, they start closed behind a line
+ * that says Stat blocks and counts them, the scene's copy as Scene and the
+ * element's as Story (FoldCounts), the count kept as the blocks change. A
+ * scene element given its element's blocks (`element`) opens on two
+ * sections: In this scene, its own blocks, to change, with the paste from
+ * the element beside each pencil when the element carries any; and Story,
+ * the element's, to read.
  */
 export function ElementStatBlocks({
   holder,
@@ -46,15 +56,25 @@ export function ElementStatBlocks({
   rollAs,
   copyFromElement,
   folded,
+  element,
 }: {
   holder: StatBlockHolder;
   canEdit: boolean;
   /** Given, each die at the table rolls (sa_rollStat) as this says; left out, a die only says what it rolls. */
   rollAs?: RollAs;
-  /** The element itself carries a block, so a scene element's view offers to paste it over this one. */
+  /**
+   * The element itself carries a block, so a scene element's view offers to
+   * paste it over this one. Left out with `element` given, it is whether
+   * that element carries any.
+   */
   copyFromElement?: boolean;
   /** Start closed behind a line that counts the blocks, opened by a press. */
   folded?: boolean;
+  /**
+   * Folded, for a scene element: its element, with the blocks as the panel
+   * read them, counted on the line and drawn under Story to read.
+   */
+  element?: { idElement: number; blocks: ElementStatBlock[] };
 }) {
   const [blocks, setBlocks] = useState<ElementStatBlock[] | null>(null);
   const [open, setOpen] = useState(false);
@@ -77,10 +97,15 @@ export function ElementStatBlocks({
     };
   }, [idStory, idElement, idSceneElement]);
 
-  if (!blocks || blocks.length === 0) return null;
+  // The element's blocks that carry something, the ones Story shows.
+  const elementCarried = (element?.blocks ?? []).filter(
+    (block) => block.stored && block.carried.length > 0,
+  );
+  if (!blocks || (blocks.length === 0 && elementCarried.length === 0)) return null;
   // Whether the holder carries stats a paste of the element's would replace,
   // in any system, since the paste writes every system's at once.
   const carriesStats = blocks.some((block) => block.stored && block.carried.length > 0);
+  const pasteable = copyFromElement ?? elementCarried.length > 0;
   const views = (
     <Stack gap="3" data-testid="element-stat-blocks">
       {blocks.map((block) => (
@@ -90,7 +115,7 @@ export function ElementStatBlocks({
           block={block}
           canEdit={canEdit}
           rollAs={rollAs}
-          copyFromElement={copyFromElement}
+          copyFromElement={pasteable}
           pasteOverwrites={carriesStats}
           onChange={(changed) =>
             setBlocks((current) =>
@@ -105,20 +130,55 @@ export function ElementStatBlocks({
     </Stack>
   );
   if (!folded) return views;
-  // The blocks the holder has filled in, counted on the fold's line.
-  const count = blocks.reduce((sum, block) => sum + (block.stored ? block.carried.length : 0), 0);
+  const summary = (
+    <FoldCounts
+      title="Stat blocks"
+      counts={[
+        { label: idSceneElement !== null ? "Scene" : "Story", count: filledIn(blocks) },
+        { label: "Story", count: filledIn(elementCarried) },
+      ]}
+    />
+  );
   return (
-    <Fold
-      open={open}
-      onOpenChange={setOpen}
-      summary={
-        count === 0
-          ? "No stat blocks in this scene yet"
-          : `${plural(count, "stat block")} in this scene`
-      }
-    >
-      {views}
-    </Fold>
+    <Stack gap="2" data-testid="element-stat-blocks-fold">
+      <Fold open={open} onOpenChange={setOpen} summary={summary}>
+        <Stack gap="3" pl="4">
+          {element ? (
+            <>
+              <Stack gap="2">
+                <Heading as="h3" textStyle="sm" fontWeight="medium">
+                  In this scene
+                </Heading>
+                {views}
+              </Stack>
+              <Stack gap="2">
+                <Heading as="h3" textStyle="sm" fontWeight="medium">
+                  Story
+                </Heading>
+                {elementCarried.length === 0 ? (
+                  <Text textStyle="xs" color="fg.muted">
+                    No stat blocks on the element.
+                  </Text>
+                ) : (
+                  elementCarried.map((block) => (
+                    <StatBlockView
+                      key={block.idSystem}
+                      holder={{ idStory, idElement: element.idElement }}
+                      block={block}
+                      canEdit={false}
+                      onChange={() => {}}
+                      onBlocks={() => {}}
+                    />
+                  ))
+                )}
+              </Stack>
+            </>
+          ) : (
+            views
+          )}
+        </Stack>
+      </Fold>
+    </Stack>
   );
 }
 /**

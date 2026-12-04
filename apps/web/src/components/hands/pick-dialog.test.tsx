@@ -148,6 +148,50 @@ describe("PickDialog", () => {
     expect(onClose.mock.calls.length).toBe(1);
   });
 
+  it("moves a quantity by its − and +, within 0 and what is left", async () => {
+    renderPick(<PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />);
+    const quantity = await screen.findByLabelText("Quantity of Fireball");
+    const fewer = screen.getByRole("button", { name: "One fewer Fireball" });
+    const more = screen.getByRole("button", { name: "One more Fireball" });
+    expect(fewer).toBeDisabled();
+    for (let press = 0; press < 4; press++) await userEvent.click(more);
+    expect(quantity).toHaveValue(4);
+    // Fireball has 4 left, so no fifth.
+    expect(more).toBeDisabled();
+    await userEvent.click(fewer);
+    expect(quantity).toHaveValue(3);
+    // Shield has none left.
+    expect(screen.getByRole("button", { name: "One more Shield" })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Pick" }));
+    await waitFor(() =>
+      expect(sa_pickCards.mock.calls[0].arguments[1]).toMatchObject({
+        deckCards: [{ idDeckCard: 5, quantity: 3 }],
+      }),
+    );
+  });
+
+  it("shows a card from the info button before its name, Pick staying open", async () => {
+    renderPick(<PickDialog hand={hand} onPicked={() => {}} onClose={() => {}} />);
+    await screen.findByLabelText("Quantity of Fireball");
+    await userEvent.click(screen.getByRole("button", { name: "Preview Fireball" }));
+    expect(await screen.findByRole("dialog", { name: "Fireball" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Pick cards" })).toBeInTheDocument();
+  });
+
+  it("tints the line of each card the hand already holds", async () => {
+    const holding: Hand = {
+      ...hand,
+      cards: [{ ...discarded, ...deckCard({ id: 6, title: "Shield" }), idCard: 80 }],
+    };
+    renderPick(<PickDialog hand={holding} onPicked={() => {}} onClose={() => {}} />);
+    const line = (title: string) =>
+      screen.getByLabelText(`Quantity of ${title}`).closest("[data-in-hand]");
+    await screen.findByLabelText("Quantity of Fireball");
+    expect(line("Shield")).not.toBeNull();
+    expect(line("Fireball")).toBeNull();
+  });
+
   it("disables a Standard card with 0 left", async () => {
     const standard = { ...home, kind: "STANDARD" as const };
     sa_getPickList.mock.mockImplementationOnce(async () => ({
