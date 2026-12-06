@@ -5,8 +5,8 @@ import { StoryTitleMenu } from "@/components/stories/story-title-menu";
 import { useEffect, useRef, useState } from "react";
 import { useLatest } from "@/hooks/use-latest";
 import { useRouter } from "next/navigation";
-import { Box, Button, Flex, Heading, HStack, Stack } from "@chakra-ui/react";
-import { Maximize } from "lucide-react";
+import { Badge, Box, Button, Flex, HStack, Stack } from "@chakra-ui/react";
+import { Maximize, Upload } from "lucide-react";
 import { formatDay } from "@/lib/dates";
 import type { ElementKind, StoryElement } from "@/lib/elements";
 import { newSessionTitle } from "@/lib/play";
@@ -201,21 +201,15 @@ export function PrepBoard({
 
   return (
     <Stack flex="1" gap="4" py="6">
-      {/* The title's caret opens the story's doors (StoryTitleMenu), inside
-          the one-line heading. */}
-      {/* A hidden column's button sits on the heading's row, after the
-          title, and the row wraps when there are more than fit beside it. */}
-      <HStack gap="4" px="4" wrap="wrap" align="center">
-        <Heading as="h1" size="2xl" display="inline-flex" alignItems="baseline" gap="2" minW="0">
-          Library (Game Prep) for
-          <StoryTitleMenu
-            idStory={story.idStory}
-            title={story.title}
-            isStoryteller={story.isOwner}
-            as="span"
-            size="2xl"
-          />
-        </Heading>
+      {/* As on the Storyboard: the story's title as the page's heading, its
+          caret opening the story's doors (StoryTitleMenu), and a pill after
+          it naming the page. A hidden column's button sits on the same row,
+          after the pill, and the row wraps when there are more than fit. */}
+      <HStack gap="3" px="4" wrap="wrap" align="center">
+        <StoryTitleMenu idStory={story.idStory} title={story.title} isStoryteller={story.isOwner} />
+        <Badge variant="solid" colorPalette="blue" flexShrink="0">
+          Library (Game Prep)
+        </Badge>
 
         {hidden.length > 0 && (
           <HStack gap="2" wrap="wrap">
@@ -256,6 +250,7 @@ export function PrepBoard({
               creatable={column.creatable}
               bordered={index > 0}
               creating={column.title === "Attachments" ? addingAttachments : undefined}
+              createIcon={column.title === "Attachments" ? <Upload /> : undefined}
               aboveFilters={
                 column.title === "Attachments" && addingAttachments ? (
                   <Box ref={setAttachmentAdderSlot} data-testid="attachment-adder" />

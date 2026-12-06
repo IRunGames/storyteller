@@ -65,6 +65,24 @@ describe("useSceneItems", () => {
     expect(result.current.items[1].imageUrl).toBeNull();
   });
 
+  it("counts a link's pictures on its pill alone, and the element's on every pill of it", () => {
+    const { result } = renderHook(() =>
+      useSceneItems([{ ...dafydd, pictureCounts: { scene: 1, element: 1 } }, dafyddAgain, lantern]),
+    );
+    act(() => result.current.setPictureCount({ part: "scene", idSceneElement: 9 }, 3));
+    expect(result.current.items.map((item) => item.pictureCounts)).toEqual([
+      { scene: 3, element: 1 },
+      undefined,
+      undefined,
+    ]);
+    act(() => result.current.setPictureCount({ part: "element", idElement: 5 }, 2));
+    expect(result.current.items.map((item) => item.pictureCounts)).toEqual([
+      { scene: 3, element: 2 },
+      { scene: 0, element: 2 },
+      undefined,
+    ]);
+  });
+
   it("marks the element's pills annotated with its picture, and takes the mark off again", () => {
     const { result } = renderHook(() => useSceneItems([dafydd, lantern]));
     act(() => result.current.setImage(5, "https://x.test/dai.png", true));

@@ -307,6 +307,13 @@ export function RunElementPanel({
                   url === null ? own?.fogActive === true : fogActive,
                 );
               }}
+              // The pill counts the link's pictures with the element's.
+              onPictureCountChange={(count) =>
+                sceneItems.setPictureCount(
+                  { part: "scene", idSceneElement: loaded.link!.idSceneElement },
+                  count,
+                )
+              }
             />
           )}
           <ElementDetailRows
@@ -320,6 +327,9 @@ export function RunElementPanel({
             }}
             idStory={idStory}
             idStoryScene={idStoryScene}
+            onPictureCountChange={(count) =>
+              sceneItems.setPictureCount({ part: "element", idElement }, count)
+            }
             onImageChange={(picked, picture) => {
               // Shown as the players see it, when it is an annotated picture.
               const imageUrl = picture?.shownUrl ?? picked;
@@ -329,39 +339,6 @@ export function RunElementPanel({
                 idElement,
                 sceneImage.url ?? imageUrl,
                 sceneImage.url === null ? picture?.isAnnotated === true : sceneImage.annotated,
-                sceneImage.url === null ? picture?.fogCovered === true : sceneImage.fogCovered,
-                sceneImage.url === null ? picture?.fogActive === true : sceneImage.fogActive,
-              );
-            }}
-            onPictureChange={(picture) => {
-              const imageUrl = picture.shownUrl ?? loaded.element.imageUrl;
-              patchElement({ imageUrl, picture });
-              sceneItems.setImage(
-                idElement,
-                sceneImage.url ?? imageUrl,
-                sceneImage.url === null ? picture.isAnnotated : sceneImage.annotated,
-                sceneImage.url === null ? picture.fogCovered : sceneImage.fogCovered,
-                sceneImage.url === null ? picture.fogActive : sceneImage.fogActive,
-              );
-            }}
-            onAnnotatedChange={(annotated) => {
-              const picture = loaded.element.picture;
-              if (picture) {
-                patchElement({
-                  picture: {
-                    ...picture,
-                    isAnnotated: annotated,
-                    hasDrawing: annotated || picture.hasDrawing,
-                  },
-                });
-              }
-              // The pill is marked while its picture is this annotated one,
-              // not the link's own. Its address is unchanged until the
-              // picture is read back, and so is what that address shows.
-              sceneItems.setImage(
-                idElement,
-                sceneImage.url ?? loaded.element.imageUrl,
-                sceneImage.url === null ? annotated : sceneImage.annotated,
                 sceneImage.url === null ? picture?.fogCovered === true : sceneImage.fogCovered,
                 sceneImage.url === null ? picture?.fogActive === true : sceneImage.fogActive,
               );

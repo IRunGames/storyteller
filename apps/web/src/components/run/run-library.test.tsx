@@ -832,7 +832,22 @@ describe("RunLibrary", () => {
     );
   });
 
-  it("gives an element a picture from its info popover's Add picture", async () => {
+  it("gives an element a picture from the pictures its info popover's thumbnail opens, which then shows it", async () => {
+    // The element's pictures as the database would have them: the first
+    // given is its cover.
+    let elementRows: Attachment[] = [];
+    sa_attachToHolder.mock.mockImplementationOnce(async (_kind, _holder, ids) => {
+      elementRows = ids.map((id, index) => ({
+        ...attachments.find((row) => row.idAttachment === id)!,
+        kind: "ELEMENT",
+        idExternal: 5,
+        isCover: index === 0,
+      }));
+      return { ok: true as const, attached: ids };
+    });
+    sa_listAttachments.mock.mockImplementation(async (kind: string) =>
+      kind === "ELEMENT" ? elementRows : kind === "STORY" ? attachments : [],
+    );
     const user = userEvent.setup();
     render();
 
@@ -840,12 +855,24 @@ describe("RunLibrary", () => {
     const panel = await screen.findByRole("tabpanel", { name: "People" });
     await user.click(await within(panel).findByRole("button", { name: "About Dafydd" }));
     const dialog = await screen.findByRole("dialog", { name: "Dafydd" });
-    await user.click(await within(dialog).findByRole("button", { name: "Add picture" }));
-    await user.click(await within(dialog).findByRole("button", { name: "Add Handout 1" }));
+    // A placeholder while it has no picture, which opens the element's own
+    // pictures, as the scene card's opens the link's.
+    const thumbnail = await within(dialog).findByRole("button", { name: "Pictures of Dafydd" });
+    expect(within(thumbnail).queryByTestId("story-pictures-cover")).toBeNull();
+    await user.click(thumbnail);
+    const pictures = await screen.findByRole("dialog", { name: "Pictures of Dafydd" });
+    await waitFor(() =>
+      expect(sa_listAttachments.mock.calls.map((call) => call.arguments)).toContainEqual([
+        "ELEMENT",
+        5,
+      ]),
+    );
+    await user.click(await within(pictures).findByRole("button", { name: "Add Handout 1" }));
 
-    expect(sa_setElementImage.mock.calls[0].arguments).toEqual([-4, 5, 1]);
+    // Given to the element, whose first picture the server makes its cover.
+    expect(sa_attachToHolder.mock.calls[0].arguments).toEqual(["ELEMENT", 5, [1]]);
     // The play space hears of it, not annotated, not covered in fog and with
-    // no fog active, and the popover shows it with its −.
+    // no fog active; the popover lists it as the cover.
     await waitFor(() =>
       expect(sceneItems.setImage.mock.calls[0]?.arguments).toEqual([
         5,
@@ -855,8 +882,18 @@ describe("RunLibrary", () => {
         false,
       ]),
     );
-    expect(within(dialog).getByRole("button", { name: "Remove picture" })).toBeInTheDocument();
-    expect(within(dialog).queryByRole("button", { name: "Add picture" })).toBeNull();
+    expect(
+      await within(pictures).findByRole("button", { name: "Cover Handout 1" }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    // The thumbnail shows it.
+    expect(await within(thumbnail).findByTestId("story-pictures-cover")).toHaveAttribute(
+      "src",
+      "https://x.test/1.png",
+    );
+    sa_listAttachments.mock.mockImplementation(async (kind: string) =>
+      kind === "STORY_SCENE" ? sceneAttachments : kind === "STORY" ? attachments : [],
+    );
   });
 
   it("removes an element in the scene from it, from its info popover", async () => {

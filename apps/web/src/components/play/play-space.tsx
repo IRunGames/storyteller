@@ -22,6 +22,7 @@ import { CoverBackdrop } from "@/components/covers/cover-backdrop";
 import { HALO } from "@/components/table-shell/halo";
 import { PlayStackFrame } from "@/components/table-shell/play-stack-frame";
 import { PulsedPicture } from "@/components/table-shell/pulsed-picture";
+import type { PulsedPicture as PulsedPictureFile } from "@/lib/realtime/events";
 import { STATUS_NOTES } from "@/components/table-shell/status-notes";
 import { BackgroundToggle } from "./background-toggle";
 import { PlayPill } from "./play-pill";
@@ -70,6 +71,8 @@ type Variant =
       onStatusChange: (idSceneElement: number, status: string) => void;
       /** The link whose picture the storyteller has put up full size, or null for none. */
       previewIdSceneElement: number | null;
+      /** The picture the pulse carried in place of the pill's own (usePulsedPicture). */
+      previewPicture?: PulsedPictureFile | null;
       /** The player closed that picture for themselves. */
       onPreviewClose: () => void;
       /**
@@ -337,6 +340,7 @@ export function PlaySpace(props: Props) {
         <PulsedPicture
           items={items}
           idSceneElement={props.previewIdSceneElement}
+          picture={props.previewPicture}
           onClose={props.onPreviewClose}
         />
       )}

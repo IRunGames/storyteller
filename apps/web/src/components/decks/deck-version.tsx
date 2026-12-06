@@ -20,6 +20,10 @@ export function DeckVersion({
   );
 }
 
+/** Whether a copy's design has been saved since the copy, so Update has something to offer. */
+export const designMoved = (source: DeckSource) =>
+  source.currentVersion !== null && source.currentVersion > source.copiedVersion;
+
 /**
  * Where a story's copy came from: "Copied from Basic D&D Spells v3", with
  * "· the design is now v5" once the design has been saved since, or "Copied
@@ -36,11 +40,10 @@ export function DeckSourceLine({
   if (source.idDeckDesign === null || source.name === null || source.currentVersion === null) {
     return <Text {...text}>Copied from a deleted design</Text>;
   }
-  const moved = source.currentVersion > source.copiedVersion;
   return (
     <Text {...text}>
       Copied from {source.name} v{source.copiedVersion}
-      {moved && ` · the design is now v${source.currentVersion}`}
+      {designMoved(source) && ` · the design is now v${source.currentVersion}`}
       {children}
     </Text>
   );

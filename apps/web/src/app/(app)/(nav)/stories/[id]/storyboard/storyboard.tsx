@@ -28,7 +28,6 @@ import type {
 import { sa_getStoryboardSessions, sa_getStoryboardUnplayed } from "./actions";
 import { LocalDate } from "@/components/dates/local-date";
 import { StoryTitleMenu } from "@/components/stories/story-title-menu";
-import { StoryResourcesMenu } from "@/components/uploads/story-resources-menu";
 import { SceneCard } from "./scene-card";
 import { SessionEditPopover } from "./session-edit-popover";
 import { CoverBackdrop } from "@/components/covers/cover-backdrop";
@@ -173,12 +172,6 @@ export function Storyboard({ board, sceneStatusOptions }: Props) {
           <Badge variant="solid" colorPalette="blue" flexShrink="0">
             STORYBOARD
           </Badge>
-          {/* The story's resources, for its storyteller and its players. */}
-          <StoryResourcesMenu
-            idStory={board.idStory}
-            isStoryteller={board.isStoryteller}
-            onImage={!!board.imageUrl}
-          />
           {failed && (
             <Text role="alert" textStyle="sm" color={mutedColor}>
               More could not be loaded right now.

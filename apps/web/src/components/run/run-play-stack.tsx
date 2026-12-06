@@ -2,7 +2,7 @@
 
 import { Text } from "@chakra-ui/react";
 import { Maximize2, Minimize2 } from "lucide-react";
-import type { PlayStack } from "@/lib/scene-elements";
+import type { PictureUp, PlayStack } from "@/lib/scene-elements";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
 import { PlayStackFrame } from "@/components/table-shell/play-stack-frame";
 import { useSceneItemsContext } from "@/components/table-shell/scene-items-context";
@@ -16,13 +16,14 @@ type Props = {
   sceneTags: string[];
   /** The scene the table is on; null for none, which leaves out the +. */
   idStoryScene: number | null;
-  /** The key of the item whose picture the storyteller last put up on the players' table, or null. */
-  pictureUpKey?: string | null;
+  /** The picture the storyteller last put up on the players' table, or null. */
+  pictureUp?: PictureUp | null;
   /**
-   * An item's tack was pressed: its picture goes up or comes down. Left out
-   * away from the table, where the pills have no tack.
+   * An item's tack or pin was pressed: one of its pictures goes up, or what
+   * of it is up comes down. Left out away from the table, where the pills
+   * have no tack.
    */
-  onPictureUpChange?: (key: string, up: boolean) => void;
+  onPictureUpChange?: (key: string, up: PictureUp | null) => void;
   /**
    * The stack takes the width it is given rather than its own: a column of
    * the scene's edit page, where the stacks are one under another.
@@ -57,7 +58,7 @@ export function RunPlayStack({
   stack,
   sceneTags,
   idStoryScene,
-  pictureUpKey = null,
+  pictureUp = null,
   onPictureUpChange,
   locked = false,
   fullWidth = false,
@@ -108,7 +109,7 @@ export function RunPlayStack({
           item={item}
           stackTag={stack.tag}
           sceneStacks={sceneTags}
-          pictureUp={item.key === pictureUpKey}
+          pictureUp={pictureUp?.key === item.key ? pictureUp : null}
           onPictureUpChange={onPictureUpChange}
           locked={locked}
         />

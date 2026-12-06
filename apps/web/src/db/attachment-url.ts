@@ -180,6 +180,39 @@ export function sceneElementFogActive(linkSource: string, elementSource: string)
   )`;
 }
 
+/**
+ * How many finished pictures a holder uses, for the count on the
+ * storyteller's pill: each picture where it is used, as the pill's
+ * full-size preview lists them, PDFs left out.
+ */
+function pictureCount(kind: "SCENE_ELEMENT" | "ELEMENT", idExternal: SQL) {
+  return sql<number>`(
+    select count(*)::int
+    from v_attachment_uses vu
+    where vu.kind = ${kind}
+      and vu.external_id = ${idExternal}
+      and vu.status = 'READY'
+      and vu.url is not null
+      and (vu.content_type is null or vu.content_type <> 'application/pdf')
+  )`;
+}
+
+/** How many finished pictures an element's link to a scene has of its own (pictureCount). */
+export function linkPictureCount(linkSource: string) {
+  return pictureCount(
+    "SCENE_ELEMENT",
+    sql`${sql.identifier(linkSource)}.${sql.identifier("id_scene_element")}`,
+  );
+}
+
+/** How many finished pictures an element has of its own (pictureCount). */
+export function elementPictureCount(elementSource: string) {
+  return pictureCount(
+    "ELEMENT",
+    sql`${sql.identifier(elementSource)}.${sql.identifier("id_element")}`,
+  );
+}
+
 /** The element's own finished cover, as the subquery the element reads below look it up from. */
 function elementCover(elementSource: string) {
   return sql`(
@@ -230,6 +263,27 @@ export function elementPictureFogActive(elementSource: string) {
     join attachment_annotations aa on aa.id_attachment = c.id_attachment
     where ${fogActive}
   )`;
+}
+
+/**
+ * An attachment as a player is given it, named as the outer relation as
+ * attachmentFogCovered is: the players' copy while it is annotated, null
+ * while that copy is still being rendered, and never the raw picture then
+ * (docs/adr/0002); the file itself otherwise.
+ */
+export function playerAttachmentUrl(source: string) {
+  const file = sql.identifier(source);
+  return sql<string | null>`case
+    when exists (
+      select 1 from attachment_annotations aa
+      where aa.id_attachment = ${file}.id_attachment and aa.is_active
+    )
+    then (
+      select aa.player_url from attachment_annotations aa
+      where aa.id_attachment = ${file}.id_attachment
+    )
+    else ${file}.url
+  end`;
 }
 
 /**

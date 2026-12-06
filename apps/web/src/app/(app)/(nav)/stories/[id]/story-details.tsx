@@ -12,11 +12,10 @@ import { StoryFavoriteButton } from "@/components/stories/story-favorite-button"
 import { StoryPanel } from "./story-panel";
 import { StoryPlayers } from "./story-players";
 import { StoryTitleMenu } from "@/components/stories/story-title-menu";
-import { StoryResourcesMenu } from "@/components/uploads/story-resources-menu";
 import { PlayButton } from "@/components/stories/story-play-button";
 import type { StatusOption } from "@/lib/status";
 import type { StoryStatBlockDefinition } from "./actions";
-import type { Deck } from "@/components/decks/actions";
+import type { Deck, DesignChoice } from "@/components/decks/actions";
 import type { StorySystemDecks } from "@/components/stories/actions";
 import { StorySessions } from "@/components/stories/story-sessions";
 import { StoryStatBlock } from "./story-stat-block";
@@ -35,8 +34,10 @@ type Props = {
   statBlock: StoryStatBlockDefinition | null;
   /** The story's decks, for the storyteller's Decks section; empty for anyone else. */
   decks: Deck[];
-  /** The story's system's set of designs, which the Decks section's Add deck offers. */
+  /** The story's system's set of designs, which the Decks section's Add deck offers first. */
   systemDecks: StorySystemDecks | null;
+  /** Every design, which the Decks section's Add deck offers; empty for anyone but the storyteller. */
+  designs: DesignChoice[];
 };
 
 // The story page's body: the cover as a full-bleed backdrop when there is one,
@@ -52,6 +53,7 @@ export function StoryDetails({
   statBlock,
   decks,
   systemDecks,
+  designs,
 }: Props) {
   const playersId = useId();
   const sessionsId = useId();
@@ -101,12 +103,6 @@ export function StoryDetails({
                 PUBLIC
               </Badge>
             )}
-            {/* The story's resources, for its storyteller and its players. */}
-            <StoryResourcesMenu
-              idStory={story.idStory}
-              isStoryteller={story.isOwner}
-              onImage={!!story.imageUrl}
-            />
           </HStack>
         }
         details={
@@ -177,11 +173,12 @@ export function StoryDetails({
 
         {story.isOwner && (
           // Beside the stat block, as the other thing the table plays with.
-          // The storyteller's alone, as the Decks page is.
+          // The storyteller's alone: its decks are theirs to change.
           <StoryDecks
             idStory={story.idStory}
             decks={decks}
             systemDecks={systemDecks}
+            designs={designs}
             onImage={!!story.imageUrl}
             mutedColor={mutedColor}
           />

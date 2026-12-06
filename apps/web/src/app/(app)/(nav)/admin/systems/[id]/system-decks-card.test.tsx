@@ -96,7 +96,7 @@ describe("SystemDecksCard", () => {
 
     expect(screen.getByRole("link", { name: "Open Basic D&D Spells" })).toHaveAttribute(
       "href",
-      "/admin/decks/-1",
+      "/admin/decks?deck=-1",
     );
     expect(screen.getByRole("link", { name: "Deck designs" })).toHaveAttribute(
       "href",

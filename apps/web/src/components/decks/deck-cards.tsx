@@ -37,23 +37,18 @@ import {
   sa_searchCards,
   type Deck,
   type DeckCardData,
-  type DeckSource,
 } from "./actions";
 import { CardDialog } from "./card-dialog";
 import { CardListControls } from "./card-list-controls";
 import { CardPreviewButton } from "./card-preview-button";
 import { DeckPilesBar } from "./deck-piles";
-import { DeckSourceLine, DeckVersion } from "./deck-version";
+import { DeckSourceLine, DeckVersion, designMoved } from "./deck-version";
 import { DeleteWithWarning } from "./delete-with-warning";
 import { UpdateDeckDialog } from "./update-deck-dialog";
 import { useDeckView } from "./use-deck-view";
 
 /** A deck as sa_getDeck reads it: the deck, its cards in its order, and its card types. */
 export type LoadedDeck = NonNullable<Awaited<ReturnType<typeof sa_getDeck>>>;
-
-/** Whether a copy's design is still there and has been saved since the copy took from it. */
-const moved = (source: DeckSource) =>
-  source.currentVersion !== null && source.currentVersion > source.copiedVersion;
 
 type Props = {
   /** Whose deck it is: the designs', or one story's. */
@@ -71,12 +66,15 @@ type Props = {
   /** At the start of the toolbar's line, before the filters: a story's deck picker and its buttons. */
   toolbarStart?: ReactNode;
   /**
-   * The lines about the deck above its cards: its version, where a story's
-   * copy came from (with Update), the sets a design is in and its
-   * description. Off where the page shows them itself, as a design's page
-   * does in its heading and its details card.
+   * The line about the deck above its cards: its version, where a story's
+   * copy came from (with Update) and the sets a design is in. Off where the
+   * page shows them itself, by the deck's name (DeckSheet).
    */
   deckLines?: boolean;
+  /** The deck's description above its cards: off where the page has it in an open details card (DeckSheet). */
+  description?: boolean;
+  /** Whether a story's deck's piles carry Reset deck: off where the page has it by the deck's name (DeckSheet). */
+  pilesReset?: boolean;
   /** A design's lines: the labels of the systems whose sets hold it. */
   inSets?: string[];
   /** What shows while no deck is chosen. */
@@ -95,9 +93,10 @@ type Props = {
  * is loaded here, since a deck in a list holds no cards, and read again
  * after a move, since the server renumbers, after a card is saved or
  * deleted, which raises the deck's version, after an update from its
- * design, and whenever `refresh` is raised. A story's Decks page puts its
- * picker at the start of the toolbar line (DeckEditor); a design's page
- * puts this under the design's details card (DesignEditor).
+ * design, and whenever `refresh` is raised, which reads the piles and asks
+ * the filter box again too. A deck's sheet, a story's copy's or a design's,
+ * shows this under its details card (DeckSheet), with the deck's lines by
+ * its name instead.
  */
 export function DeckCards({
   owner,
@@ -106,6 +105,8 @@ export function DeckCards({
   onLoaded,
   toolbarStart,
   deckLines = true,
+  description = true,
+  pilesReset = true,
   inSets = [],
   empty,
 }: Props) {
@@ -224,7 +225,7 @@ export function DeckCards({
       return ids && { idDeck: asked, ids: new Set(ids) };
     },
     {
-      key: `${idDeck}|${needle}|${cardsSaved}`,
+      key: `${idDeck}|${needle}|${cardsSaved}|${refresh}`,
       typed: needle,
       delay: SEARCH_DELAY_MS,
       enabled: idDeck !== null && needle !== "",
@@ -451,7 +452,7 @@ export function DeckCards({
                   <DeckSourceLine source={current.deck.source} textStyle="sm" color="fg.muted">
                     {/* Update once the design has moved past the copy; a
                         deleted design's line has nothing to offer. */}
-                    {moved(current.deck.source) && (
+                    {designMoved(current.deck.source) && (
                       <Button
                         type="button"
                         size="2xs"
@@ -483,9 +484,11 @@ export function DeckCards({
                 key={`${current.deck.idDeck}:${current.deck.version}`}
                 idStory={idStory}
                 idDeck={current.deck.idDeck}
+                reset={pilesReset}
+                refresh={refresh}
               />
             )}
-            {deckLines && current.deck.description && (
+            {description && current.deck.description && (
               <Text textStyle="sm" color="fg.muted">
                 {current.deck.description}
               </Text>

@@ -2,10 +2,9 @@
 
 import { useEffect, useId, useState } from "react";
 import { Badge, Box, HStack, Image, Menu, Portal, Text } from "@chakra-ui/react";
-import { FileText, Image as ImageIcon, Users } from "lucide-react";
+import { ChevronRight, FileText, Image as ImageIcon, Users } from "lucide-react";
 import type { StoryResource } from "@/lib/attachments";
 import { onStoryResourcesChanged } from "@/lib/story-resources-events";
-import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
 import { WithTooltip } from "@/components/buttons/with-tooltip";
 import { sa_listStoryResources } from "./actions";
 import { StoryResourcesIcon } from "./story-resources-icon";
@@ -14,14 +13,6 @@ type Props = {
   idStory: number;
   /** The viewer tells the story: each resource the players see is marked so. */
   isStoryteller: boolean;
-  /** Drawn over the story's cover, dark whatever the theme: the icon is white on a scrim. */
-  onImage?: boolean;
-  /**
-   * A smaller button, 28px rather than 32, with less room round its icon:
-   * the tables' header, where it sits in the line of the title between the
-   * slash and the story's name.
-   */
-  compact?: boolean;
   /**
    * Bumped by a page that hears the story's resources changed elsewhere (the
    * play table, over the story's channel), to read the list again.
@@ -30,27 +21,24 @@ type Props = {
 };
 
 /**
- * The story's resources, from an icon in a page's header: the story's page,
- * its storyboard, and its run and play tables. Drawn only when there is at
- * least one for the viewer (sa_listStoryResources: every one for the
- * storyteller, the shared ones for a player). The menu lists them by name,
- * the whole name in a tooltip where a long one is cut short, with a preview
- * beside the list of the one under the pointer or the keys (a PDF's first
- * page, or a picture itself), and choosing one opens it in a new tab.
+ * The story's resources, as the Resources entry of the story's menu
+ * (StoryTitleMenu), whose submenu lists those the viewer may open
+ * (sa_listStoryResources: every one for the storyteller, the shared ones
+ * for a player or a guest). The submenu lists them by name, the whole name
+ * in a tooltip where a long one is cut short, with a preview beside the
+ * list of the one under the pointer or the keys (a PDF's first page, or a
+ * picture itself), and choosing one opens it in a new tab. The entry stays
+ * in the menu, disabled, while there are none for the viewer and until the
+ * first reading arrives.
  *
- * Read as it mounts, again each time it opens, when `version` moves, and when
- * this page says it changed one (onStoryResourcesChanged): a box pressed on a
- * card, a PDF uploaded, a resource renamed or removed.
+ * Drawn inside the story's menu, which draws its entries only while it is
+ * open, so the list is read each time that menu opens; again as the
+ * submenu opens, when `version` moves, and when this page says it changed
+ * one (onStoryResourcesChanged): a box pressed on a card, a PDF uploaded, a
+ * resource renamed or removed.
  */
-export function StoryResourcesMenu({
-  idStory,
-  isStoryteller,
-  onImage = false,
-  compact = false,
-  version = 0,
-}: Props) {
-  const triggerId = useId();
-  // The menu's own id, so each item's tooltip can share the id the menu
+export function StoryResourcesSubmenu({ idStory, isStoryteller, version = 0 }: Props) {
+  // The submenu's own id, so each item's tooltip can share the id the menu
   // finds that item by (WithTooltip's triggerId).
   const menuId = useId();
   const [resources, setResources] = useState<StoryResource[]>([]);
@@ -58,7 +46,7 @@ export function StoryResourcesMenu({
   // Previews that would not load, such as a typed link that is not a picture.
   const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
 
-  // Bumped to read the list again: as the menu opens, and when this page
+  // Bumped to read the list again: as the submenu opens, and when this page
   // says it changed one.
   const [reads, setReads] = useState(0);
   const readAgain = () => setReads((count) => count + 1);
@@ -77,7 +65,19 @@ export function StoryResourcesMenu({
   }, [idStory, version, reads]);
   useEffect(() => onStoryResourcesChanged(readAgain), []);
 
-  if (resources.length === 0) return null;
+  const entry = (
+    <>
+      <StoryResourcesIcon />
+      Resources
+    </>
+  );
+  if (resources.length === 0) {
+    return (
+      <Menu.Item value="resources" disabled>
+        {entry}
+      </Menu.Item>
+    );
+  }
   const shown =
     resources.find((resource) => String(resource.idAttachment) === highlighted) ?? resources[0];
   const preview = shown.previewUrl && !broken.has(shown.previewUrl) ? shown.previewUrl : null;
@@ -85,25 +85,19 @@ export function StoryResourcesMenu({
   return (
     <Menu.Root
       id={menuId}
-      ids={{ trigger: triggerId }}
-      positioning={{ placement: "bottom-end" }}
+      positioning={{ placement: "right-start", gutter: 2 }}
       onOpenChange={(details) => {
         if (details.open) readAgain();
         else setHighlighted(null);
       }}
       onHighlightChange={(details) => setHighlighted(details.highlightedValue)}
     >
-      <IconButtonWithTooltip
-        label="Story resources"
-        menuTrigger={triggerId}
-        color={onImage ? "whiteAlpha.900" : undefined}
-        bg={onImage ? "blackAlpha.400" : undefined}
-        _hover={onImage ? { bg: "blackAlpha.600" } : undefined}
-        h={compact ? "7" : undefined}
-        minW={compact ? "7" : undefined}
-      >
-        <StoryResourcesIcon />
-      </IconButtonWithTooltip>
+      <Menu.TriggerItem>
+        {entry}
+        <Box as="span" ms="auto" display="inline-flex" aria-hidden>
+          <ChevronRight />
+        </Box>
+      </Menu.TriggerItem>
       <Portal>
         <Menu.Positioner>
           <Menu.Content p="0" overflow="hidden">

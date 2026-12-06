@@ -3,6 +3,7 @@ import { afterEach, before, describe, it, mock } from "node:test";
 import { expect } from "expect";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Menu } from "@chakra-ui/react";
 
 import { renderWithProviders } from "@/test/render";
 import { mockNavigation } from "@/test/mocks";
@@ -21,6 +22,18 @@ const sa_startPlaying = mock.fn(
     error: "Refused for the test.",
   }),
 );
+// The Resources entry has its own test file; here, an item saying what it
+// was handed.
+type ResourcesProps = { idStory: number; isStoryteller: boolean; version?: number };
+const resourcesShown: ResourcesProps[] = [];
+function StoryResourcesSubmenu(props: ResourcesProps) {
+  resourcesShown.push(props);
+  return (
+    <Menu.Item value="resources" data-version={props.version}>
+      Resources
+    </Menu.Item>
+  );
+}
 let StoryTitleMenu: typeof import("./story-title-menu").StoryTitleMenu;
 
 describe("StoryTitleMenu", () => {
@@ -38,6 +51,9 @@ describe("StoryTitleMenu", () => {
     mock.module("@/components/sessions/actions", {
       namedExports: { sa_listUnfinishedSessions, sa_startPlaying },
     });
+    mock.module("@/components/uploads/story-resources-menu", {
+      namedExports: { StoryResourcesSubmenu },
+    });
     ({ StoryTitleMenu } = await import("./story-title-menu"));
   });
 
@@ -45,6 +61,7 @@ describe("StoryTitleMenu", () => {
     cleanup();
     pathname = "/stories/-15";
     linkProps.mock.resetCalls();
+    resourcesShown.length = 0;
     sa_listUnfinishedSessions.mock.resetCalls();
     sa_startPlaying.mock.resetCalls();
   });
@@ -65,15 +82,18 @@ describe("StoryTitleMenu", () => {
       ["Overview", "/stories/-15"],
       ["Edit", "/stories/-15/edit"],
       ["Library", "/stories/-15/library"],
-      ["Decks", "/stories/-15/decks"],
       ["Build scenes", "/stories/-15/scenes"],
       ["Play", null],
+      ["Resources", null],
     ]);
     // Real links, so the browser's own ways with them hold; Play opens the
-    // Play popover instead.
-    for (const link of links) {
-      if (link.textContent !== "Play") expect(link.tagName).toBe("A");
-    }
+    // Play popover instead, and Resources its submenu.
+    for (const link of links.slice(0, 5)) expect(link.tagName).toBe("A");
+    expect(resourcesShown.at(-1)).toEqual({
+      idStory: -15,
+      isStoryteller: true,
+      version: undefined,
+    });
     expect(menu).toBeInTheDocument();
   });
 
@@ -148,7 +168,7 @@ describe("StoryTitleMenu", () => {
     for (const props of drawn) expect(props.prefetch).toBe(false);
   });
 
-  it("offers a reader the Storyboard alone", async () => {
+  it("offers a reader the Storyboard and the Overview, then the resources", async () => {
     const user = userEvent.setup();
     renderWithProviders(<StoryTitleMenu idStory={-15} title="Vampire" isStoryteller={false} />);
 
@@ -158,8 +178,39 @@ describe("StoryTitleMenu", () => {
     expect(items.map((item) => [item.textContent, item.getAttribute("href")])).toEqual([
       ["Storyboard", "/stories/-15/storyboard"],
       ["Overview", null],
+      ["Resources", null],
     ]);
     expect(items[1]).toHaveAttribute("aria-current", "page");
+    expect(resourcesShown.at(-1)?.isStoryteller).toBe(false);
+  });
+
+  it("offers a guest the resources alone, read again as the table's version moves", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderWithProviders(
+      <StoryTitleMenu
+        idStory={-15}
+        title="Vampire"
+        isStoryteller={false}
+        isGuest
+        resourcesVersion={2}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Vampire" }));
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual(["Resources"]);
+    expect(resourcesShown.at(-1)).toEqual({ idStory: -15, isStoryteller: false, version: 2 });
+
+    rerender(
+      <StoryTitleMenu
+        idStory={-15}
+        title="Vampire"
+        isStoryteller={false}
+        isGuest
+        resourcesVersion={3}
+      />,
+    );
+    expect(resourcesShown.at(-1)?.version).toBe(3);
   });
 
   it("draws the title as whatever element the page asks for", () => {

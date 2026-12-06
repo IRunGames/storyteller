@@ -1,9 +1,8 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   Badge,
-  Box,
   DataList,
   Heading,
   HStack,
@@ -22,12 +21,10 @@ import type { PictureState } from "@/lib/annotations";
 import type { ElementDetail } from "@/lib/run";
 import type { StatusOption } from "@/lib/status";
 import { StatusPill } from "@/components/status/status-pill";
-import { AnnotationControls } from "@/components/annotations/annotation-controls";
-import { sa_setElementImage, sa_setElementTags } from "@/components/elements/actions";
+import { sa_setElementTags } from "@/components/elements/actions";
 import { toaster } from "@/components/ui/toaster";
 import { TagsPopover } from "@/components/popovers/tags-popover";
-import { RunElementImagePicker } from "./run-element-image-popover";
-import { RunPictureCell } from "./run-picture-cell";
+import { RunElementPictures, RunPicturesButton } from "./run-pictures";
 import { partBadgeProps, tagList } from "./run-detail-parts";
 
 /**
@@ -37,19 +34,20 @@ import { partBadgeProps, tagList } from "./run-detail-parts";
  * where there is one, as that card's SCENE pill names it. Under it the
  * status is a StatusPill, as the scene's is on its card, which the
  * storyteller can move; the move is reported so the popover holding it
- * keeps up. The Tags row lists the element's tags with the tags
+ * keeps up. At the end of that line, as at the end of the scene card's, a
+ * thumbnail of the element's cover, or a placeholder for none, opens the
+ * element's own pictures in a popover (RunPicturesButton,
+ * RunElementPictures): its pictures, the cover first, each with its star,
+ * tags, fog controls and trashcan, and the ways to add more. Each change of
+ * the cover there is reported, annotated or not, so the thumbnail and the
+ * pill keep up. The Tags row lists the element's tags with the tags
  * editor beside them (TagsPopover), always there so a first tag can be
  * added; a change is saved whole (sa_setElementTags) and reported the same
  * way.
  *
- * The picture leads: the attachment it points at as a small icon, which
- * opens it full size, with a − to take it away, or a + (RunPictureCell),
- * which opens the pill's picker in place below the rows. Either change is
- * reported, so the popover and the pill keep up. An uploaded picture can be
- * annotated for the players beside it (AnnotationControls); the drawing is
- * the file's, so it stays with the picture whatever the element shows. The
- * stat blocks are the
- * panel's to draw under these rows, as the pill's or the library's wants.
+ * The stat blocks
+ * are the panel's to draw under these rows, as the pill's or the library's
+ * wants.
  */
 export function ElementDetailRows({
   element,
@@ -59,8 +57,7 @@ export function ElementDetailRows({
   idStoryScene,
   onImageChange,
   onTagsChange,
-  onAnnotatedChange,
-  onPictureChange,
+  onPictureCountChange,
 }: {
   element: ElementDetail;
   statusOptions: StatusOption[];
@@ -70,33 +67,14 @@ export function ElementDetailRows({
   idStory: number;
   /** The scene the table is on, whose attachments the picker's Scene lists. */
   idStoryScene: number | null;
-  /** Whose stat blocks the panel shows and changes: the scene element's copy, or the element's own. */
   /**
-   * The element's picture has changed: its address, or null for none, and
-   * the picture as its annotation controls need it.
+   * The element's picture has changed, or been annotated or no longer: its
+   * address, or null for none, and the picture's annotation state.
    */
   onImageChange: (imageUrl: string | null, picture: PictureState | null) => void;
-  /** The element's picture was annotated, or no longer is, from the Picture row's controls. */
-  onAnnotatedChange?: (annotated: boolean) => void;
-  /** The element's picture as its controls read it back after a change. */
-  onPictureChange?: (picture: PictureState) => void;
+  /** How many pictures the element has of its own, once its pictures are opened and on each change. */
+  onPictureCountChange?: (count: number) => void;
 }) {
-  const [picking, setPicking] = useState(false);
-  const [removing, setRemoving] = useState(false);
-
-  async function removePicture() {
-    setRemoving(true);
-    try {
-      const result = await sa_setElementImage(idStory, element.idElement, null);
-      if (result.ok) onImageChange(null, null);
-      else toaster.create({ title: result.error, type: "error" });
-    } catch {
-      toaster.create({ title: "The picture could not be removed. Try again.", type: "error" });
-    } finally {
-      setRemoving(false);
-    }
-  }
-
   // The editor's handler: saved before it is shown, so a refusal needs
   // nothing put back; false tells the editor to say so.
   async function changeTags(tags: string[]): Promise<boolean> {
@@ -113,36 +91,9 @@ export function ElementDetailRows({
     }
   }
 
-  const picture = (
-    <RunPictureCell
-      imageUrl={element.imageUrl}
-      // Read and set with imageUrl, so the two always speak of one picture.
-      fogCovered={element.picture?.fogCovered === true}
-      fogActive={element.picture?.fogActive === true}
-      label={element.name}
-      addLabel="Add picture"
-      removeLabel="Remove picture"
-      picking={picking}
-      onPickingChange={setPicking}
-      onRemove={removing ? undefined : () => void removePicture()}
-      actions={
-        element.picture?.canAnnotate ? (
-          <AnnotationControls
-            idAttachment={element.picture.idAttachment}
-            label={element.name}
-            isAnnotated={element.picture.isAnnotated}
-            onAnnotatedChange={onAnnotatedChange}
-            onPictureChange={onPictureChange}
-          />
-        ) : null
-      }
-    />
-  );
-
   const rows: [string, ReactNode][] = [
-    ["Picture", picture],
-    // After the picture, the initial name: it is what the players know the
-    // element as, and what its pill in the play space shows by default.
+    // First, the initial name: it is what the players know the element as,
+    // and what its pill in the play space shows by default.
     ["Initial name", element.initialName],
     ["Name", always(element.name)],
     ["Kind", isElementKind(element.kind) ? ELEMENT_KIND_LABELS[element.kind] : element.kind],
@@ -172,7 +123,7 @@ export function ElementDetailRows({
       <Badge {...partBadgeProps} data-testid="element-panel-story">
         STORY
       </Badge>
-      <HStack gap="2">
+      <HStack justify="space-between" gap="2">
         <StatusPill
           table="elements"
           id={element.idElement}
@@ -181,21 +132,24 @@ export function ElementDetailRows({
           canEdit
           onChanged={onStatusChange}
         />
-      </HStack>
-      <DetailSection rows={rows} />
-      {picking && !element.imageUrl && (
-        <Box borderWidth="1px" rounded="md" p="2">
-          <RunElementImagePicker
+        <RunPicturesButton
+          label={`Pictures of ${element.name}`}
+          url={element.imageUrl}
+          // Read and set with imageUrl, so the two always speak of one picture.
+          fogCovered={element.picture?.fogCovered === true}
+          coverTestId="story-pictures-cover"
+        >
+          <RunElementPictures
             idStory={idStory}
             idStoryScene={idStoryScene}
             idElement={element.idElement}
-            onPicked={(imageUrl, picture) => {
-              setPicking(false);
-              onImageChange(imageUrl, picture);
-            }}
+            name={element.name}
+            onCoverChange={onImageChange}
+            onCountChange={onPictureCountChange}
           />
-        </Box>
-      )}
+        </RunPicturesButton>
+      </HStack>
+      <DetailSection rows={rows} />
     </Stack>
   );
 }

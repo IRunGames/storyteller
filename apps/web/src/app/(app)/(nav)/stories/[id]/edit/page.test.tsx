@@ -18,6 +18,7 @@ const values = {
   isPublic: false,
 };
 const systemDecks: StorySystemDecks = {
+  idSystem: -122,
   systemLabel: "Basic D&D",
   designs: [
     {

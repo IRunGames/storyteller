@@ -109,7 +109,11 @@ export function RunElementImagePopover({
  */
 type PickerTarget =
   | { idElement: number; onPicked: (imageUrl: string, picture: PictureState | null) => void }
-  | { onChosen: (attachment: Attachment) => void };
+  | {
+      onChosen: (attachment: Attachment) => void;
+      /** What the holder has already, left out of the list: the Pictures popover's. */
+      hiddenIds?: ReadonlySet<number>;
+    };
 
 /**
  * The list to pick an element's picture from: a Story / Scene switch, a
@@ -178,8 +182,10 @@ export function RunElementImagePicker({
   // ten: a story's pool can run to dozens, and a picture past the cut was
   // nowhere to be found unless the storyteller thought to search for it.
   // A PDF is a resource to read, never an element's picture.
+  const held = "hiddenIds" in target ? target.hiddenIds : undefined;
   const shown = (rows ?? [])
     .filter((row) => row.status === "READY" && row.url !== null && !isPdf(row))
+    .filter((row) => !held?.has(row.idAttachment))
     .filter((row) => ids === null || ids.has(row.idAttachment));
 
   return (

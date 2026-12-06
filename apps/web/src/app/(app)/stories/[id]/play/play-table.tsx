@@ -5,7 +5,7 @@ import { useUser } from "@/components/auth/user-provider";
 import type { PlayScene } from "@/lib/play-scene";
 import type { StorySession } from "@/lib/stories";
 import { SessionNotesPopover } from "@/components/sessions/session-notes-popover";
-import { StoryResourcesMenu } from "@/components/uploads/story-resources-menu";
+import { StoryTitleMenu } from "@/components/stories/story-title-menu";
 import { StoryPlayingBox } from "@/components/stories/story-playing-box";
 import { usePulsedPicture } from "@/components/table-shell/pulsed-picture";
 import { TableShell } from "@/components/table-shell/table-shell";
@@ -65,7 +65,7 @@ export function PlayTable({
   const panels = useTableChat(idStory, "play");
   const { chat } = panels;
   // Moved when the story's channel says the shared resources changed, so the
-  // header's resources menu reads them again.
+  // story's menu in the header reads them again.
   const [resourcesVersion, setResourcesVersion] = useState(0);
   const { scene, channel, setSceneText, setElementNotes, setElementStatus } = usePlayScene(
     idStory,
@@ -81,19 +81,24 @@ export function PlayTable({
   return (
     <TableShell
       header={
-        // The story's resources the players are shown, a guest included,
-        // just before its name. The session's notes and lingering
-        // questions, written up beside its heading by the players as well
-        // as the storyteller. Not for a guest: every write is an account's
-        // (requireAccount), as the rest of the table's are.
+        // The story's title as its menu: the Storyboard and Overview for a
+        // player, and the resources the players are shown, which a guest
+        // has alone. The session's notes and lingering questions, written
+        // up beside its heading by the players as well as the storyteller.
+        // Not for a guest: every write is an account's (requireAccount), as
+        // the rest of the table's are.
         <PlayHeader
           title={title}
-          beforeTitle={
-            <StoryResourcesMenu
+          titleContent={
+            <StoryTitleMenu
               idStory={idStory}
+              title={title}
               isStoryteller={false}
-              compact
-              version={resourcesVersion}
+              isGuest={user.isAnonymous}
+              resourcesVersion={resourcesVersion}
+              as="span"
+              size="lg"
+              fontWeight="medium"
             />
           }
           session={session}
@@ -133,6 +138,7 @@ export function PlayTable({
         onNotesChange={setElementNotes}
         onStatusChange={setElementStatus}
         previewIdSceneElement={picture.idSceneElement}
+        previewPicture={picture.picture}
         onPreviewClose={picture.close}
       />
     </TableShell>

@@ -3,7 +3,7 @@ import type { DesignChoice } from "@/components/decks/actions";
 /**
  * By design, the labels of the systems whose sets hold it, sorted by label;
  * a design in no set is left out. The Deck designs table shows them in its
- * In sets column, and a design's page under its name.
+ * In sets column, and a design's sheet under its name.
  */
 export function setLabels(
   designs: DesignChoice[],

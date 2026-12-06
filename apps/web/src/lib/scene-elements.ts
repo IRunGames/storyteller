@@ -109,6 +109,14 @@ export type SceneItem = Item & {
    */
   health?: number;
   /**
+   * The storyteller's pill: how many pictures the element's link has of its
+   * own for this scene, and the element of its own, which the pill's
+   * full-size preview moves between; the thumbnail counts them when there
+   * is more than one. Kept apart because the element's are every copy's in
+   * the scene and the link's are this pill's alone. Absent where not read.
+   */
+  pictureCounts?: { scene: number; element: number };
+  /**
    * An element linked to the scene: whether the players' table shows its
    * description (scene_elements.show_info), which the pill's info toggle sets.
    */
@@ -141,6 +149,21 @@ export type SceneItem = Item & {
 export function playItemKey(kind: string, idElement: number, idSceneElement?: number | null) {
   return idSceneElement == null ? `${kind}:${idElement}` : `${kind}:${idElement}:${idSceneElement}`;
 }
+
+/**
+ * Where one of a pill's pictures comes from, as its full-size preview marks
+ * it: the element's link to the scene (its pictures for that scene alone),
+ * or the element itself (its pictures in every scene).
+ */
+export type PillPictureSource = "SCENE" | "ELEMENT";
+
+/**
+ * The picture the storyteller last put up on the players' table from the
+ * run page: the pill's, by key, and which of its pictures, null for the
+ * picture the pill shows (its tack) or an attachment's id for another of
+ * the element's (the pin in its full-size preview).
+ */
+export type PictureUp = { key: string; idAttachment: number | null };
 
 /** The element id in an element item's key, `KIND:id` or `KIND:id:link` (playItemKey). */
 export function elementIdOf(item: LibraryItem | SceneItem): number {

@@ -1,12 +1,16 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 
 import { db } from "./index";
 import {
+  attachmentFogCovered,
+  playerAttachmentUrl,
   playerSceneElementImageUrl,
   sceneElementFogActive,
   sceneElementFogCovered,
 } from "./attachment-url";
-import { elements, sceneElements, stories, storySessions } from "./schema";
+import { elements, sceneElements, stories, storySessions, vAttachmentUses } from "./schema";
+import { PDF_CONTENT_TYPE } from "@/lib/attachments";
+import type { PillPictureSource } from "@/lib/scene-elements";
 import { ELEMENT_KINDS } from "@/lib/elements";
 import { SESSION_PLAYING_STATUSES } from "@/lib/status";
 
@@ -158,4 +162,118 @@ export async function sceneItems(
   return rows
     .filter((row) => !excludeStatuses.includes(row.link.status))
     .sort((a, b) => order(a.element.kind) - order(b.element.kind));
+}
+
+/** One of the pictures a pill's full-size preview moves between on the players' table. */
+export type PlayerPillPicture = {
+  idAttachment: number;
+  /** As the players are given it (playerAttachmentUrl). */
+  url: string;
+  isCover: boolean;
+  /** It is a players' copy that shows nothing of the picture (fogCovered). */
+  fogCovered: boolean;
+  source: PillPictureSource;
+};
+
+/**
+ * The pictures of an element in a scene, as the players see them: its
+ * link's for that scene and its own, each marked with which. The group the
+ * pill's picture comes from leads, as pillPicture chooses it: the link's
+ * when it has a finished cover of its own, else the element's. Each group
+ * has its cover first, then the order the storyteller's list has. Each
+ * picture is given as the players see it (playerAttachmentUrl): one whose
+ * players' copy is still being rendered is left out rather than shown raw.
+ * No access check: the caller's, as for the rest of this file.
+ */
+export async function playerPillPictures(
+  idSceneElement: number,
+  idElement: number,
+): Promise<PlayerPillPicture[]> {
+  const scene = await playerPicturesOf("SCENE_ELEMENT", idSceneElement);
+  const element = await playerPicturesOf("ELEMENT", idElement);
+  return (await linkHasCover(idSceneElement)) ? [...scene, ...element] : [...element, ...scene];
+}
+
+/**
+ * One of an element's pictures in a scene, the link's or its own, as the
+ * players see it, for the storyteller to put up on their table; null when
+ * it is neither's, not a finished picture, or its players' copy is still
+ * being rendered. No access check, as above.
+ */
+export async function playerPillPicture(
+  idSceneElement: number,
+  idElement: number,
+  idAttachment: number,
+): Promise<PlayerPillPicture | null> {
+  const [found] = [
+    ...(await playerPicturesOf("SCENE_ELEMENT", idSceneElement, idAttachment)),
+    ...(await playerPicturesOf("ELEMENT", idElement, idAttachment)),
+  ];
+  return found ?? null;
+}
+
+/** Whether a link has a finished cover of its own, which its pill shows before its element's. */
+async function linkHasCover(idSceneElement: number): Promise<boolean> {
+  const rows = await db
+    .select({ idAttachment: vAttachmentUses.idAttachment })
+    .from(vAttachmentUses)
+    .where(
+      and(
+        eq(vAttachmentUses.kind, "SCENE_ELEMENT"),
+        eq(vAttachmentUses.idExternal, idSceneElement),
+        eq(vAttachmentUses.status, "READY"),
+        eq(vAttachmentUses.isCover, true),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
+/** A holder's finished pictures as the players see them, or the one asked for; see playerPillPictures. */
+async function playerPicturesOf(
+  kind: "SCENE_ELEMENT" | "ELEMENT",
+  idExternal: number,
+  idAttachment?: number,
+): Promise<PlayerPillPicture[]> {
+  const rows = await db
+    .select({
+      idAttachment: vAttachmentUses.idAttachment,
+      url: playerAttachmentUrl("v_attachment_uses"),
+      isCover: vAttachmentUses.isCover,
+      fogCovered: attachmentFogCovered("v_attachment_uses"),
+    })
+    .from(vAttachmentUses)
+    .where(
+      and(
+        eq(vAttachmentUses.kind, kind),
+        eq(vAttachmentUses.idExternal, idExternal),
+        idAttachment === undefined ? undefined : eq(vAttachmentUses.idAttachment, idAttachment),
+        eq(vAttachmentUses.status, "READY"),
+        isNotNull(vAttachmentUses.url),
+        or(
+          sql`${vAttachmentUses.contentType} is null`,
+          ne(vAttachmentUses.contentType, PDF_CONTENT_TYPE),
+        ),
+      ),
+    )
+    .orderBy(
+      sql`${vAttachmentUses.isCover} desc`,
+      sql`${vAttachmentUses.sortOrder} asc`,
+      desc(vAttachmentUses.updatedAt),
+      desc(vAttachmentUses.idAttachmentUse),
+    );
+  const source: PillPictureSource = kind === "SCENE_ELEMENT" ? "SCENE" : "ELEMENT";
+  return rows.flatMap((row) =>
+    row.url === null
+      ? []
+      : [
+          {
+            idAttachment: row.idAttachment!,
+            url: row.url,
+            isCover: row.isCover === true,
+            fogCovered: row.fogCovered,
+            source,
+          },
+        ],
+  );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { PictureUp } from "@/lib/scene-elements";
 import { Flex, HStack, Text } from "@chakra-ui/react";
 import { BookOpen, ChartNoAxesColumn, RefreshCw } from "lucide-react";
 import type { RunPlaySpace, RunScene, RunSession } from "@/lib/run";
@@ -121,11 +122,12 @@ export function RunTable({
   // Counts the times the space was read again, for the stats pane to read
   // its blocks again with it.
   const [spaceVersion, setSpaceVersion] = useState(0);
-  // The pill whose picture the storyteller last put up on the players'
-  // table from its tack, by key, or null for none. This page's alone: the
-  // pulse that put it up was not written anywhere, so a reload starts from
-  // none, and so does another scene.
-  const [pictureUpKey, setPictureUpKey] = useState<string | null>(null);
+  // The picture the storyteller last put up on the players' table, from a
+  // pill's tack or the pin in its full-size preview: the pill's key and
+  // which of its pictures, or null for none. This page's alone: the pulse
+  // that put it up was not written anywhere, so a reload starts from none,
+  // and so does another scene.
+  const [pictureUp, setPictureUpState] = useState<PictureUp | null>(null);
   // A complete scene is the record of what was played: nothing goes into it
   // or comes out of it (the actions refuse too), and the play space says so.
   const isComplete = scene?.status === SCENE_LOCKED_STATUS;
@@ -141,7 +143,7 @@ export function RunTable({
     wideStacks.load(space.wideTags);
     setCoverUrl(space.coverUrl);
     sceneItems.load(space.inPlay);
-    setPictureUpKey(null);
+    setPictureUpState(null);
     setSpaceVersion((current) => current + 1);
   };
 
@@ -181,12 +183,12 @@ export function RunTable({
   const showLibrary = preferences.get<boolean>(RUN_SHOW_LIBRARY, true);
   const showStats = preferences.get<boolean>(RUN_SHOW_STATS, false);
 
-  // A pill's tack: the picture goes up, or comes down if it is the one up.
-  // One picture is up on the players' table at a time (their preview is one
-  // dialog, and a fresh open swaps it), so the one key says which pill
-  // glows, and another's going up takes this glow with it.
-  const setPictureUp = (key: string, up: boolean) =>
-    setPictureUpKey((current) => (up ? key : current === key ? null : current));
+  // A pill's tack or pin: one of its pictures goes up, or what of it is up
+  // comes down. One picture is up on the players' table at a time (their
+  // preview is one dialog, and a fresh open swaps it), so the one value says
+  // which pill glows, and another's going up takes this glow with it.
+  const setPictureUp = (key: string, up: PictureUp | null) =>
+    setPictureUpState((current) => up ?? (current?.key === key ? null : current));
 
   // A list with no row of its own: PlayHeader lays it out in the header, and
   // in the drawer on a phone.
@@ -385,7 +387,7 @@ export function RunTable({
               items={inPlay}
               locked={isComplete}
               wideStacks={wideStacks}
-              pictureUpKey={pictureUpKey}
+              pictureUp={pictureUp}
               onPictureUpChange={setPictureUp}
             />
           )}

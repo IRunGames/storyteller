@@ -98,13 +98,14 @@ describe("HolderPictures, for an element", () => {
 
   afterEach(() => cleanup());
 
-  function render() {
+  function render(card = false) {
     return renderWithProviders(
       <UserProvider user={user}>
         <HolderPictures
           idStory={7}
           holder={{ kind: "ELEMENT", idExternal: ELEMENT_ID }}
           headingLevel={2}
+          card={card}
           canAnnotate
         />
       </UserProvider>,
@@ -155,5 +156,21 @@ describe("HolderPictures, for an element", () => {
     await u.click(within(dialog).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(sa_detachFromHolder.mock.callCount()).toBe(1));
     expect(sa_detachFromHolder.mock.calls[0].arguments).toEqual(["ELEMENT", ELEMENT_ID, [2]]);
+  });
+
+  it("as a card, its + turns into an X while the link input is open, which closes it", async () => {
+    const u = userEvent.setup();
+    render(true);
+    await u.click(screen.getByRole("button", { name: "Add a picture" }));
+    expect(await screen.findByRole("textbox", { name: "Link" })).toBeInTheDocument();
+    const close = screen.getByRole("button", { name: "Close" });
+    expect(close).toHaveAttribute("aria-expanded", "true");
+
+    await u.click(close);
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Link" })).toBeNull());
+    expect(screen.getByRole("button", { name: "Add a picture" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
   });
 });

@@ -364,14 +364,11 @@ describe("PrepBoard", () => {
     sa_setUserPreference.mock.resetCalls();
   });
 
-  it("names the page after the story in one line, the title opening the story's doors", async () => {
+  it("is headed by the story's title, which opens the story's doors", async () => {
     const user = userEvent.setup();
     renderBoard();
 
-    const heading = screen.getByRole("heading", {
-      level: 1,
-      name: "Library (Game Prep) for Vampire",
-    });
+    const heading = screen.getByRole("heading", { level: 1, name: "Vampire" });
     await user.click(within(heading).getByRole("button", { name: "Vampire" }));
     expect(await screen.findByRole("menuitem", { name: "Edit" })).toHaveAttribute(
       "href",

@@ -1,17 +1,19 @@
 import { afterEach, before, beforeEach, describe, it, mock } from "node:test";
 import { expect } from "expect";
-import { useState } from "react";
-import { screen, waitFor, within } from "@testing-library/react";
+import { useState, type ReactNode } from "react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
 import { clearToasts, pause, settle } from "@/test/act";
 import { sceneItemsStub } from "@/test/scene-items";
+import { currentUser, mockNavigation } from "@/test/mocks";
 import { Toaster } from "@/components/ui/toaster";
 import { SceneItemsProvider } from "@/components/table-shell/scene-items-context";
 import { useSceneItems } from "@/components/table-shell/use-scene-items";
+import type { Attachment } from "@/lib/attachments";
 import type { ElementPanelDetail } from "@/lib/run";
-import type { SceneItem } from "@/lib/scene-elements";
+import type { PictureUp, SceneItem } from "@/lib/scene-elements";
 import type { StatusOption } from "@/lib/status";
 import {
   carriedGroups,
@@ -205,12 +207,12 @@ const sa_moveSceneElement = mock.fn(
 const picture = (
   idAttachment: number,
   fileName: string,
-  kind: "STORY" | "STORY_SCENE" | "SCENE_ELEMENT",
+  kind: "STORY" | "STORY_SCENE" | "SCENE_ELEMENT" | "ELEMENT",
 ) => ({
   idAttachment,
   idStory: -4,
   kind,
-  idExternal: kind === "STORY" ? -4 : kind === "STORY_SCENE" ? -15 : 9,
+  idExternal: { STORY: -4, STORY_SCENE: -15, SCENE_ELEMENT: 9, ELEMENT: 5 }[kind],
   idAttachmentUse: kind === "STORY" ? null : idAttachment,
   status: "READY",
   url: `https://x.test/${idAttachment}.png`,
@@ -218,18 +220,25 @@ const picture = (
   fileName,
   isCover: false,
   tags: [],
+  createdAt: null,
+  updatedAt: null,
 });
 // The link's own pictures for this scene, which the panel's Cover and Other
 // images read; a test that changes them puts the list as the database would
 // then have it. The scene's pictures are what the + for a cover lists under
 // Scene.
-let linkRows = [picture(42, "Lantern.png", "SCENE_ELEMENT")];
+let linkRows: Attachment[] = [picture(42, "Lantern.png", "SCENE_ELEMENT")];
+// The element's own pictures, which the story part's thumbnail opens; none
+// unless a case says.
+let elementRows: Attachment[] = [];
 const sa_listAttachments = mock.fn(async (kind: string, _id: number) =>
   kind === "STORY"
     ? [picture(30, "Hooded figure.png", "STORY"), picture(31, "Harbour.png", "STORY")]
     : kind === "STORY_SCENE"
       ? [picture(40, "Stall.png", "STORY_SCENE")]
-      : linkRows,
+      : kind === "ELEMENT"
+        ? elementRows
+        : linkRows,
 );
 const sa_searchAttachments = mock.fn(async (_kind: string, _id: number, _q: string) => [31]);
 // A picture the link already uses is only tagged; another is added, tagged.
@@ -242,10 +251,16 @@ const sa_attachAsCover = mock.fn(async (_kind: string, _holder: number, idAttach
   return { ok: true as const, url: `https://x.test/${idAttachment}.png` };
 });
 const sa_setAttachmentCover = mock.fn(
-  async (_kind: string, _holder: number, idAttachment: number, isCover: boolean) => {
-    linkRows = linkRows.map((row) =>
-      row.idAttachment === idAttachment ? { ...row, isCover } : row,
-    );
+  async (kind: string, _holder: number, idAttachment: number, isCover: boolean) => {
+    // A holder has one cover: making one takes it from the rest.
+    const covered = (rows: Attachment[]) =>
+      rows.map((row) =>
+        row.idAttachment === idAttachment
+          ? { ...row, isCover }
+          : { ...row, isCover: isCover ? false : row.isCover },
+      );
+    if (kind === "ELEMENT") elementRows = covered(elementRows);
+    else linkRows = covered(linkRows);
   },
 );
 const sa_setAttachmentFileName = mock.fn(async (_id: number, _fileName: string) => {});
@@ -256,6 +271,12 @@ const sa_detachFromHolder = mock.fn(async (_kind: string, _holder: number, ids: 
 const sa_attachToHolder = mock.fn(async (_kind: string, _holder: number, ids: number[]) => {
   linkRows = [...linkRows, ...ids.map((id) => picture(id, `Added ${id}.png`, "SCENE_ELEMENT"))];
   return { ok: true as const, attached: ids };
+});
+// A typed link, READY at once, which the link's pictures then list first.
+const sa_createAttachment = mock.fn(async (input: { url?: string }) => {
+  const row = { ...picture(50, "", "SCENE_ELEMENT"), url: input.url ?? null, isUploaded: false };
+  linkRows = [{ ...row, fileName: null }, ...linkRows];
+  return { idAttachment: 50, status: "READY", isCover: false };
 });
 const sa_setElementImage = mock.fn(
   async (_story: number, _element: number, idAttachment: number | null) => ({
@@ -380,6 +401,7 @@ describe("RunPlayPill", () => {
         sa_attachAsCover,
         sa_detachFromHolder,
         sa_attachToHolder,
+        sa_createAttachment,
         sa_setAttachmentCover,
         sa_setAttachmentFileName,
       },
@@ -407,6 +429,17 @@ describe("RunPlayPill", () => {
         sa_getScenePicture,
       },
     });
+    // The Pictures popover is the Pictures card's field, whose uploads are
+    // the signed-in user's and whose cover refreshes the page.
+    mockNavigation();
+    const user = currentUser();
+    mock.module("@/components/auth/user-provider", {
+      namedExports: {
+        useUser: () => user,
+        useOptionalUser: () => user,
+        UserProvider: ({ children }: { children: ReactNode }) => children,
+      },
+    });
     ({ RunPlayPill } = await import("./run-play-pill"));
   });
 
@@ -426,6 +459,7 @@ describe("RunPlayPill", () => {
     sa_setAttachmentFileName.mock.resetCalls();
     sa_detachFromHolder.mock.resetCalls();
     sa_attachToHolder.mock.resetCalls();
+    sa_createAttachment.mock.resetCalls();
     sa_setElementTags.mock.resetCalls();
     sa_setAnnotated.mock.resetCalls();
     sa_getAnnotation.mock.resetCalls();
@@ -435,6 +469,7 @@ describe("RunPlayPill", () => {
     sa_getPictureState.mock.resetCalls();
     sa_getPictureState.mock.restore();
     linkRows = [picture(42, "Lantern.png", "SCENE_ELEMENT")];
+    elementRows = [];
   });
 
   afterEach(clearToasts);
@@ -453,7 +488,7 @@ describe("RunPlayPill", () => {
     const sceneItems = useSceneItems([start]);
     const [item] = sceneItems.items;
     // Which pill has its picture up is the table's state, not the item's.
-    const [pictureUp, setPictureUp] = useState(false);
+    const [pictureUp, setPictureUp] = useState<PictureUp | null>(null);
     return (
       <SceneItemsProvider value={sceneItems}>
         {item && (
@@ -464,7 +499,9 @@ describe("RunPlayPill", () => {
             stackTag="scene"
             sceneStacks={["scene", ...otherStacks]}
             pictureUp={pictureUp}
-            onPictureUpChange={(_key, up) => setPictureUp(up)}
+            onPictureUpChange={(key, up) =>
+              setPictureUp((current) => up ?? (current?.key === key ? null : current))
+            }
           />
         )}
       </SceneItemsProvider>
@@ -666,18 +703,20 @@ describe("RunPlayPill", () => {
       /^Added Oct \d{1,2}, 2026, \d{1,2}:\d{2}\s[AP]M/,
     );
     // The link's own pictures for this scene sit behind the Pictures
-    // thumbnail: no cover yet, so a + for one, and the other image it has.
-    await u.click(within(popover).getByRole("button", { name: "Pictures in this scene" }));
-    const pictures = await screen.findByRole("dialog", { name: "Pictures in this scene" });
-    expect(await within(pictures).findByRole("button", { name: "Add cover" })).toBeInTheDocument();
-    expect(
-      within(within(pictures).getByRole("list", { name: "Other images" })).getByRole("button", {
-        name: "Preview Lantern.png",
-      }),
-    ).toBeInTheDocument();
+    // thumbnail, read once for it as the panel opens: the one it has, and
+    // under it the story's pictures to add.
     expect(sa_listAttachments.mock.calls.map((call) => call.arguments)).toEqual([
       ["SCENE_ELEMENT", 9],
     ]);
+    await u.click(within(popover).getByRole("button", { name: "Pictures in this scene" }));
+    const pictures = await screen.findByRole("dialog", { name: "Pictures in this scene" });
+    const tiles = await within(pictures).findByRole("list", { name: "Pictures of Dafydd" });
+    expect(
+      await within(tiles).findByRole("button", { name: "Preview Lantern.png" }),
+    ).toBeInTheDocument();
+    expect(
+      await within(pictures).findByRole("button", { name: "Add Hooded figure.png" }),
+    ).toBeInTheDocument();
     await u.keyboard("{Escape}");
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Pictures in this scene" })).toBeNull(),
@@ -1015,6 +1054,164 @@ describe("RunPlayPill", () => {
     expect(within(preview).queryByText("No tags")).toBeNull();
   });
 
+  it("opens the pill's picture with the link's pictures and the element's in a strip, each marked with where it is from", async () => {
+    const u = userEvent.setup();
+    linkRows = [
+      picture(43, "Rope.png", "SCENE_ELEMENT"),
+      { ...picture(42, "Lantern.png", "SCENE_ELEMENT"), isCover: true },
+    ];
+    elementRows = [{ ...picture(9, "Portrait.png", "ELEMENT"), isCover: true }];
+    const { container } = render({ ...linked("READY"), imageUrl: "https://x.test/42.png" });
+
+    await u.click(within(container).getByRole("button", { name: "Preview A hooded figure" }));
+    const preview = await screen.findByRole("dialog", { name: "A hooded figure" });
+    const shown = () => within(preview).getByRole("img", { name: "A hooded figure" });
+    const source = () => within(preview).getByTestId("preview-source").textContent;
+    const strip = await within(preview).findByRole("group", { name: "Pictures" });
+    expect(sa_listAttachments.mock.calls.map((call) => call.arguments)).toEqual([
+      ["SCENE_ELEMENT", 9],
+      ["ELEMENT", 5],
+    ]);
+    // The link's first, since its cover is the pill's picture, then the element's.
+    const thumbs = within(strip).getAllByRole("button");
+    expect(thumbs.map((thumb) => thumb.getAttribute("aria-label"))).toEqual([
+      "Show Lantern.png",
+      "Show Rope.png",
+      "Show Portrait.png",
+    ]);
+    expect(thumbs[0]).toHaveAttribute("aria-pressed", "true");
+    expect(within(thumbs[0]).getByTestId("strip-cover")).toBeInTheDocument();
+    expect(within(thumbs[2]).getByTestId("strip-cover")).toBeInTheDocument();
+    // Each thumbnail says where it is from, the link's alike, the element's apart.
+    const sources = thumbs.map((thumb) => within(thumb).getByTestId("strip-source").textContent);
+    expect(sources[1]).toBe(sources[0]);
+    expect(sources[2]).not.toBe(sources[0]);
+    expect(source()).toBe(sources[0]);
+
+    await u.click(within(preview).getByRole("button", { name: "Next picture" }));
+    expect(shown()).toHaveAttribute("src", "https://x.test/43.png");
+    expect(thumbs[1]).toHaveAttribute("aria-pressed", "true");
+    fireEvent.keyDown(shown(), { key: "ArrowLeft" });
+    expect(shown()).toHaveAttribute("src", "https://x.test/42.png");
+    await u.click(thumbs[2]);
+    expect(shown()).toHaveAttribute("src", "https://x.test/9.png");
+    expect(source()).toBe(sources[2]);
+  });
+
+  it("leads with the element's pictures while the link has no cover of its own, and marks none when they all come from one place", async () => {
+    const u = userEvent.setup();
+    linkRows = [];
+    elementRows = [
+      picture(8, "Sketch.png", "ELEMENT"),
+      { ...picture(9, "Portrait.png", "ELEMENT"), isCover: true },
+    ];
+    const { container } = render({ ...linked("READY"), imageUrl: "https://x.test/9.png" });
+
+    await u.click(within(container).getByRole("button", { name: "Preview A hooded figure" }));
+    const preview = await screen.findByRole("dialog", { name: "A hooded figure" });
+    const strip = await within(preview).findByRole("group", { name: "Pictures" });
+    expect(
+      within(strip)
+        .getAllByRole("button")
+        .map((thumb) => thumb.getAttribute("aria-label")),
+    ).toEqual(["Show Portrait.png", "Show Sketch.png"]);
+    expect(within(strip).queryByTestId("strip-source")).toBeNull();
+    expect(within(preview).queryByTestId("preview-source")).toBeNull();
+  });
+
+  it("shows no strip for an element whose only picture is its cover", async () => {
+    const u = userEvent.setup();
+    linkRows = [{ ...picture(42, "Lantern.png", "SCENE_ELEMENT"), isCover: true }];
+    const { container } = render({ ...linked("READY"), imageUrl: "https://x.test/42.png" });
+
+    await u.click(within(container).getByRole("button", { name: "Preview A hooded figure" }));
+    const preview = await screen.findByRole("dialog", { name: "A hooded figure" });
+    await waitFor(() => expect(sa_listAttachments.mock.callCount()).toBe(2));
+    await settle();
+    expect(within(preview).queryByRole("group", { name: "Pictures" })).toBeNull();
+    expect(within(preview).queryByRole("button", { name: "Next picture" })).toBeNull();
+  });
+
+  it("pins whichever picture the preview shows up for the players, and the pill's tack and glow follow", async () => {
+    const u = userEvent.setup();
+    linkRows = [
+      { ...picture(42, "Lantern.png", "SCENE_ELEMENT"), isCover: true },
+      picture(43, "Rope.png", "SCENE_ELEMENT"),
+    ];
+    const { container } = render({ ...linked("READY"), imageUrl: "https://x.test/42.png" });
+    const frame = within(container)
+      .getByRole("button", { name: "Preview A hooded figure" })
+      .closest("[data-picture-up]") as HTMLElement;
+
+    await u.click(within(container).getByRole("button", { name: "Preview A hooded figure" }));
+    const preview = await screen.findByRole("dialog", { name: "A hooded figure" });
+    await within(preview).findByRole("group", { name: "Pictures" });
+    await u.click(within(preview).getByRole("button", { name: "Next picture" }));
+    await u.click(
+      within(preview).getByRole("button", { name: "Show this picture to the players" }),
+    );
+    expect(sa_pulseSceneElement.mock.calls[0].arguments).toEqual([
+      -4,
+      -15,
+      9,
+      { action: "preview.open", idAttachment: 43 },
+    ]);
+    expect(
+      within(preview).getByRole("button", { name: "Hide this picture from the players" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(frame).toHaveAttribute("data-picture-up", "true");
+    // The pill's tack says so too, behind the preview.
+    expect(
+      within(container).getByRole("button", {
+        name: "Hide A hooded figure's picture from the players",
+        hidden: true,
+      }),
+    ).toBeInTheDocument();
+
+    // Back on the pill's own picture, which is not the one up: pinned, it
+    // goes up in the other's place, as the tack would put it up.
+    await u.click(within(preview).getByRole("button", { name: "Previous picture" }));
+    await u.click(
+      within(preview).getByRole("button", { name: "Show this picture to the players" }),
+    );
+    expect(sa_pulseSceneElement.mock.calls[1].arguments).toEqual([
+      -4,
+      -15,
+      9,
+      { action: "preview.open" },
+    ]);
+    // Pressed again, it comes down.
+    await u.click(
+      within(preview).getByRole("button", { name: "Hide this picture from the players" }),
+    );
+    expect(sa_pulseSceneElement.mock.calls[2].arguments).toEqual([
+      -4,
+      -15,
+      9,
+      { action: "preview.close" },
+    ]);
+    expect(frame).toHaveAttribute("data-picture-up", "false");
+  });
+
+  it("counts the pictures on the thumbnail when there is more than one, and keeps count as the panel reads them", async () => {
+    const u = userEvent.setup();
+    linkRows = [
+      { ...picture(42, "Lantern.png", "SCENE_ELEMENT"), isCover: true },
+      picture(43, "Rope.png", "SCENE_ELEMENT"),
+    ];
+    const { container } = render({
+      ...linked("READY"),
+      imageUrl: "https://x.test/42.png",
+      pictureCounts: { scene: 1, element: 0 },
+    });
+    // One picture: nothing to count.
+    expect(within(container).queryByTestId("pill-picture-count")).toBeNull();
+
+    // The panel reads the link's two, and the pill counts them.
+    await u.click(within(container).getByRole("button", { name: "About A hooded figure" }));
+    expect(await within(container).findByRole("img", { name: "2 pictures" })).toBeInTheDocument();
+  });
+
   it("has no tack where there is no table to put the picture up on", () => {
     // A scene's edit page hands the pill no tack handler.
     renderWithProviders(
@@ -1030,6 +1227,25 @@ describe("RunPlayPill", () => {
     );
     expect(screen.getByRole("button", { name: "Preview A hooded figure" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /picture to the players/ })).toBeNull();
+  });
+
+  it("has no pin in the preview where there is no table to put the picture up on", async () => {
+    const u = userEvent.setup();
+    renderWithProviders(
+      <SceneItemsProvider value={sceneItemsStub()}>
+        <RunPlayPill
+          idStory={-4}
+          idStoryScene={-15}
+          item={{ ...linked("READY"), imageUrl: "https://x.test/9.png" }}
+          stackTag="scene"
+          sceneStacks={["scene"]}
+        />
+      </SceneItemsProvider>,
+    );
+    await u.click(screen.getByRole("button", { name: "Preview A hooded figure" }));
+    const preview = await screen.findByRole("dialog", { name: "A hooded figure" });
+    await settle();
+    expect(within(preview).queryByRole("button", { name: /picture to the players/ })).toBeNull();
   });
 
   it("puts the picture up for the players from the tack over its thumbnail, and takes it down", async () => {
@@ -1129,7 +1345,8 @@ describe("RunPlayPill", () => {
     expect(screen.queryByRole("button", { name: /picture to the players$/ })).toBeNull();
   });
 
-  it("takes an element's picture away from its info popover, and the + comes back", async () => {
+  it("takes the element's cover off with its star in the story part's pictures, and the placeholder and the pill's + come back", async () => {
+    elementRows = [{ ...picture(9, "Portrait.png", "ELEMENT"), isCover: true }];
     sa_getElementDetail.mock.mockImplementationOnce(async () => ({
       ...detail,
       element: { ...detail.element, imageUrl: "https://x.test/9.png" },
@@ -1139,13 +1356,17 @@ describe("RunPlayPill", () => {
 
     await u.click(within(container).getByRole("button", { name: "About A hooded figure" }));
     const popover = await screen.findByRole("region", { name: "About A hooded figure" });
-    await u.click(await within(popover).findByRole("button", { name: "Remove picture" }));
+    const thumbnail = await within(popover).findByRole("button", { name: "Pictures of Dafydd" });
+    await u.click(thumbnail);
+    const pictures = await screen.findByRole("dialog", { name: "Pictures of Dafydd" });
+    const tiles = await within(pictures).findByRole("list", { name: "Pictures of Dafydd" });
+    await u.click(within(tiles).getByRole("button", { name: "Cover Portrait.png" }));
 
-    expect(sa_setElementImage.mock.calls[0].arguments).toEqual([-4, 5, null]);
-    expect(await within(popover).findByRole("button", { name: "Add picture" })).toBeInTheDocument();
+    expect(sa_setAttachmentCover.mock.calls[0].arguments).toEqual(["ELEMENT", 5, 9, false]);
     expect(
-      within(container).getByRole("button", { name: "Add an image to A hooded figure" }),
+      await within(container).findByRole("button", { name: "Add an image to A hooded figure" }),
     ).toBeInTheDocument();
+    await waitFor(() => expect(within(thumbnail).queryByTestId("story-pictures-cover")).toBeNull());
   });
 
   it("marks an annotated picture with fog, and its preview opens the annotator", async () => {
@@ -1345,24 +1566,31 @@ describe("RunPlayPill", () => {
     expect(within(preview).queryByRole("button", { name: /^FOG OF WAR / })).toBeNull();
   });
 
-  it("annotates the element's picture for the players from its panel, and the pill follows", async () => {
+  it("annotates the element's cover for the players from the story part's pictures, and the pill follows", async () => {
+    elementRows = [
+      { ...picture(9, "Portrait.png", "ELEMENT"), isCover: true, drawing: { isActive: false } },
+    ];
     sa_getElementDetail.mock.mockImplementationOnce(async () => ({
       ...detail,
-      element: { ...detail.element, imageUrl: "https://x.test/9.png", picture: scenePicture },
+      element: { ...detail.element, imageUrl: "https://x.test/9.png" },
     }));
     const u = userEvent.setup();
     const { container } = render({ ...linked("READY"), imageUrl: "https://x.test/9.png" });
 
     await u.click(within(container).getByRole("button", { name: "About A hooded figure" }));
     const popover = await screen.findByRole("region", { name: "About A hooded figure" });
-    const toggle = await within(popover).findByRole("button", { name: "Annotate for players" });
+    await u.click(await within(popover).findByRole("button", { name: "Pictures of Dafydd" }));
+    const pictures = await screen.findByRole("dialog", { name: "Pictures of Dafydd" });
+    const tiles = await within(pictures).findByRole("list", { name: "Pictures of Dafydd" });
+    const toggle = within(tiles).getByRole("button", { name: "Annotate for players" });
     expect(toggle).toHaveAttribute("aria-pressed", "false");
 
     await u.click(toggle);
-    expect(sa_setAnnotated.mock.calls[0].arguments).toEqual([77, true]);
+    expect(sa_setAnnotated.mock.calls[0].arguments).toEqual([9, true]);
     await waitFor(() => expect(toggle).toHaveAttribute("aria-pressed", "true"));
-    expect(within(popover).getByRole("button", { name: "Open annotator" })).toBeInTheDocument();
-    expect(within(container).getByRole("img", { name: "Annotated for players" })).toBeVisible();
+    expect(
+      await within(container).findByRole("img", { name: "Annotated for players" }),
+    ).toBeVisible();
   });
 
   it("previews an attachment from its picture in the picker, without picking it", async () => {
@@ -1395,7 +1623,11 @@ describe("RunPlayPill", () => {
     );
   });
 
-  it("opens the picture full size from the panel's thumbnail", async () => {
+  it("shows the element's cover on the story part's thumbnail, which opens its pictures", async () => {
+    elementRows = [
+      { ...picture(9, "Portrait.png", "ELEMENT"), isCover: true },
+      picture(8, "Sketch.png", "ELEMENT"),
+    ];
     sa_getElementDetail.mock.mockImplementationOnce(async () => ({
       ...detail,
       element: { ...detail.element, imageUrl: "https://x.test/9.png" },
@@ -1405,15 +1637,20 @@ describe("RunPlayPill", () => {
 
     await u.click(within(container).getByRole("button", { name: "About A hooded figure" }));
     const popover = await screen.findByRole("region", { name: "About A hooded figure" });
-    await u.click(await within(popover).findByRole("button", { name: "Preview Dafydd" }));
-
-    // The preview is its own dialog, with its own Close, over the panel.
-    const close = await screen.findByRole("button", { name: "Close preview" });
-    const preview = close.closest('[role="dialog"]') as HTMLElement;
-    expect(within(preview).getByRole("img", { name: "Dafydd" })).toHaveAttribute(
+    const thumbnail = await within(popover).findByRole("button", { name: "Pictures of Dafydd" });
+    expect(within(thumbnail).getByTestId("story-pictures-cover")).toHaveAttribute(
       "src",
       "https://x.test/9.png",
     );
+
+    await u.click(thumbnail);
+    const pictures = await screen.findByRole("dialog", { name: "Pictures of Dafydd" });
+    const tiles = await within(pictures).findByRole("list", { name: "Pictures of Dafydd" });
+    expect(
+      within(tiles)
+        .getAllByRole("button", { name: /^Cover / })
+        .map((star) => star.getAttribute("aria-label")),
+    ).toEqual(["Cover Portrait.png", "Cover Sketch.png"]);
     expect(sa_setElementImage.mock.callCount()).toBe(0);
   });
 
@@ -1476,7 +1713,7 @@ describe("RunPlayPill", () => {
           stackTag="scene"
           sceneStacks={["scene", "assets"]}
           locked
-          pictureUp={false}
+          pictureUp={null}
           onPictureUpChange={() => {}}
         />
         <Toaster />
@@ -1531,7 +1768,7 @@ describe("RunPlayPill", () => {
     });
   });
 
-  it("says nothing under Other images when the link has none", async () => {
+  it("shows no pictures for a link with none, only the ways to add them", async () => {
     linkRows = [];
     const u = userEvent.setup();
     render(linked("READY"));
@@ -1543,10 +1780,11 @@ describe("RunPlayPill", () => {
     expect(thumb.querySelector("img")).toBeNull();
     await u.click(thumb);
     const pictures = await screen.findByRole("dialog", { name: "Pictures in this scene" });
-    expect(await within(pictures).findByRole("button", { name: "Add cover" })).toBeInTheDocument();
-    expect(within(pictures).getByRole("heading", { name: "Other images" })).toBeInTheDocument();
-    expect(within(pictures).queryByText(/No other images/)).toBeNull();
-    expect(within(pictures).queryByRole("list", { name: "Other images" })).toBeNull();
+    expect(
+      await within(pictures).findByRole("button", { name: "Add Hooded figure.png" }),
+    ).toBeInTheDocument();
+    expect(within(pictures).getByRole("button", { name: "Upload pictures" })).toBeInTheDocument();
+    expect(within(pictures).queryByRole("list", { name: "Pictures of Dafydd" })).toBeNull();
   });
 
   it("renames one of the element's pictures from its full-size preview's name", async () => {
@@ -1612,7 +1850,8 @@ describe("RunPlayPill", () => {
     expect(pillToggles).toHaveLength(1);
   });
 
-  it("gives the element a picture for this scene from the panel's +, which the pill shows, and takes it away with the −", async () => {
+  it("gives the element a picture for this scene from the picker, its cover since it has none, which the pill shows, and takes it off with its trashcan", async () => {
+    linkRows = [];
     const u = userEvent.setup();
     const { container } = render(linked("READY"));
     // No picture of its own, so the pill offers its + for one.
@@ -1624,13 +1863,24 @@ describe("RunPlayPill", () => {
     await u.click(await within(region).findByRole("button", { name: "Pictures in this scene" }));
     const popover = await screen.findByRole("dialog", { name: "Pictures in this scene" });
 
-    // The + opens the picker below the rows, listing the story's pictures.
-    await u.click(await within(popover).findByRole("button", { name: "Add cover" }));
+    // The picker's Add gives the link the picture, which then leaves the
+    // picker; the link has no cover, so it becomes the cover, its star
+    // filled, and the pill and the panel's thumbnail show it.
     await u.click(await within(popover).findByRole("button", { name: "Add Hooded figure.png" }));
-
-    expect(sa_attachAsCover.mock.calls[0].arguments).toEqual(["SCENE_ELEMENT", 9, 30]);
-    // The pill shows it in place of its +, and the row shows it with its −;
-    // the panel's thumbnail shows it too.
+    expect(sa_attachToHolder.mock.calls[0].arguments).toEqual(["SCENE_ELEMENT", 9, [30]]);
+    const tiles = await within(popover).findByRole("list", { name: "Pictures of Dafydd" });
+    await waitFor(() =>
+      expect(sa_setAttachmentCover.mock.calls[0]?.arguments).toEqual([
+        "SCENE_ELEMENT",
+        9,
+        30,
+        true,
+      ]),
+    );
+    expect(
+      await within(tiles).findByRole("button", { name: "Cover Added 30.png" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(within(popover).queryByRole("button", { name: "Add Hooded figure.png" })).toBeNull();
     const thumbnail = await within(container).findByRole("button", {
       name: "Preview A hooded figure",
     });
@@ -1639,74 +1889,124 @@ describe("RunPlayPill", () => {
       "src",
       "https://x.test/30.png",
     );
-    expect(
-      within(container).queryByRole("button", { name: "Add an image to A hooded figure" }),
-    ).toBeNull();
-    const remove = await within(popover).findByRole("button", { name: "Remove cover" });
-    expect(within(popover).queryByRole("button", { name: "Add cover" })).toBeNull();
-    expect(within(popover).queryByRole("button", { name: "Add Harbour.png" })).toBeNull();
 
-    // Taken away, the pill falls back to the element's own picture: none.
-    await u.click(remove);
-    expect(sa_detachFromHolder.mock.calls[0].arguments).toEqual(["SCENE_ELEMENT", 9, [30]]);
-    expect(await within(popover).findByRole("button", { name: "Add cover" })).toBeInTheDocument();
+    // The trashcan asks, then takes it off the link: the pill falls back to
+    // the element's own picture, none.
+    await u.click(within(tiles).getByRole("button", { name: "Remove Added 30.png" }));
+    const ask = await screen.findByRole("dialog", {
+      name: "Remove this picture from the element?",
+    });
+    await u.click(within(ask).getByRole("button", { name: "Remove" }));
+    await waitFor(() =>
+      expect(sa_detachFromHolder.mock.calls[0]?.arguments).toEqual(["SCENE_ELEMENT", 9, [30]]),
+    );
     expect(
       await within(container).findByRole("button", { name: "Add an image to A hooded figure" }),
     ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(popover).queryByRole("list", { name: "Pictures of Dafydd" })).toBeNull(),
+    );
   });
 
-  it("swaps the cover and an other image with their stars, and the pill follows", async () => {
+  it("lists the cover first and moves the cover with the stars, and the pill follows", async () => {
     const u = userEvent.setup();
     linkRows = [
-      { ...picture(42, "Lantern.png", "SCENE_ELEMENT"), isCover: true },
       picture(43, "Rope.png", "SCENE_ELEMENT"),
+      { ...picture(42, "Lantern.png", "SCENE_ELEMENT"), isCover: true },
     ];
     const { container } = render(linked("READY"));
     await u.click(screen.getByRole("button", { name: "About A hooded figure" }));
     const region = await screen.findByRole("region", { name: "About A hooded figure" });
     await u.click(await within(region).findByRole("button", { name: "Pictures in this scene" }));
     const popover = await screen.findByRole("dialog", { name: "Pictures in this scene" });
+    const tiles = await within(popover).findByRole("list", { name: "Pictures of Dafydd" });
 
-    // The cover's star is filled; an other image's is not.
-    const coverStar = await within(popover).findByRole("button", { name: "Cover Lantern.png" });
-    expect(coverStar).toHaveAttribute("aria-pressed", "true");
-    const otherStar = within(popover).getByRole("button", { name: "Cover Rope.png" });
-    expect(otherStar).toHaveAttribute("aria-pressed", "false");
-    await u.hover(otherStar);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Make this the cover");
+    // The cover first, its star filled; the other's not.
+    const stars = await within(tiles).findAllByRole("button", { name: /^Cover / });
+    expect(stars.map((star) => star.getAttribute("aria-label"))).toEqual([
+      "Cover Lantern.png",
+      "Cover Rope.png",
+    ]);
+    expect(stars[0]).toHaveAttribute("aria-pressed", "true");
+    expect(stars[1]).toHaveAttribute("aria-pressed", "false");
 
-    // Pressed on an other image, it takes the cover's place; the pill shows it.
-    await u.click(otherStar);
-    expect(sa_attachAsCover.mock.calls[0].arguments).toEqual(["SCENE_ELEMENT", 9, 43]);
+    // Pressed on the other, it takes the cover's place; the pill shows it.
+    await u.click(stars[1]);
+    expect(sa_setAttachmentCover.mock.calls[0].arguments).toEqual(["SCENE_ELEMENT", 9, 43, true]);
     await waitFor(() =>
-      expect(within(popover).getByRole("button", { name: "Cover Rope.png" })).toHaveAttribute(
+      expect(within(tiles).getByRole("button", { name: "Cover Rope.png" })).toHaveAttribute(
         "aria-pressed",
         "true",
       ),
     );
-    expect(within(popover).getByRole("button", { name: "Cover Lantern.png" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
+    expect(
+      within(tiles)
+        .getAllByRole("button", { name: /^Cover / })
+        .map((star) => star.getAttribute("aria-label")),
+    ).toEqual(["Cover Rope.png", "Cover Lantern.png"]);
+    await waitFor(() =>
+      expect(
+        within(container)
+          .getByRole("button", { name: "Preview A hooded figure" })
+          .querySelector("img"),
+      ).toHaveAttribute("src", "https://x.test/43.png"),
     );
-    expect(
-      within(container)
-        .getByRole("button", { name: "Preview A hooded figure" })
-        .querySelector("img"),
-    ).toHaveAttribute("src", "https://x.test/43.png");
 
-    // Pressed on the cover, it moves down among the other images, which
-    // leaves the link with no cover and the pill with the element's picture: none.
-    await u.click(within(popover).getByRole("button", { name: "Cover Rope.png" }));
-    expect(sa_setAttachmentCover.mock.calls[0].arguments).toEqual(["SCENE_ELEMENT", 9, 43, false]);
-    expect(await within(popover).findByRole("button", { name: "Add cover" })).toBeInTheDocument();
-    expect(
-      within(within(popover).getByRole("list", { name: "Other images" })).getAllByRole("button", {
-        name: /^Cover /,
-      }),
-    ).toHaveLength(2);
+    // Pressed on the cover, it stops being one: the link has none, and the
+    // pill falls back to the element's picture, none.
+    await u.click(within(tiles).getByRole("button", { name: "Cover Rope.png" }));
+    expect(sa_setAttachmentCover.mock.calls[1].arguments).toEqual(["SCENE_ELEMENT", 9, 43, false]);
     expect(
       await within(container).findByRole("button", { name: "Add an image to A hooded figure" }),
     ).toBeInTheDocument();
+  });
+
+  it("gives each uploaded picture its tags, brush and trashcan, and its fog switch once it has a drawing", async () => {
+    const u = userEvent.setup();
+    linkRows = [
+      { ...picture(42, "Lantern.png", "SCENE_ELEMENT"), isCover: true },
+      { ...picture(43, "Rope.png", "SCENE_ELEMENT"), drawing: { isActive: false } },
+      { ...picture(44, "Map link", "SCENE_ELEMENT"), isUploaded: false },
+    ];
+    render(linked("READY"));
+    await u.click(screen.getByRole("button", { name: "About A hooded figure" }));
+    const region = await screen.findByRole("region", { name: "About A hooded figure" });
+    await u.click(await within(region).findByRole("button", { name: "Pictures in this scene" }));
+    const popover = await screen.findByRole("dialog", { name: "Pictures in this scene" });
+    const list = await within(popover).findByRole("list", { name: "Pictures of Dafydd" });
+    const tiles = within(list).getAllByRole("listitem");
+    const [lantern, rope, link] = tiles;
+
+    for (const tile of tiles) {
+      expect(within(tile).getByRole("button", { name: /^Tags for / })).toBeInTheDocument();
+      expect(within(tile).getByRole("button", { name: /^Remove / })).toBeInTheDocument();
+    }
+    // No drawing yet: the brush alone. A drawing, shown or not: its switch too.
+    expect(within(lantern).getByRole("button", { name: "Open annotator" })).toBeInTheDocument();
+    expect(within(lantern).queryByRole("button", { name: "Annotate for players" })).toBeNull();
+    expect(within(rope).getByRole("button", { name: "Annotate for players" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    // A typed link is drawn on by no one.
+    expect(within(link).queryByRole("button", { name: "Open annotator" })).toBeNull();
+  });
+
+  it("opens the link input and dropzone from Upload, which closes them again", async () => {
+    const u = userEvent.setup();
+    render(linked("READY"));
+    await u.click(screen.getByRole("button", { name: "About A hooded figure" }));
+    const region = await screen.findByRole("region", { name: "About A hooded figure" });
+    await u.click(await within(region).findByRole("button", { name: "Pictures in this scene" }));
+    const popover = await screen.findByRole("dialog", { name: "Pictures in this scene" });
+
+    expect(within(popover).queryByRole("textbox", { name: "Link" })).toBeNull();
+    await u.click(await within(popover).findByRole("button", { name: "Upload pictures" }));
+    expect(await within(popover).findByRole("textbox", { name: "Link" })).toBeInTheDocument();
+    await u.click(within(popover).getByRole("button", { name: "Close" }));
+    await waitFor(() =>
+      expect(within(popover).queryByRole("textbox", { name: "Link" })).toBeNull(),
+    );
   });
 
   // The link's own pictures for this scene, as the panel's scene card shows
@@ -1727,8 +2027,8 @@ describe("RunPlayPill", () => {
     expect(within(trigger).queryByText("Image is covered in fog")).toBeNull();
     await u.click(trigger);
     const popover = await screen.findByRole("dialog", { name: "Pictures in this scene" });
-    const others = await within(popover).findByRole("list", { name: "Other images" });
-    expect(within(others).getByText("Image is covered in fog")).toBeInTheDocument();
+    const tiles = await within(popover).findByRole("list", { name: "Pictures of Dafydd" });
+    expect(within(tiles).getByText("Image is covered in fog")).toBeInTheDocument();
     expect(within(container).queryByText("Image is covered in fog")).toBeNull();
 
     // Made the cover, the pill, the card's thumbnail and its cover row say so.
@@ -1742,7 +2042,7 @@ describe("RunPlayPill", () => {
     ).toHaveTextContent("Image is covered in fog");
   });
 
-  it("adds the story's pictures to the element for this scene from Other images' +", async () => {
+  it("adds a picture of the scene's to the element for this scene from the picker's Scene", async () => {
     const u = userEvent.setup();
     render(linked("READY"));
     await u.click(screen.getByRole("button", { name: "About A hooded figure" }));
@@ -1750,18 +2050,93 @@ describe("RunPlayPill", () => {
     await u.click(await within(region).findByRole("button", { name: "Pictures in this scene" }));
     const popover = await screen.findByRole("dialog", { name: "Pictures in this scene" });
 
-    // The + opens the story attachment picker, already unfolded.
-    await u.click(await within(popover).findByRole("button", { name: "Add images" }));
-    await u.click(await within(popover).findByRole("checkbox", { name: "Harbour.png" }));
-    await u.click(within(popover).getByRole("button", { name: "Add 1 to this element" }));
+    await u.click(await within(popover).findByRole("radio", { name: "Scene" }));
+    await u.click(await within(popover).findByRole("button", { name: "Add Stall.png" }));
 
-    expect(sa_attachToHolder.mock.calls[0].arguments).toEqual(["SCENE_ELEMENT", 9, [31]]);
-    // The scene's list is read again, and now shows it.
-    await waitFor(() => expect(sa_listAttachments.mock.callCount()).toBeGreaterThan(2));
-    const list = await within(popover).findByRole("list", { name: "Other images" });
+    expect(sa_attachToHolder.mock.calls[0].arguments).toEqual(["SCENE_ELEMENT", 9, [40]]);
+    // The link's pictures are read again, and now show it.
+    const tiles = await within(popover).findByRole("list", { name: "Pictures of Dafydd" });
     expect(
-      await within(list).findByRole("button", { name: "Preview Added 31.png" }),
+      await within(tiles).findByRole("button", { name: "Preview Added 40.png" }),
     ).toBeInTheDocument();
+  });
+
+  it("makes a picture added to a link with pictures but no cover its cover, leaving those it had", async () => {
+    const u = userEvent.setup();
+    render(linked("READY"));
+    await u.click(screen.getByRole("button", { name: "About A hooded figure" }));
+    const region = await screen.findByRole("region", { name: "About A hooded figure" });
+    await u.click(await within(region).findByRole("button", { name: "Pictures in this scene" }));
+    const popover = await screen.findByRole("dialog", { name: "Pictures in this scene" });
+    const before = await within(popover).findByRole("list", { name: "Pictures of Dafydd" });
+
+    // The Lantern was there before, with no cover: it is left so.
+    expect(
+      await within(before).findByRole("button", { name: "Cover Lantern.png" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    await u.click(await within(popover).findByRole("button", { name: "Add Harbour.png" }));
+    await waitFor(() =>
+      expect(sa_setAttachmentCover.mock.calls.map((call) => call.arguments)).toEqual([
+        ["SCENE_ELEMENT", 9, 31, true],
+      ]),
+    );
+    // The field is read again once the picture is given, so its list is new.
+    const tiles = await within(popover).findByRole("list", { name: "Pictures of Dafydd" });
+    expect(
+      await within(tiles).findByRole("button", { name: "Cover Added 31.png" }),
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("leaves the cover where it is when a picture is added to a link that has one", async () => {
+    const u = userEvent.setup();
+    linkRows = [{ ...picture(42, "Lantern.png", "SCENE_ELEMENT"), isCover: true }];
+    render({ ...linked("READY"), imageUrl: "https://x.test/42.png" });
+    await u.click(screen.getByRole("button", { name: "About A hooded figure" }));
+    const region = await screen.findByRole("region", { name: "About A hooded figure" });
+    await u.click(await within(region).findByRole("button", { name: "Pictures in this scene" }));
+    const popover = await screen.findByRole("dialog", { name: "Pictures in this scene" });
+
+    await u.click(await within(popover).findByRole("button", { name: "Add Harbour.png" }));
+    const tiles = await within(popover).findByRole("list", { name: "Pictures of Dafydd" });
+    expect(
+      await within(tiles).findByRole("button", { name: "Cover Added 31.png" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(within(tiles).getByRole("button", { name: "Cover Lantern.png" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(sa_setAttachmentCover.mock.callCount()).toBe(0);
+  });
+
+  it("makes the first picture given to a link by a typed link its cover, as the pill shows", async () => {
+    const u = userEvent.setup();
+    linkRows = [];
+    const { container } = render(linked("READY"));
+    await u.click(screen.getByRole("button", { name: "About A hooded figure" }));
+    const region = await screen.findByRole("region", { name: "About A hooded figure" });
+    await u.click(await within(region).findByRole("button", { name: "Pictures in this scene" }));
+    const popover = await screen.findByRole("dialog", { name: "Pictures in this scene" });
+
+    await u.click(await within(popover).findByRole("button", { name: "Upload pictures" }));
+    await u.type(
+      await within(popover).findByRole("textbox", { name: "Link" }),
+      "https://x.test/map.png{Enter}",
+    );
+    await waitFor(() =>
+      expect(sa_setAttachmentCover.mock.calls[0]?.arguments).toEqual([
+        "SCENE_ELEMENT",
+        9,
+        50,
+        true,
+      ]),
+    );
+    await waitFor(() =>
+      expect(
+        within(container)
+          .getByRole("button", { name: "Preview A hooded figure" })
+          .querySelector("img"),
+      ).toHaveAttribute("src", "https://x.test/map.png"),
+    );
   });
 
   it("folds the link's stat blocks and the element's own under one counted line, and copies the element's to the link", async () => {
@@ -1777,7 +2152,7 @@ describe("RunPlayPill", () => {
             item={linked("READY")}
             stackTag="scene"
             sceneStacks={["scene"]}
-            pictureUp={false}
+            pictureUp={null}
             onPictureUpChange={() => {}}
           />
           <Toaster />
@@ -1851,7 +2226,7 @@ describe("RunPlayPill", () => {
           item={linked("READY")}
           stackTag="scene"
           sceneStacks={["scene"]}
-          pictureUp={false}
+          pictureUp={null}
           onPictureUpChange={() => {}}
         />
         <Toaster />

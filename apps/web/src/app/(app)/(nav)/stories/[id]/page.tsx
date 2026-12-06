@@ -9,7 +9,7 @@ import {
   sa_listStoryPlayers,
   sa_listStorySessions,
 } from "@/components/stories/actions";
-import { sa_listDecks } from "@/components/decks/actions";
+import { sa_listDecks, sa_listDesigns } from "@/components/decks/actions";
 import { sa_getStoryStatBlockDefinition } from "./actions";
 
 // An annotated picture's players' copy is rendered after the annotator's
@@ -28,7 +28,7 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
   const idStory = parseRouteId(id);
   if (idStory === null) notFound();
 
-  const [story, players, sessions, sessionStatusOptions, statBlock, decks, systemDecks] =
+  const [story, players, sessions, sessionStatusOptions, statBlock, decks, deckChoices] =
     await Promise.all([
       sa_getStory(idStory),
       sa_listStoryPlayers(idStory),
@@ -38,9 +38,14 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
       sa_listStatusOptions("story_sessions"),
       sa_getStoryStatBlockDefinition(idStory),
       // The storyteller's alone: both answer nothing for anyone else, and the
-      // Decks section is drawn only for the storyteller.
+      // Decks section is drawn only for the storyteller. Every design, which
+      // its Add deck offers, is read only once the system's set says this is
+      // the storyteller.
       sa_listDecks({ idStory }),
-      sa_getStorySystemDecks(idStory),
+      sa_getStorySystemDecks(idStory).then(async (systemDecks) => ({
+        systemDecks,
+        designs: systemDecks ? await sa_listDesigns() : [],
+      })),
     ]);
   if (!story) notFound();
 
@@ -52,7 +57,8 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
       sessionStatusOptions={sessionStatusOptions}
       statBlock={statBlock}
       decks={decks}
-      systemDecks={systemDecks}
+      systemDecks={deckChoices.systemDecks}
+      designs={deckChoices.designs}
     />
   );
 }

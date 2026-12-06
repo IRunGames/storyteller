@@ -9,19 +9,29 @@ import {
   ChevronDown,
   Clapperboard,
   GalleryHorizontalEnd,
-  Layers,
   Pencil,
   Play,
   ScrollText,
 } from "lucide-react";
 import { storyboardPath } from "@/lib/storyboard";
+import { StoryResourcesSubmenu } from "@/components/uploads/story-resources-menu";
 import { StoryPlayPopover } from "./story-play-popover";
 
 type Props = {
   idStory: number;
   title: string;
-  /** The storyteller alone has Edit, Library, Decks, Build scenes and Play; everyone has Storyboard. */
+  /** The storyteller alone has Edit, Library, Build scenes and Play; everyone has Storyboard. */
   isStoryteller: boolean;
+  /**
+   * A guest at the play table, who has no account and so none of the
+   * story's pages: the menu holds Resources alone.
+   */
+  isGuest?: boolean;
+  /**
+   * Bumped by a table that hears the story's resources changed (the play
+   * table, over the story's channel), so an open menu reads them again.
+   */
+  resourcesVersion?: number;
   /**
    * The element the title is drawn as: the h1 of a page about the story,
    * or a span inside another heading or a header that has its own h1.
@@ -35,8 +45,12 @@ type Props = {
 
 /**
  * The story's title with a caret after it, which opens the story's doors as
- * a menu: Overview, the story's own page, first for anyone; Edit, Library,
- * Decks, Build scenes and Play for the storyteller; and the Storyboard for anyone.
+ * a menu: the Storyboard and Overview, the story's own page, for anyone;
+ * Edit, Library, Build scenes and Play for the storyteller; and last,
+ * Resources, whose submenu lists the story's resources the viewer may open
+ * (StoryResourcesSubmenu), for anyone, a guest at the play table included,
+ * who has that alone. A story's decks are kept in its page's Decks section,
+ * so they have no door here.
  * Play is the Play button by another door: it opens the same popover by the
  * title (StoryPlayPopover), asking which session, and the table opens from
  * there. Each item is a real link, so the browser's own ways with links
@@ -45,14 +59,16 @@ type Props = {
  * there is nowhere to go. Build scenes links to /stories/<id>/scenes, the
  * page that opens the scene touched last, or makes the first one for a story
  * with none; the menu does not need to know which. The title is the
- * trigger, inside whatever element the page asks for (`as`): the story
- * page's h1, the library's inside its own h1, and a span in the table
+ * trigger, inside whatever element the page asks for (`as`): the h1 of
+ * the story page, the Storyboard and the Library, and a span in the table
  * headers, which have their h1 already.
  */
 export function StoryTitleMenu({
   idStory,
   title,
   isStoryteller,
+  isGuest = false,
+  resourcesVersion,
   as = "h1",
   size = "3xl",
   fontWeight,
@@ -81,46 +97,48 @@ export function StoryTitleMenu({
      * before anyone asks for it, must not do that.
      */
     prefetch?: false;
-  }[] = [
-    // The Storyboard first: it is the door everyone has, and the one most
-    // often wanted from a card.
-    {
-      value: "storyboard",
-      label: "Storyboard",
-      href: storyboardPath(idStory),
-      icon: <GalleryHorizontalEnd />,
-    },
-    { value: "overview", label: "Overview", href: `/stories/${idStory}`, icon: <ScrollText /> },
-    ...(isStoryteller
-      ? [
-          { value: "edit", label: "Edit", href: `/stories/${idStory}/edit`, icon: <Pencil /> },
-          {
-            value: "library",
-            label: "Library",
-            href: `/stories/${idStory}/library`,
-            icon: <BookOpen />,
-          },
-          { value: "decks", label: "Decks", href: `/stories/${idStory}/decks`, icon: <Layers /> },
-          {
-            value: "build",
-            label: "Build scenes",
-            href: `/stories/${idStory}/scenes`,
-            icon: <Clapperboard />,
-            prefetch: false as const,
-          },
-          {
-            value: "play",
-            label: "Play",
-            href: `/stories/${idStory}/run`,
-            icon: <Play />,
-            opens: true,
-          },
-        ]
-      : []),
-  ];
+  }[] = isGuest
+    ? []
+    : [
+        // The Storyboard first: it is the door everyone has, and the one most
+        // often wanted from a card.
+        {
+          value: "storyboard",
+          label: "Storyboard",
+          href: storyboardPath(idStory),
+          icon: <GalleryHorizontalEnd />,
+        },
+        { value: "overview", label: "Overview", href: `/stories/${idStory}`, icon: <ScrollText /> },
+        ...(isStoryteller
+          ? [
+              { value: "edit", label: "Edit", href: `/stories/${idStory}/edit`, icon: <Pencil /> },
+              {
+                value: "library",
+                label: "Library",
+                href: `/stories/${idStory}/library`,
+                icon: <BookOpen />,
+              },
+              {
+                value: "build",
+                label: "Build scenes",
+                href: `/stories/${idStory}/scenes`,
+                icon: <Clapperboard />,
+                prefetch: false as const,
+              },
+              {
+                value: "play",
+                label: "Play",
+                href: `/stories/${idStory}/run`,
+                icon: <Play />,
+                opens: true,
+              },
+            ]
+          : []),
+      ];
 
   // lazyMount: the items are only drawn while the menu is open, so a page
-  // of story cards draws none of them until one is asked for.
+  // of story cards draws none of them, nor reads any story's resources,
+  // until one is asked for.
   return (
     <Menu.Root positioning={{ placement: "bottom-start" }} lazyMount unmountOnExit>
       <StoryPlayPopover
@@ -186,6 +204,12 @@ export function StoryTitleMenu({
                 </Menu.Item>
               ),
             )}
+            {items.length > 0 && <Menu.Separator />}
+            <StoryResourcesSubmenu
+              idStory={idStory}
+              isStoryteller={isStoryteller}
+              version={resourcesVersion}
+            />
           </Menu.Content>
         </Menu.Positioner>
       </Portal>

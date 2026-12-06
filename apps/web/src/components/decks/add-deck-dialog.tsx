@@ -19,13 +19,7 @@ export type DeckChoices = {
 
 type Props = DeckChoices & {
   idStory: number;
-  /**
-   * Only the designs handed in, as the story's system's set, under its
-   * heading: no blank deck and no other designs. The story page's Decks card
-   * offers this; the Decks page offers everything.
-   */
-  systemOnly?: boolean;
-  /** The deck was made; the editor opens it. */
+  /** The deck was made; the caller opens it. */
   onAdded: (idDeck: number) => void;
   onClose: () => void;
 };
@@ -66,28 +60,25 @@ function DesignGroup({
 }
 
 /**
- * Add a deck, on a story's Decks page: a blank deck, or a copy of a design,
+ * Add a deck, from a story page's Decks card: a blank deck, or a copy of a design,
  * the story's system's set first under "<System>'s decks" and every other
  * design under "All designs", each with its version and card count. A choice
  * is the whole question, so pressing one makes the deck at once
- * (sa_addDeck); the dialog then closes and the editor opens the new deck,
+ * (sa_addDeck); the dialog then closes and the new deck is opened,
  * which is what shows it worked. A refusal stays in the dialog. Mounted when
- * opened and unmounted when closed. With `systemOnly` it offers the system's
- * set alone, every design handed in being one of it.
+ * opened and unmounted when closed.
  */
 export function AddDeckDialog({
   idStory,
   idSystem,
   systemLabel,
   designs,
-  systemOnly = false,
   onAdded,
   onClose,
 }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const inSet = (design: DesignChoice) =>
-    systemOnly || (idSystem !== null && design.systemIds.includes(idSystem));
+  const inSet = (design: DesignChoice) => idSystem !== null && design.systemIds.includes(idSystem);
   const ofSystem = designs.filter(inSet);
   const others = designs.filter((design) => !inSet(design));
 
@@ -125,24 +116,22 @@ export function AddDeckDialog({
             <Dialog.Body>
               <Stack gap="5">
                 <FormError message={error} size="sm" />
-                {!systemOnly && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    justifyContent="flex-start"
-                    h="auto"
-                    py="2"
-                    disabled={busy}
-                    onClick={() => void add(null)}
-                  >
-                    <Stack gap="0" align="start">
-                      <Text>Blank deck</Text>
-                      <Text textStyle="xs" fontWeight="normal" color="fg.muted">
-                        A new deck with no cards, to make from nothing.
-                      </Text>
-                    </Stack>
-                  </Button>
-                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  justifyContent="flex-start"
+                  h="auto"
+                  py="2"
+                  disabled={busy}
+                  onClick={() => void add(null)}
+                >
+                  <Stack gap="0" align="start">
+                    <Text>Blank deck</Text>
+                    <Text textStyle="xs" fontWeight="normal" color="fg.muted">
+                      A new deck with no cards, to make from nothing.
+                    </Text>
+                  </Stack>
+                </Button>
                 {systemLabel !== null && (
                   <DesignGroup
                     heading={`${systemLabel}'s decks`}
@@ -151,14 +140,12 @@ export function AddDeckDialog({
                     onChoose={(id) => void add(id)}
                   />
                 )}
-                {!systemOnly && (
-                  <DesignGroup
-                    heading="All designs"
-                    designs={systemLabel !== null ? others : designs}
-                    busy={busy}
-                    onChoose={(id) => void add(id)}
-                  />
-                )}
+                <DesignGroup
+                  heading="All designs"
+                  designs={systemLabel !== null ? others : designs}
+                  busy={busy}
+                  onChoose={(id) => void add(id)}
+                />
               </Stack>
             </Dialog.Body>
             <Dialog.Footer>

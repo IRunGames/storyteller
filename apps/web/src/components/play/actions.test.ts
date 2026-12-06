@@ -846,6 +846,111 @@ describeWithDb("play table actions", { email: TEST_USER_EMAIL }, (suite) => {
       }
     });
 
+    // The pictures a players' pill moves between in its full-size preview.
+    it("gives a pill's pictures while its info is shown, the link's and the element's, the pill's group first, as the players see them", async () => {
+      await onScene(docks);
+      const links = await db
+        .select({
+          idSceneElement: tables.sceneElements.idSceneElement,
+          idElement: tables.sceneElements.idElement,
+        })
+        .from(tables.sceneElements)
+        .where(eq(tables.sceneElements.idStoryScene, docks));
+      const zedLink = links.find((link) => link.idElement === zed)!.idSceneElement;
+      const ghostLink = links.find((link) => link.idElement === ghost)!.idSceneElement;
+      const blob = "https://abc.public.blob.vercel-storage.com";
+      const files = await db
+        .insert(tables.attachments)
+        .values(
+          ["cover", "fogged", "rendering", "link"].map((name) => ({
+            idStory: playsIn,
+            status: "READY",
+            url: `${blob}/uploads/u/pill-${name}.png`,
+            isUploaded: true,
+            idCreatedByUser: testUser,
+          })),
+        )
+        .returning({ id: tables.attachments.idAttachment });
+      const [cover, fogged, rendering, link] = files.map((file) => file.id);
+      try {
+        await db.insert(tables.attachmentUses).values(
+          [
+            { idAttachment: cover, kind: "ELEMENT", idExternal: zed, tags: ["cover"] },
+            { idAttachment: fogged, kind: "ELEMENT", idExternal: zed, tags: [] },
+            { idAttachment: rendering, kind: "ELEMENT", idExternal: zed, tags: [] },
+            { idAttachment: link, kind: "SCENE_ELEMENT", idExternal: zedLink, tags: [] },
+            { idAttachment: cover, kind: "SCENE_ELEMENT", idExternal: ghostLink, tags: ["cover"] },
+          ].map((use) => ({ ...use, idCreatedByUser: testUser })),
+        );
+        await db.insert(tables.attachmentAnnotations).values([
+          {
+            idAttachment: fogged,
+            width: 100,
+            height: 50,
+            playerUrl: `${blob}/annotations/pill-fogged-copy.webp`,
+            idCreatedByUser: testUser,
+          },
+          // Its players' copy not rendered yet: it is not shown at all.
+          { idAttachment: rendering, width: 100, height: 50, idCreatedByUser: testUser },
+        ]);
+
+        const brief = (pictures: { idAttachment: number; isCover: boolean; source: string }[]) =>
+          pictures.map(({ idAttachment, isCover, source }) => ({ idAttachment, isCover, source }));
+
+        // The link has no cover of its own, so the pill shows the element's:
+        // the element's first, its cover leading, then the link's. The
+        // fogged one is its players' copy; the one still rendering is left out.
+        const pictures = await actions.sa_getPlayPillPictures(playsIn, zedLink);
+        expect(brief(pictures)).toEqual([
+          { idAttachment: cover, isCover: true, source: "ELEMENT" },
+          { idAttachment: fogged, isCover: false, source: "ELEMENT" },
+          { idAttachment: link, isCover: false, source: "SCENE" },
+        ]);
+        expect(pictures.map((one) => one.url)).toEqual([
+          `${blob}/uploads/u/pill-cover.png`,
+          `${blob}/annotations/pill-fogged-copy.webp`,
+          `${blob}/uploads/u/pill-link.png`,
+        ]);
+
+        // Once the link has a cover, the pill shows it, and the link's lead.
+        await db
+          .update(tables.attachmentUses)
+          .set({ tags: ["cover"] })
+          .where(
+            and(
+              eq(tables.attachmentUses.idAttachment, link),
+              eq(tables.attachmentUses.kind, "SCENE_ELEMENT"),
+            ),
+          );
+        expect(brief(await actions.sa_getPlayPillPictures(playsIn, zedLink))).toEqual([
+          { idAttachment: link, isCover: true, source: "SCENE" },
+          { idAttachment: cover, isCover: true, source: "ELEMENT" },
+          { idAttachment: fogged, isCover: false, source: "ELEMENT" },
+        ]);
+
+        // With the info kept back, none; and none for a link the table does
+        // not show, or one of another story.
+        await db
+          .update(tables.sceneElements)
+          .set({ showInfo: false })
+          .where(eq(tables.sceneElements.idSceneElement, zedLink));
+        expect(await actions.sa_getPlayPillPictures(playsIn, zedLink)).toEqual([]);
+        expect(await actions.sa_getPlayPillPictures(playsIn, ghostLink)).toEqual([]);
+        expect(await actions.sa_getPlayPillPictures(stranger, zedLink)).toEqual([]);
+      } finally {
+        await db
+          .update(tables.sceneElements)
+          .set({ showInfo: true })
+          .where(eq(tables.sceneElements.idSceneElement, zedLink));
+        await db.delete(tables.attachments).where(
+          inArray(
+            tables.attachments.idAttachment,
+            files.map((file) => file.id),
+          ),
+        );
+      }
+    });
+
     it("gives each element how full its link's health indicator is, and none of its stats", async () => {
       await onScene(docks);
       const pool = {

@@ -34,6 +34,8 @@ const GUEST_ACTIONS = new Set([
   "components/play/actions.ts sa_leaveWaitingRoom",
   "components/play/actions.ts sa_joinSession",
   "components/play/actions.ts sa_getPlayScene",
+  // A pill's pictures, while its info is shown: a guest sees the pill too.
+  "components/play/actions.ts sa_getPlayPillPictures",
   "components/play/actions.ts sa_getStoryChannel",
   "components/play/actions.ts sa_listChats",
   "components/play/actions.ts sa_leaveAsGuest",

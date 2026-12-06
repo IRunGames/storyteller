@@ -1,5 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
 import { IconButton } from "@chakra-ui/react";
+import { X } from "lucide-react";
 import { WithTooltip } from "./with-tooltip";
 
 type Props = {
@@ -14,6 +15,12 @@ type Props = {
    * page's Add Attachments + is. Absent for a button that just acts.
    */
   expanded?: boolean;
+  /**
+   * With `expanded`, for a + that opens something in place: while it is
+   * open the button is an X named Close, since pressing it again is how
+   * what it opened goes away, as the scene builder's library's + is.
+   */
+  closesWhenExpanded?: boolean;
   /**
    * An outlined circle rather than a ghost: for a button that sits among
    * text, such as the run page's element popover, where a bare icon reads as
@@ -38,28 +45,30 @@ export function IconButtonWithTooltip({
   tooltip,
   children,
   expanded,
+  closesWhenExpanded = false,
   outlined = false,
   menuTrigger,
   popoverTrigger,
   portalled,
   ...button
 }: Props) {
+  const closing = expanded === true && closesWhenExpanded;
   return (
     <WithTooltip
-      tooltip={tooltip ?? label}
+      tooltip={closing ? "Close" : (tooltip ?? label)}
       menuTrigger={menuTrigger}
       popoverTrigger={popoverTrigger}
       portalled={portalled}
     >
       <IconButton
-        aria-label={label}
+        aria-label={closing ? "Close" : label}
         aria-expanded={expanded}
         variant={expanded ? "solid" : outlined ? "outline" : "ghost"}
         size="xs"
         rounded="full"
         {...button}
       >
-        {children}
+        {closing ? <X /> : children}
       </IconButton>
     </WithTooltip>
   );

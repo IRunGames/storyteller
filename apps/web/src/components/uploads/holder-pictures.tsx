@@ -31,7 +31,9 @@ export type HolderPicturesProps = {
   headingLevel?: 2 | 3;
   /**
    * The section as a card of a page of cards (CollapsibleCard), as an
-   * element's edit page has it: it folds to its title, its + with it.
+   * element's edit page has it: it folds to its title, its + with it, and
+   * the + is an X while the link input and dropzone are open, as the scene
+   * builder's library's + is, since pressing it again is how they go away.
    */
   card?: boolean;
   /**
@@ -102,6 +104,7 @@ export function HolderPictures({
     <IconButtonWithTooltip
       label="Add a picture"
       expanded={isAdding}
+      closesWhenExpanded={card}
       onClick={() => setIsAdding((open) => !open)}
     >
       <Plus />

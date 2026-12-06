@@ -11,7 +11,6 @@ import { SessionNotesPopover } from "@/components/sessions/session-notes-popover
 import { PlayHeader } from "@/components/play/play-header";
 import { StoryTitleMenu } from "@/components/stories/story-title-menu";
 import { StatusPill } from "@/components/status/status-pill";
-import { StoryResourcesMenu } from "@/components/uploads/story-resources-menu";
 import { JoinLinkButton } from "./join-link-button";
 import { RunSceneSelect } from "./run-scene-select";
 import { RunSessionTitle } from "./run-session-title";
@@ -39,7 +38,8 @@ type Props = {
 };
 
 /**
- * The run table's header: the story's resources and its title menu, the
+ * The run table's header: the story's title menu (its resources among its
+ * entries), the
  * session's title with its notes, the join link and its status chip, then
  * the scene selector and the scene's status chip; the panel toggles in the
  * middle (PlayHeader).
@@ -66,7 +66,6 @@ export function RunTableHeader({
   return (
     <PlayHeader
       title={title}
-      beforeTitle={<StoryResourcesMenu idStory={idStory} isStoryteller compact />}
       titleContent={
         <StoryTitleMenu
           idStory={idStory}

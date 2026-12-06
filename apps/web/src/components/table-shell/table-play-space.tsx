@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { Box, Flex, Heading, Stack } from "@chakra-ui/react";
 import { CoverBackdrop } from "@/components/covers/cover-backdrop";
-import { playStacks, type SceneItem } from "@/lib/scene-elements";
+import { playStacks, type PictureUp, type SceneItem } from "@/lib/scene-elements";
 import type { useWideStacks } from "@/components/run/use-wide-stacks";
 import { RunPlayStack } from "@/components/run/run-play-stack";
 
@@ -51,9 +51,9 @@ type StacksProps = {
   locked: boolean;
   /** Which stacks are widened to the whole space, and the button that changes it. */
   wideStacks: ReturnType<typeof useWideStacks>;
-  /** The run table's tack: which pill's picture is up on the players' table, and the press. */
-  pictureUpKey?: string | null;
-  onPictureUpChange?: (key: string, up: boolean) => void;
+  /** The run table's tack and pin: which picture is up on the players' table, and the press. */
+  pictureUp?: PictureUp | null;
+  onPictureUpChange?: (key: string, up: PictureUp | null) => void;
 };
 
 /**
@@ -68,7 +68,7 @@ export function TableStacks({
   items,
   locked,
   wideStacks,
-  pictureUpKey,
+  pictureUp,
   onPictureUpChange,
 }: StacksProps) {
   return (
@@ -80,7 +80,7 @@ export function TableStacks({
           stack={stack}
           sceneTags={tags}
           idStoryScene={idStoryScene}
-          pictureUpKey={pictureUpKey}
+          pictureUp={pictureUp}
           onPictureUpChange={onPictureUpChange}
           locked={locked}
           wide={wideStacks.isWide(stack.tag)}

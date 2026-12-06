@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Box, IconButton, Input, InputGroup, Portal, Stack, Tabs, Tooltip } from "@chakra-ui/react";
-import { Plus, Search, X } from "lucide-react";
+import { Search, Upload, X } from "lucide-react";
 import type { ElementSort } from "@/lib/elements";
 import { SEARCH_DELAY_MS } from "@/lib/search";
 import { useDebouncedSearch } from "@/hooks/use-debounced-search";
@@ -245,8 +245,9 @@ export function RunLibrary({
         ))}
         {/* One + for the tab in view, round and solid at the bottom right,
             each making what its tab lists the way it is made elsewhere:
-            the Attachments tab opens the attachments field's link input
-            and dropzone above the list, as the board's column does; an
+            the Attachments tab's, an upload icon as on the board's column,
+            opens the attachments field's link input and dropzone above the
+            list, as the board's column does; an
             element tab opens the stack's form in a popover, starting on
             the tab's kind, and the element is linked to the scene and put
             in the play space. With no scene there is nothing to link to,
@@ -265,7 +266,7 @@ export function RunLibrary({
                   boxShadow="md"
                   onClick={() => setAdding((open) => !open)}
                 >
-                  {adding ? <X /> : <Plus />}
+                  {adding ? <X /> : <Upload />}
                 </IconButton>
               </Tooltip.Trigger>
               <Portal>

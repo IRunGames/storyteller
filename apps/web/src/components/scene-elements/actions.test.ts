@@ -5,7 +5,7 @@
 // the session it needs and `beforeEach` clears them.
 import { after, before, beforeEach, describe, it } from "node:test";
 import { expect } from "expect";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { elementIdOf } from "@/lib/scene-elements";
 import { describeWithDb, type Db, type Tables } from "@/test/db-suite";
 import {
@@ -270,6 +270,7 @@ describeWithDb(
           showInfo: true,
           idSceneElement: idLink,
           hasStatBlocks: false,
+          pictureCounts: { scene: 0, element: 0 },
           // The link's own name is a field the pill may show, kept until chosen.
           fields: {
             initial_name: "Fixture light",
@@ -637,6 +638,120 @@ describeWithDb(
       expect(published.publishSceneElementPulse.mock.calls).toHaveLength(2);
     });
 
+    it("puts up one of the element's pictures named by the preview's pin, carrying it as the players see it", async () => {
+      const target = await sceneIn("ACTIVE", "Fixture scene for pinned pictures");
+      const linked = await actions.sa_linkSceneElement(mine, target, zed);
+      const zedLink = linked.ok ? linked.item.idSceneElement! : 0;
+      const blob = "https://abc.public.blob.vercel-storage.com";
+      const files = await db
+        .insert(tables.attachments)
+        .values(
+          ["own", "link", "rendering", "stray"].map((name) => ({
+            idStory: mine,
+            status: "READY",
+            url: `${blob}/uploads/u/pin-${name}.png`,
+            isUploaded: true,
+            idCreatedByUser: suite.testUser,
+          })),
+        )
+        .returning({ id: tables.attachments.idAttachment });
+      const [own, link, rendering, stray] = files.map((file) => file.id);
+      try {
+        await db.insert(tables.attachmentUses).values(
+          [
+            { idAttachment: own, kind: "ELEMENT", idExternal: zed },
+            { idAttachment: link, kind: "SCENE_ELEMENT", idExternal: zedLink },
+            { idAttachment: rendering, kind: "ELEMENT", idExternal: zed },
+          ].map((use) => ({ ...use, idCreatedByUser: suite.testUser })),
+        );
+        await db.insert(tables.attachmentAnnotations).values([
+          {
+            idAttachment: link,
+            width: 100,
+            height: 50,
+            playerUrl: `${blob}/annotations/pin-link-copy.webp`,
+            idCreatedByUser: suite.testUser,
+          },
+          // Its players' copy not rendered yet.
+          { idAttachment: rendering, width: 100, height: 50, idCreatedByUser: suite.testUser },
+        ]);
+        published.publishSceneElementPulse.mock.resetCalls();
+
+        // The storyteller's pill counts them: the link's one of its own and
+        // the element's two, a picture still being drawn for the players
+        // among them, since the storyteller sees it as it is.
+        const space = await run.sa_getScenePlaySpace(mine, target);
+        expect(space.inPlay.find((item) => item.idSceneElement === zedLink)?.pictureCounts).toEqual(
+          { scene: 1, element: 2 },
+        );
+        // A copy of it brought into the scene has none of its own yet.
+        const copy = await actions.sa_linkSceneElement(mine, target, zed);
+        if (!copy.ok) throw new Error("not linked");
+        expect(copy.item.pictureCounts).toEqual({ scene: 0, element: 2 });
+        await db
+          .delete(tables.sceneElements)
+          .where(eq(tables.sceneElements.idSceneElement, copy.item.idSceneElement!));
+
+        // The element's own, as it is, and the link's, as its players' copy.
+        for (const idAttachment of [own, link]) {
+          expect(
+            await actions.sa_pulseSceneElement(mine, target, zedLink, {
+              action: "preview.open",
+              idAttachment,
+            }),
+          ).toEqual({ ok: true });
+        }
+        expect(published.publishSceneElementPulse.mock.calls.map((call) => call.arguments)).toEqual(
+          [
+            [
+              mine,
+              target,
+              zedLink,
+              {
+                action: "preview.open",
+                picture: { url: `${blob}/uploads/u/pin-own.png`, fogCovered: false },
+              },
+            ],
+            [
+              mine,
+              target,
+              zedLink,
+              {
+                action: "preview.open",
+                picture: { url: `${blob}/annotations/pin-link-copy.webp`, fogCovered: true },
+              },
+            ],
+          ],
+        );
+
+        // Not one of the element's, one whose copy is still being rendered,
+        // and a picture named on anything but an open are refused.
+        const refused = { ok: false, error: "That picture cannot be put up for the players yet." };
+        for (const idAttachment of [stray, rendering]) {
+          expect(
+            await actions.sa_pulseSceneElement(mine, target, zedLink, {
+              action: "preview.open",
+              idAttachment,
+            }),
+          ).toEqual(refused);
+        }
+        expect(
+          await actions.sa_pulseSceneElement(mine, target, zedLink, {
+            action: "preview.close",
+            idAttachment: own,
+          }),
+        ).toEqual({ ok: false, error: "That is not something the players' table answers." });
+        expect(published.publishSceneElementPulse.mock.calls).toHaveLength(2);
+      } finally {
+        await db.delete(tables.attachments).where(
+          inArray(
+            tables.attachments.idAttachment,
+            files.map((file) => file.id),
+          ),
+        );
+      }
+    });
+
     it("links a library element under the scene's first tag, and an element already there again as a numbered copy", async () => {
       const target = await sceneIn("ACTIVE", "Fixture scene for links");
 
@@ -658,6 +773,7 @@ describeWithDb(
           showInfo: true,
           idSceneElement: idLink,
           hasStatBlocks: false,
+          pictureCounts: { scene: 0, element: 0 },
           fields: { initial_name: null, name: "Fixture Abbey", title: null, label: null },
           showing: "initial_name",
           link: null,

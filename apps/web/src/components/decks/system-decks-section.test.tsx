@@ -25,6 +25,7 @@ const MONSTERS = design({
 });
 
 const DATA: StorySystemDecks = {
+  idSystem: -122,
   systemLabel: "Basic D&D",
   designs: [
     {
@@ -210,14 +211,14 @@ describe("SystemDecksSection", () => {
   });
 
   it("says so for a story with no system", () => {
-    draw({ systemLabel: null, designs: [] });
+    draw({ idSystem: null, systemLabel: null, designs: [] });
     const section = within(screen.getByRole("region", { name: "The system's decks" }));
     expect(section.getByText("This story has no system.")).toBeInTheDocument();
     expect(section.queryByRole("button")).toBeNull();
   });
 
   it("says so for a system whose set is empty", () => {
-    draw({ systemLabel: "Basic D&D", designs: [] });
+    draw({ idSystem: -122, systemLabel: "Basic D&D", designs: [] });
     const section = within(screen.getByRole("region", { name: "Basic D&D's decks" }));
     expect(section.getByText("Basic D&D comes with no decks.")).toBeInTheDocument();
     expect(section.queryByRole("button")).toBeNull();

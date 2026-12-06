@@ -24,6 +24,7 @@ import { SceneTextPopover } from "@/components/play/scene-text-popover";
 import { StatusPill } from "@/components/status/status-pill";
 import { LiveSceneSelect } from "./live-scene-select";
 import { LiveSessionSelect } from "./live-session-select";
+import { SceneCoverDrop } from "./scene-cover-drop";
 import { glass } from "@/theme";
 
 const LIBRARY_ID = "live-panel-library";
@@ -67,10 +68,12 @@ type Props = {
 // play (the character sheet, the chat, the diagnostics) and the toggles that
 // opened them are gone, and the library is always open. The panel behind the
 // scene's title renames the scene too, and says under Notes that the
-// players write there as well. There is no reload: nothing moves the scene
-// from under this page but the storyteller's own changes here. The pills'
-// thumbnails have no tack either: putting a picture up on the players' table
-// is done at the run page's table, not while a scene is being edited.
+// players write there as well. A picture dragged from the computer onto the
+// play space is uploaded to the scene and made its cover (SceneCoverDrop).
+// There is no reload: nothing moves the scene from under this page but the
+// storyteller's own changes here. The pills' thumbnails have no tack either:
+// putting a picture up on the players' table is done at the run page's
+// table, not while a scene is being edited.
 export function LiveTable({
   idStory,
   title,
@@ -156,11 +159,19 @@ export function LiveTable({
           />
         }
       >
-        {/* Over the stacks, saying so, but letting the pointer through:
+        {/* A picture dropped anywhere on the play space is uploaded to the
+            scene and made its cover (SceneCoverDrop). */}
+        <SceneCoverDrop
+          idStoryScene={scene.idStoryScene}
+          locked={isComplete}
+          onCover={setCoverUrl}
+          onPicturesChange={picturesChanged}
+        >
+          {/* Over the stacks, saying so, but letting the pointer through:
             the pills' panels and the scene's text are still there to
             read, and the status chip to move the scene back. */}
-        <TablePlaySpace coverUrl={coverUrl} overlay={isComplete && <SceneCompleteOverlay />}>
-          {/* The top line: the scene's title at the start on the panel
+          <TablePlaySpace coverUrl={coverUrl} overlay={isComplete && <SceneCompleteOverlay />}>
+            {/* The top line: the scene's title at the start on the panel
               colour, part see-through, as the run page has it, with its
               status chip after it and the chevron that opens its title,
               description and notes at the end; and SCENE BUILDER in the
@@ -173,124 +184,125 @@ export function LiveTable({
               as before. The chip stays a menu on a complete scene, as the
               workflow allows: moving it back lifts the overlay and the
               locks, which all follow the status. */}
-          <Grid templateColumns="1fr auto 1fr" alignItems="center" gap="3">
-            <HStack
-              gap="1"
-              justifySelf="start"
-              maxW="full"
-              minW="0"
-              rounded="2xl"
-              css={glass}
-              ps="3"
-              pe="1"
-              py="1"
-            >
-              {/* The title is the popover's own trigger, the chevron after
+            <Grid templateColumns="1fr auto 1fr" alignItems="center" gap="3">
+              <HStack
+                gap="1"
+                justifySelf="start"
+                maxW="full"
+                minW="0"
+                rounded="2xl"
+                css={glass}
+                ps="3"
+                pe="1"
+                py="1"
+              >
+                {/* The title is the popover's own trigger, the chevron after
                   it, so the chip follows them. */}
-              <SceneTextPopover
-                asTitle
-                idStory={idStory}
-                idStoryScene={scene.idStoryScene}
-                title={scene.title}
-                text={scene.text ?? EMPTY_SCENE_TEXT}
-                saver="live"
-                onSaved={(text, savedTitle) =>
-                  setScene((current) => ({
-                    ...current,
-                    text,
-                    title: savedTitle ?? current.title,
-                  }))
-                }
-                readOnly={isComplete}
-                editTitle
-                notesHint="The players can edit this box too."
-                pictures={{
-                  idStory,
-                  idStoryScene: scene.idStoryScene,
-                  onCoverChange: setCoverUrl,
-                  onPicturesChange: picturesChanged,
-                }}
-              />
-              {/* A little room before the chip, so it stands apart from the title. */}
-              <Box mx="1.5" flexShrink="0">
-                <StatusPill
-                  table="story_scenes"
-                  id={scene.idStoryScene}
-                  status={scene.status}
-                  options={sceneStatusOptions}
-                  canEdit
-                  tooltip="Set scene status"
-                  confirm={(next) => {
-                    if (next === SCENE_LOCKED_STATUS) {
-                      return {
-                        title: "Complete this scene?",
-                        body: "A complete scene is locked: nothing can be added to it or taken out of it.",
-                        confirmLabel: "Complete scene",
-                      };
-                    }
-                    if (isComplete) {
-                      const label =
-                        sceneStatusOptions.find((option) => option.key === next)?.label ?? next;
-                      return {
-                        title: "Resume this scene?",
-                        body: `This scene is complete. Resuming it makes it ${label.toLowerCase()} again, so its elements and stacks can be changed.`,
-                        confirmLabel: "Resume scene",
-                      };
-                    }
-                    return null;
+                <SceneTextPopover
+                  asTitle
+                  idStory={idStory}
+                  idStoryScene={scene.idStoryScene}
+                  title={scene.title}
+                  text={scene.text ?? EMPTY_SCENE_TEXT}
+                  saver="live"
+                  onSaved={(text, savedTitle) =>
+                    setScene((current) => ({
+                      ...current,
+                      text,
+                      title: savedTitle ?? current.title,
+                    }))
+                  }
+                  readOnly={isComplete}
+                  editTitle
+                  notesHint="The players can edit this box too."
+                  pictures={{
+                    idStory,
+                    idStoryScene: scene.idStoryScene,
+                    onCoverChange: setCoverUrl,
+                    onPicturesChange: picturesChanged,
                   }}
-                  onChanged={(status) => setScene((current) => ({ ...current, status }))}
                 />
-              </Box>
-            </HStack>
-            <Text
-              rounded="2xl"
-              css={glass}
-              px="3"
-              py="1"
-              fontSize="sm"
-              fontWeight="semibold"
-              letterSpacing="widest"
-            >
-              SCENE BUILDER
-            </Text>
-            {/* At the end of the line, the cover's icon, there only while
+                {/* A little room before the chip, so it stands apart from the title. */}
+                <Box mx="1.5" flexShrink="0">
+                  <StatusPill
+                    table="story_scenes"
+                    id={scene.idStoryScene}
+                    status={scene.status}
+                    options={sceneStatusOptions}
+                    canEdit
+                    tooltip="Set scene status"
+                    confirm={(next) => {
+                      if (next === SCENE_LOCKED_STATUS) {
+                        return {
+                          title: "Complete this scene?",
+                          body: "A complete scene is locked: nothing can be added to it or taken out of it.",
+                          confirmLabel: "Complete scene",
+                        };
+                      }
+                      if (isComplete) {
+                        const label =
+                          sceneStatusOptions.find((option) => option.key === next)?.label ?? next;
+                        return {
+                          title: "Resume this scene?",
+                          body: `This scene is complete. Resuming it makes it ${label.toLowerCase()} again, so its elements and stacks can be changed.`,
+                          confirmLabel: "Resume scene",
+                        };
+                      }
+                      return null;
+                    }}
+                    onChanged={(status) => setScene((current) => ({ ...current, status }))}
+                  />
+                </Box>
+              </HStack>
+              <Text
+                rounded="2xl"
+                css={glass}
+                px="3"
+                py="1"
+                fontSize="sm"
+                fontWeight="semibold"
+                letterSpacing="widest"
+              >
+                SCENE BUILDER
+              </Text>
+              {/* At the end of the line, the cover's icon, there only while
                 the scene has a cover and is not complete, since a complete
                 scene's pictures are locked with the rest of it. It asks
                 first (DeleteButton, as everything taken away does), then
                 takes the cover off the scene; the picture stays among the
                 scene's pictures. On the same panel colour as the title,
                 since it sits on the very picture it removes. */}
-            {coverUrl && !isComplete && (
-              <Box justifySelf="end" rounded="full" css={glass} p="0.5">
-                <DeleteButton
-                  thing="the cover image"
-                  label="Remove cover image"
-                  verb="Remove"
-                  icon={<ImageIcon />}
-                  onDelete={() => sa_clearLiveSceneCover(idStory, scene.idStoryScene)}
-                  onDeleted={() => {
-                    setCoverUrl(null);
-                    picturesChanged();
-                  }}
-                  done="The cover image has been removed."
-                  failed="The cover image could not be removed. Try again."
-                >
-                  The scene will show no cover until another is chosen from its pictures. The
-                  picture itself stays among them.
-                </DeleteButton>
-              </Box>
-            )}
-          </Grid>
-          <TableStacks
-            idStory={idStory}
-            idStoryScene={scene.idStoryScene}
-            tags={tags}
-            items={sceneItems.items}
-            locked={isComplete}
-            wideStacks={wideStacks}
-          />
-        </TablePlaySpace>
+              {coverUrl && !isComplete && (
+                <Box justifySelf="end" rounded="full" css={glass} p="0.5">
+                  <DeleteButton
+                    thing="the cover image"
+                    label="Remove cover image"
+                    verb="Remove"
+                    icon={<ImageIcon />}
+                    onDelete={() => sa_clearLiveSceneCover(idStory, scene.idStoryScene)}
+                    onDeleted={() => {
+                      setCoverUrl(null);
+                      picturesChanged();
+                    }}
+                    done="The cover image has been removed."
+                    failed="The cover image could not be removed. Try again."
+                  >
+                    The scene will show no cover until another is chosen from its pictures. The
+                    picture itself stays among them.
+                  </DeleteButton>
+                </Box>
+              )}
+            </Grid>
+            <TableStacks
+              idStory={idStory}
+              idStoryScene={scene.idStoryScene}
+              tags={tags}
+              items={sceneItems.items}
+              locked={isComplete}
+              wideStacks={wideStacks}
+            />
+          </TablePlaySpace>
+        </SceneCoverDrop>
       </TableShell>
     </SceneItemsProvider>
   );

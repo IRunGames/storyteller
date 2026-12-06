@@ -10,8 +10,6 @@ type Props = {
   title?: string;
   /** Drawn in the title's place when given: the tables put the story's title menu here. */
   titleContent?: ReactNode;
-  /** Drawn just before the title, after the slash: the tables put the story's resources here. */
-  beforeTitle?: ReactNode;
   /**
    * The session at the table, shown after the title: its heading, or null
    * for "None" when no session is being played. Left out on the screens
@@ -59,7 +57,6 @@ type Props = {
 export function PlayHeader({
   title,
   titleContent,
-  beforeTitle,
   session,
   sessionContent,
   center,
@@ -101,7 +98,6 @@ export function PlayHeader({
             <Text aria-hidden textStyle="lg" color="fg.muted">
               /
             </Text>
-            {beforeTitle}
             {/* Text, not a heading: the waiting room already has the
                 title as its h1, and a header should not compete with the
                 page for that. */}

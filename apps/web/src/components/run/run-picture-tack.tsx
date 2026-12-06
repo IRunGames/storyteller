@@ -9,6 +9,13 @@ type Props = {
   /** Whether this is the picture the storyteller last put up on the players' table. */
   pictureUp: boolean;
   onToggle: () => void;
+  /**
+   * The pin over the upper left corner of the pill's full-size preview,
+   * for whichever of the element's pictures it shows: larger, placed by the
+   * preview, and its tooltip drawn inside the dialog, which makes the page
+   * behind it inert.
+   */
+  inPreview?: boolean;
 };
 
 /**
@@ -23,36 +30,42 @@ type Props = {
  * Drawn over the picture, so it carries the dark band the preview's close
  * button does rather than a theme colour that might vanish into the image.
  */
-export function RunPictureTack({ label, pictureUp, onToggle }: Props) {
+export function RunPictureTack({ label, pictureUp, onToggle, inPreview = false }: Props) {
   const tooltip = pictureUp ? "Hide for players" : "Show for players";
-  const name = pictureUp
-    ? `Hide ${label}'s picture from the players`
-    : `Show ${label}'s picture to the players`;
+  const name = inPreview
+    ? pictureUp
+      ? "Hide this picture from the players"
+      : "Show this picture to the players"
+    : pictureUp
+      ? `Hide ${label}'s picture from the players`
+      : `Show ${label}'s picture to the players`;
+  const iconSize = inPreview ? 16 : 12;
+  const positioner = (
+    <Tooltip.Positioner>
+      <Tooltip.Content>{tooltip}</Tooltip.Content>
+    </Tooltip.Positioner>
+  );
 
   return (
-    <Tooltip.Root openDelay={200} positioning={{ placement: "top" }}>
+    <Tooltip.Root openDelay={200} positioning={{ placement: inPreview ? "bottom" : "top" }}>
       <Tooltip.Trigger asChild>
         <IconButton
           aria-label={name}
           aria-pressed={pictureUp}
-          size="2xs"
+          size={inPreview ? "sm" : "2xs"}
           rounded="full"
-          position="absolute"
-          top="-1.5"
-          right="-1.5"
+          position={inPreview ? undefined : "absolute"}
+          top={inPreview ? undefined : "-1.5"}
+          right={inPreview ? undefined : "-1.5"}
           bg="blackAlpha.700"
           color="white"
           _hover={{ bg: "blackAlpha.800" }}
           onClick={onToggle}
         >
-          {pictureUp ? <PinOff size={12} /> : <Pin size={12} />}
+          {pictureUp ? <PinOff size={iconSize} /> : <Pin size={iconSize} />}
         </IconButton>
       </Tooltip.Trigger>
-      <Portal>
-        <Tooltip.Positioner>
-          <Tooltip.Content>{tooltip}</Tooltip.Content>
-        </Tooltip.Positioner>
-      </Portal>
+      {inPreview ? positioner : <Portal>{positioner}</Portal>}
     </Tooltip.Root>
   );
 }

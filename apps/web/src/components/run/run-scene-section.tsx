@@ -1,47 +1,28 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
-import {
-  Badge,
-  Box,
-  chakra,
-  HStack,
-  Popover,
-  Portal,
-  Stack,
-  Text,
-  Tooltip,
-  Wrap,
-} from "@chakra-ui/react";
-import { Image as ImageIcon, Plus } from "lucide-react";
+import type { ReactNode } from "react";
+import { Badge, HStack, Portal, Stack, Text, Tooltip } from "@chakra-ui/react";
 import type { Attachment } from "@/lib/attachments";
-import { attachmentLabel, type SceneLink } from "@/lib/run";
+import type { SceneLink } from "@/lib/run";
 import type { SceneItem } from "@/lib/scene-elements";
 import type { StatusOption } from "@/lib/status";
 import { sa_setSceneElementShowInfo } from "@/components/scene-elements/actions";
-import {
-  sa_attachAsCover,
-  sa_detachFromHolder,
-  sa_listAttachments,
-  sa_setAttachmentCover,
-  sa_setAttachmentFileName,
-} from "@/components/uploads/actions";
 import { toaster } from "@/components/ui/toaster";
-import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
 import { StatusPill } from "@/components/status/status-pill";
-import { AnnotationControls } from "@/components/annotations/annotation-controls";
-import { FogCoveredNote } from "@/components/annotations/fog-covered-note";
-import { AttachmentPreview } from "@/components/uploads/attachment-preview";
-import type { FileNameEdit } from "@/components/uploads/attachment-file-name-popover";
-import { pictureRow } from "@/components/uploads/attachment-list-field";
-import { StoryAttachmentPicker } from "@/components/uploads/story-attachment-picker";
 import { LocalDate } from "@/components/dates/local-date";
 import { DetailSection, linkCell } from "./run-element-detail";
 import { partBadgeProps, tagList } from "./run-detail-parts";
-import { RunCoverStar } from "./run-cover-star";
-import { RunElementImagePicker } from "./run-element-image-popover";
 import { RunInfoToggle } from "./run-info-toggle";
-import { RunPictureCell } from "./run-picture-cell";
+import {
+  coverOf,
+  covered,
+  fogActiveOf,
+  isPicture,
+  RunPictures,
+  RunPicturesButton,
+  shown,
+  useRunPictures,
+} from "./run-pictures";
 import { RunSceneStacksMenu } from "./run-scene-stacks-menu";
 
 type Props = {
@@ -91,6 +72,8 @@ type Props = {
     fogCovered: boolean,
     fogActive: boolean,
   ) => void;
+  /** How many pictures the link has for this scene, as read on opening and on each change. */
+  onPictureCountChange?: (count: number) => void;
 };
 
 /**
@@ -109,28 +92,14 @@ type Props = {
  * one row is Link. The link's stat blocks are under the panel's Stat blocks
  * line (ElementStatBlocks, folded), beside the element's own.
  *
- * In the popover: Cover, the element's picture for this scene alone (the
- * cover of its link's SCENE_ELEMENT uses), which its pill shows here instead
- * of the element's own picture. It is shown as the element rows show the
- * element's picture (RunPictureCell), with the picture's annotation
- * controls beside it when it is a file the app uploaded: its + opens the attachment picker in
- * place to make one of the story's or the scene's pictures the cover
- * (sa_attachAsCover), and its − takes the picture off the link
- * (sa_detachFromHolder). Under it, Other images lists the link's other
- * pictures, and its + opens the story attachment picker that the prep
- * board's scene page uses, to give the link more of them.
+ * In the popover, the link's pictures (RunPictures), its cover first: the
+ * element's picture for this scene alone (the cover of its link's
+ * SCENE_ELEMENT uses), which its pill shows here instead of the element's
+ * own picture; and under them the ways to add more.
  *
- * Every picture carries a star in its corner (RunCoverStar): filled on the
- * cover, where pressing it moves the picture down among the other images
- * (sa_setAttachmentCover off, the use staying); empty on an other image,
- * where pressing it makes that picture the cover in the current one's place
- * (sa_attachAsCover, which only tags a picture the link already uses).
- * Each opens full size with its file name across the top, which renames a
- * file the app uploaded, as its card's name does (sa_setAttachmentFileName).
- *
- * The link's pictures are read as this mounts (sa_listAttachments) and
- * again after each change here. The cover is reported as read and as
- * changed, so the pill shows it.
+ * The link's pictures are read as this mounts (useRunPictures), for the
+ * thumbnail, and again after each change of the cover in the popover. The
+ * cover is reported as read and as changed, so the pill shows it.
  */
 export function RunSceneSection({
   idStory,
@@ -146,42 +115,16 @@ export function RunSceneSection({
   onMoved,
   onImageLoaded,
   onImageChange,
+  onPictureCountChange,
 }: Props) {
-  // The link's attachments, null until read; `loads` is bumped to read again.
-  const [attachments, setAttachments] = useState<Attachment[] | null>(null);
-  const [loads, setLoads] = useState(0);
-  const [pickingCover, setPickingCover] = useState(false);
-  const [removingCover, setRemovingCover] = useState(false);
-  const [addingImages, setAddingImages] = useState(false);
-
-  useEffect(() => {
-    let live = true;
-    sa_listAttachments("SCENE_ELEMENT", link.idSceneElement)
-      .then((rows) => {
-        if (!live) return;
-        setAttachments(rows);
-        const cover = coverOf(rows);
-        onImageLoaded(
-          shown(cover),
-          cover?.drawing?.isActive === true,
-          covered(cover),
-          fogActiveOf(cover),
-        );
-      })
-      .catch(() => live && setAttachments([]));
-    return () => {
-      live = false;
-    };
-    // Read for the link, and again on `loads`; the callback is the panel's
-    // setter, which does not change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [link.idSceneElement, loads]);
-
-  const reload = () => setLoads((count) => count + 1);
-
-  const pictures = (attachments ?? []).filter(isPicture);
-  const cover = coverOf(attachments ?? []);
-  const others = pictures.filter((row) => !row.isCover);
+  // The link's pictures, read as this mounts; each reading reports the
+  // cover, so the pill shows it, and how many there are, which it counts.
+  const holder = { kind: "SCENE_ELEMENT" as const, idExternal: link.idSceneElement };
+  const pictures = useRunPictures(holder, (cover, rows) => {
+    onImageLoaded(shown(cover), annotatedOf(cover), covered(cover), fogActiveOf(cover));
+    onPictureCountChange?.(rows.filter(isPicture).length);
+  });
+  const cover = coverOf(pictures.attachments ?? []);
 
   // The info toggle: pressed at once and back if the action refuses, as the
   // pill's is.
@@ -201,91 +144,6 @@ export function RunSceneSection({
     } catch {
       onShowInfoChange(link.showInfo);
       toaster.create({ title: "That could not be changed. Try again.", type: "error" });
-    }
-  }
-
-  async function pickCover(attachment: Attachment) {
-    try {
-      const result = await sa_attachAsCover(
-        "SCENE_ELEMENT",
-        link.idSceneElement,
-        attachment.idAttachment,
-      );
-      if (!result.ok) {
-        toaster.create({ title: result.error, type: "error" });
-        return;
-      }
-      setPickingCover(false);
-      onImageChange(
-        attachment.shownUrl ?? result.url,
-        attachment.drawing?.isActive === true,
-        covered(attachment),
-        fogActiveOf(attachment),
-      );
-      reload();
-    } catch {
-      toaster.create({ title: "The picture could not be added. Try again.", type: "error" });
-    }
-  }
-
-  // A picture's name, renamed from its preview as on its card: shown at once
-  // and put back if the action refuses, which the rename popover reports.
-  async function rename(attachment: Attachment, fileName: string): Promise<boolean> {
-    const name = (value: string | null) =>
-      setAttachments(
-        (rows) =>
-          rows?.map((row) =>
-            row.idAttachment === attachment.idAttachment ? { ...row, fileName: value } : row,
-          ) ?? rows,
-      );
-    name(fileName);
-    try {
-      await sa_setAttachmentFileName(attachment.idAttachment, fileName);
-      return true;
-    } catch {
-      name(attachment.fileName);
-      return false;
-    }
-  }
-
-  // A finished upload's rename, where the scene is still open to change; a
-  // typed link's name is its address.
-  function editFileNameOf(row: Attachment | null): FileNameEdit | undefined {
-    if (!row || locked || row.status !== "READY" || !row.isUploaded) return undefined;
-    return { fileName: row.fileName, onFileNameChange: (fileName) => rename(row, fileName) };
-  }
-
-  // The cover's star: the picture stays the link's, among the other images.
-  async function demoteCover() {
-    if (!cover) return;
-    try {
-      await sa_setAttachmentCover("SCENE_ELEMENT", link.idSceneElement, cover.idAttachment, false);
-      onImageChange(null, false, false, false);
-      reload();
-    } catch {
-      toaster.create({ title: "The cover could not be changed. Try again.", type: "error" });
-    }
-  }
-
-  // The − takes the picture off the link altogether, as the element's own
-  // − does, rather than leaving it among the other images.
-  async function removeCover() {
-    if (!cover) return;
-    setRemovingCover(true);
-    try {
-      const result = await sa_detachFromHolder("SCENE_ELEMENT", link.idSceneElement, [
-        cover.idAttachment,
-      ]);
-      if (!result.ok) {
-        toaster.create({ title: result.error, type: "error" });
-        return;
-      }
-      onImageChange(null, false, false, false);
-      reload();
-    } catch {
-      toaster.create({ title: "The picture could not be removed. Try again.", type: "error" });
-    } finally {
-      setRemovingCover(false);
     }
   }
 
@@ -310,206 +168,28 @@ export function RunSceneSection({
       </Text>
     );
 
-  const coverCell =
-    attachments === null ? (
-      <Text as="span" color="fg.muted">
-        Loading…
-      </Text>
-    ) : (
-      <RunPictureCell
-        imageUrl={shown(cover)}
-        fogCovered={covered(cover)}
-        fogActive={fogActiveOf(cover)}
-        label={cover ? attachmentLabel(cover) : name}
-        editFileName={editFileNameOf(cover)}
-        addLabel="Add cover"
-        removeLabel="Remove cover"
-        picking={pickingCover}
-        onPickingChange={setPickingCover}
-        onRemove={removingCover ? undefined : () => void removeCover()}
-        canChange={!locked}
-        size="14"
-        actions={
-          cover?.isUploaded && cover.status === "READY" ? (
-            <AnnotationControls
-              idAttachment={cover.idAttachment}
-              label={name}
-              isAnnotated={cover.drawing?.isActive === true}
-              onAnnotatedChange={(annotated) => {
-                setAttachments(
-                  (rows) =>
-                    rows?.map((row) =>
-                      row.idAttachment === cover.idAttachment
-                        ? { ...row, drawing: { isActive: annotated } }
-                        : row,
-                    ) ?? rows,
-                );
-                onImageChange(shown(cover), annotated, covered(cover), fogActiveOf(cover));
-              }}
-              onPictureChange={(picture) => {
-                setAttachments(
-                  (rows) =>
-                    rows?.map((row) =>
-                      row.idAttachment === picture.idAttachment
-                        ? { ...row, ...pictureRow(picture) }
-                        : row,
-                    ) ?? rows,
-                );
-                onImageChange(
-                  picture.shownUrl,
-                  picture.isAnnotated,
-                  picture.fogCovered,
-                  picture.fogActive,
-                );
-              }}
-            />
-          ) : null
-        }
-        corner={
-          cover &&
-          !locked && (
-            <RunCoverStar
-              label={attachmentLabel(cover)}
-              isCover
-              onToggle={() => void demoteCover()}
-            />
-          )
-        }
-      />
-    );
-
-  // The link's other pictures, with their + for more, drawn in the popover.
-  const otherImages = (
-    <DetailSection
-      title="Other images"
-      action={
-        !locked && (
-          <IconButtonWithTooltip
-            label="Add images"
-            expanded={addingImages}
-            onClick={() => setAddingImages((open) => !open)}
-            outlined
-          >
-            <Plus />
-          </IconButtonWithTooltip>
-        )
-      }
-      rows={[]}
-    >
-      {/* None says nothing: the heading and its + are the whole of it. */}
-      {attachments === null ? (
-        <Text color="fg.muted">Loading…</Text>
-      ) : others.length === 0 ? null : (
-        <Wrap gap="2" role="list" aria-label="Other images">
-          {others.map((row) => (
-            // Each opens full size; these are the link's own pictures, so
-            // their tags are shown. The star in the corner makes it the
-            // cover.
-            <Box
-              key={row.idAttachment}
-              role="listitem"
-              position="relative"
-              boxSize="14"
-              flexShrink="0"
-              rounded="sm"
-              overflow="hidden"
-              bg="bg.muted"
-            >
-              <AttachmentPreview
-                url={shown(row)!}
-                label={attachmentLabel(row)}
-                editFileName={editFileNameOf(row)}
-                tags={row.tags}
-                isCover={false}
-                fogCovered={covered(row)}
-                fogActive={fogActiveOf(row)}
-              />
-              {!locked && (
-                <RunCoverStar
-                  label={attachmentLabel(row)}
-                  isCover={false}
-                  onToggle={() => void pickCover(row)}
-                />
-              )}
-            </Box>
-          ))}
-        </Wrap>
-      )}
-      {addingImages && !locked && (
-        <StoryAttachmentPicker
-          idStory={idStory}
-          holder={{ kind: "SCENE_ELEMENT", idExternal: link.idSceneElement }}
-          onAttached={reload}
-          defaultOpen
-        />
-      )}
-    </DetailSection>
-  );
-
-  // The thumbnail that opens the pictures: the cover, or a placeholder,
-  // small enough to sit at the end of the status line.
+  // The thumbnail that opens the link's pictures.
   const picturesCell = (
-    <Popover.Root positioning={{ placement: "bottom-start" }} lazyMount unmountOnExit>
-      <Popover.Trigger asChild>
-        <chakra.button
-          type="button"
-          aria-label="Pictures in this scene"
-          // Positioned only to hold the note over a cover covered in fog.
-          position={covered(cover) ? "relative" : undefined}
-          display="inline-flex"
-          alignItems="center"
-          justifyContent="center"
-          boxSize="7"
-          flexShrink="0"
-          rounded="sm"
-          overflow="hidden"
-          borderWidth="1px"
-          bg="bg.muted"
-          color="fg.muted"
-          cursor="pointer"
-          _hover={{ borderColor: "border.emphasized" }}
-          _focusVisible={{ outline: "2px solid", outlineColor: "colorPalette.focusRing" }}
-        >
-          {cover ? (
-            <>
-              <chakra.img
-                src={shown(cover)!}
-                alt=""
-                boxSize="full"
-                objectFit="cover"
-                data-testid="scene-pictures-cover"
-              />
-              {covered(cover) && <FogCoveredNote />}
-            </>
-          ) : (
-            <ImageIcon size={14} aria-hidden />
-          )}
-        </chakra.button>
-      </Popover.Trigger>
-      <Portal>
-        <Popover.Positioner>
-          <Popover.Content w="sm" aria-label="Pictures in this scene">
-            <Popover.Arrow />
-            <Popover.Body>
-              <Stack gap="4">
-                <DetailSection title="Cover" rows={[["Cover", coverCell]]}>
-                  {pickingCover && !cover && !locked && (
-                    <Box borderWidth="1px" rounded="md" p="2" bg="bg.panel">
-                      <RunElementImagePicker
-                        idStory={idStory}
-                        idStoryScene={idStoryScene}
-                        onChosen={(attachment) => void pickCover(attachment)}
-                      />
-                    </Box>
-                  )}
-                </DetailSection>
-                {otherImages}
-              </Stack>
-            </Popover.Body>
-          </Popover.Content>
-        </Popover.Positioner>
-      </Portal>
-    </Popover.Root>
+    <RunPicturesButton
+      label="Pictures in this scene"
+      url={shown(cover)}
+      fogCovered={covered(cover)}
+      coverTestId="scene-pictures-cover"
+    >
+      <RunPictures
+        idStory={idStory}
+        idStoryScene={idStoryScene}
+        holder={holder}
+        name={name}
+        locked={locked}
+        onCoverChange={(row) => {
+          onImageChange(shown(row), annotatedOf(row), covered(row), fogActiveOf(row));
+          // The thumbnail follows.
+          pictures.reload();
+        }}
+        onCountChange={onPictureCountChange}
+      />
+    </RunPicturesButton>
   );
 
   const rows: [string, ReactNode][] = [["Link", linkCell(link)]];
@@ -575,25 +255,7 @@ export function RunSceneSection({
   );
 }
 
-// Only a finished picture can be shown or made the cover.
-const isPicture = (row: Attachment) => row.status === "READY" && row.url !== null;
-
-/** The link's cover among its attachments, or null for none. */
-/** A picture as the storyteller is shown it: as the players see it, once annotated and rendered. */
-function shown(row: Attachment | null): string | null {
-  return row ? (row.shownUrl ?? row.url) : null;
-}
-
-/** Whether a picture as it is shown (shown) is a players' copy covered in fog. */
-function covered(row: Attachment | null): boolean {
-  return row?.fogCovered === true;
-}
-
-/** Whether a picture as it is shown (shown) is a players' copy with fog on it anywhere. */
-function fogActiveOf(row: Attachment | null): boolean {
-  return row?.fogActive === true;
-}
-
-function coverOf(rows: Attachment[]): Attachment | null {
-  return rows.find((row) => isPicture(row) && row.isCover) ?? null;
+/** Whether the picture is annotated: the players are shown its players' copy. */
+function annotatedOf(row: Attachment | null): boolean {
+  return row?.drawing?.isActive === true;
 }

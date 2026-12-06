@@ -267,6 +267,7 @@ export function PassiveTable({
       <PulsedPicture
         items={items}
         idSceneElement={picture.idSceneElement}
+        picture={picture.picture}
         onClose={picture.close}
       />
 

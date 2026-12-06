@@ -14,8 +14,8 @@ import { AddDesignDialog } from "./add-design-dialog";
 /**
  * The system's set of deck designs on its page: a new story of the system
  * gets a copy of each. Each design is a DeckCard (which breaks its cards
- * down by card type) that opens its page in Admin → Decks, where designs are
- * edited, with Remove from set in its corner. Add design puts another in.
+ * down by card type) that opens it in Admin → Decks, in the sheet where
+ * designs are edited, with Remove from set in its corner. Add design puts another in.
  * The set is held here, so a design added or taken out shows at once; after
  * an add it is read again, in the set's own order.
  */
@@ -65,7 +65,7 @@ export function SystemDecksCard({ idSystem, decks: initial }: { idSystem: number
           ) : (
             <DeckCardGrid
               decks={decks}
-              hrefFor={(deck) => `/admin/decks/${deck.idDeck}`}
+              hrefFor={(deck) => `/admin/decks?deck=${deck.idDeck}`}
               actionFor={(deck) => (
                 // Silent once done: the card leaving is what shows it.
                 <DeleteButton

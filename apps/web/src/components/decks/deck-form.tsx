@@ -87,11 +87,13 @@ type Props = {
   /** A card type or hand template of the deck was added, changed or deleted, which its cards and version follow. */
   onCardTypesChanged?: () => void;
   /**
-   * A dialog opened over the page by default, as a story's Decks page opens
-   * it; a card in the page's flow, as a design's page holds it, which its
-   * heading's chevron folds down to the heading and opens again.
+   * A dialog opened over the page by default; a card in the page's flow, as
+   * a deck's sheet holds it (DeckSheet), which its heading's chevron folds
+   * down to the heading and opens again.
    */
   variant?: "dialog" | "card";
+  /** As a card, whether it starts unfolded. */
+  defaultOpen?: boolean;
   /** The dialog was closed; a card is never closed. */
   onClose?: () => void;
 };
@@ -111,12 +113,13 @@ type Props = {
  * are a form of their own, which the footer's Save submits by its id, so the
  * card types' own forms beside it are not nested in it.
  *
- * As a card (a design's page) the settings and the card types sit side by
- * side on a wide screen, and the card stays where it is after a save: the
- * form is reset to what was saved, so it reads as unchanged again. A new
- * deck's page goes to the deck's own page on its first save (onSaved).
- * The card starts open; folded, its body stays mounted, so what was typed
- * in it and not yet saved is still there when it opens again.
+ * As a card (a deck's sheet, DeckSheet) the settings and the card types sit
+ * side by side on a wide screen, and the card stays where it is after a
+ * save: the form is reset to what was saved, so it reads as unchanged again,
+ * and a new deck's card goes on holding the saved deck. The card starts
+ * open unless `defaultOpen` says otherwise; folded, its body stays mounted,
+ * so what was typed in it and not yet saved is still there when it opens
+ * again.
  */
 export function DeckForm({
   owner,
@@ -125,11 +128,12 @@ export function DeckForm({
   onSaved,
   onCardTypesChanged,
   variant = "dialog",
+  defaultOpen = true,
   onClose,
 }: Props) {
   const formId = useId();
   // As a card, whether its body is unfolded under the heading.
-  const [detailsOpen, setDetailsOpen] = useState(true);
+  const [detailsOpen, setDetailsOpen] = useState(defaultOpen);
   // The deck as last saved: the one opened, or the new one once made.
   const [saved, setSaved] = useState<Deck | null>(deck ?? null);
 
@@ -194,7 +198,7 @@ export function DeckForm({
           <Field.Label>Name</Field.Label>
           <Input
             autoComplete="off"
-            // A dialog opens on the name; a design's page opens on the deck
+            // A dialog opens on the name; a deck's sheet opens on the deck
             // itself, and only a new one has nothing to read before the name.
             autoFocus={variant === "dialog" || !deck}
             {...register("name")}

@@ -2,6 +2,8 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "./index";
 import {
   annotatedForStoryteller,
+  elementPictureCount,
+  linkPictureCount,
   attachmentUrl,
   sceneElementFogActive,
   sceneElementFogCovered,
@@ -68,6 +70,8 @@ export const linkedColumns = {
   annotated: annotatedForStoryteller("v_scene_elements", "v_scene_elements"),
   fogCovered: sceneElementFogCovered("v_scene_elements", "v_scene_elements"),
   fogActive: sceneElementFogActive("v_scene_elements", "v_scene_elements"),
+  scenePictureCount: linkPictureCount("v_scene_elements"),
+  elementPictureCount: elementPictureCount("v_scene_elements"),
   url: vSceneElements.elementUrl,
   urlText: vSceneElements.elementUrlText,
   sceneUrl: vSceneElements.url,
@@ -97,6 +101,8 @@ export type LinkedViewRow = {
   annotated: boolean | null;
   fogCovered: boolean | null;
   fogActive: boolean | null;
+  scenePictureCount: number | null;
+  elementPictureCount: number | null;
   url: string | null;
   urlText: string | null;
   sceneUrl: string | null;
@@ -131,6 +137,9 @@ export type LinkedRow = {
   fogCovered: boolean | null;
   /** Whether that picture is a players' copy with fog on it anywhere (sceneElementFogActive). */
   fogActive: boolean | null;
+  /** How many pictures the link has of its own and the element of its own (SceneItem.pictureCounts). */
+  scenePictureCount: number | null;
+  elementPictureCount: number | null;
   /** The element's external link, and the link's own for this scene (pillLink). */
   url: string | null;
   urlText: string | null;
@@ -164,6 +173,8 @@ export function linkedRowOf(
     annotated: null,
     fogCovered: null,
     fogActive: null,
+    scenePictureCount: null,
+    elementPictureCount: null,
     url: null,
     urlText: null,
     sceneUrl: null,
@@ -201,6 +212,8 @@ export function fromViewRow(
     annotated: row.annotated,
     fogCovered: row.fogCovered,
     fogActive: row.fogActive,
+    scenePictureCount: row.scenePictureCount,
+    elementPictureCount: row.elementPictureCount,
     url: row.url,
     urlText: row.urlText,
     sceneUrl: row.sceneUrl,
@@ -239,6 +252,14 @@ export function linkedItem(row: LinkedRow): SceneItem {
     ...(row.annotated ? { annotated: true } : {}),
     ...(row.fogCovered ? { fogCovered: true } : {}),
     ...(row.fogActive ? { fogActive: true } : {}),
+    ...(row.scenePictureCount === null && row.elementPictureCount === null
+      ? {}
+      : {
+          pictureCounts: {
+            scene: row.scenePictureCount ?? 0,
+            element: row.elementPictureCount ?? 0,
+          },
+        }),
     sceneTags: row.tags,
     sceneStatus: row.status,
     showInfo: row.showInfo ?? true,

@@ -8,17 +8,35 @@ import {
   CloseButton,
   Dialog,
   HStack,
+  IconButton,
   Image,
   Portal,
   Tag,
   Text,
   Wrap,
 } from "@chakra-ui/react";
-import { Star, Tag as TagIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight, Star, Tag as TagIcon } from "lucide-react";
 import { FogCoveredNote } from "@/components/annotations/fog-covered-note";
 import { AttachmentFileNamePopover, type FileNameEdit } from "./attachment-file-name-popover";
 import { AttachmentTagsPopover } from "./attachment-tags-popover";
 import { PreviewBarContext } from "./preview-bar-context";
+
+/** One of the pictures a preview moves between (ContentProps.pictures). */
+export type PreviewPicture = {
+  /** Which it is among them: the same file may be there twice, as two holders' picture. */
+  key: string;
+  /** The picture as shown, its players' copy where that is what is seen. */
+  url: string;
+  /** What its thumbnail in the strip is called. */
+  label: string;
+  isCover: boolean;
+  /**
+   * Where it comes from, where the pictures come from more than one place,
+   * as an element's pill has the scene's and the element's: on its
+   * thumbnail, and as a large pill over the picture while it is shown.
+   */
+  badge?: string;
+};
 
 type ContentProps = {
   url: string;
@@ -59,6 +77,25 @@ type ContentProps = {
    * nothing.
    */
   onStep?: (direction: -1 | 1) => void;
+  /**
+   * Given where the picture is one of several, as an element's cover is one
+   * of its pictures: the others are moved to with the buttons over the
+   * picture's sides, the left and right arrow keys, or their thumbnails in a
+   * strip along the bottom, the cover first and marked with a star, the one
+   * shown marked as pressed. One picture alone has nothing to move to, so
+   * neither the buttons nor the strip show. The caller swaps url and the
+   * rest for the picture `current` names.
+   */
+  pictures?: {
+    list: PreviewPicture[];
+    current: string;
+    onShow: (key: string) => void;
+  };
+  /**
+   * Drawn over the picture's upper left corner: the run page's pin, which
+   * puts the picture shown up for the players.
+   */
+  corner?: ReactNode;
   /**
    * Controls for the picture, at the start of the foot, before the tags: the
    * annotation controls, where the storyteller may draw on it, which draw
@@ -173,13 +210,42 @@ export function AttachmentPreviewDialog({
   editFileName,
   showTags = true,
   onStep,
+  pictures,
+  corner,
   actions,
   fogCovered = false,
   fogActive = false,
 }: ContentProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
   const shownActions = open ? actions : undefined;
+  const strip = pictures && pictures.list.length > 1 ? pictures : null;
+  // Round from the last to the first and back.
+  function side(direction: -1 | 1) {
+    if (!strip) return;
+    const at = strip.list.findIndex((one) => one.key === strip.current);
+    const count = strip.list.length;
+    strip.onShow(strip.list[(at + direction + count) % count].key);
+  }
+  const badge = strip?.list.find((one) => one.key === strip.current)?.badge;
   const picture = (
-    <Image src={url} alt={label} maxW="90vw" maxH="80vh" objectFit="contain" mx="auto" />
+    <Image
+      src={url}
+      alt={label}
+      maxW="90vw"
+      // Lower with the strip under it, so the whole dialog stays on screen.
+      maxH={strip ? "68vh" : "80vh"}
+      objectFit="contain"
+      mx="auto"
+    />
+  );
+  const framed = fogCovered ? (
+    // Framed as tight as the picture, so the note is centered on it rather
+    // than on the dialog.
+    <Box position="relative" w="fit-content" mx="auto">
+      {picture}
+      <FogCoveredNote />
+    </Box>
+  ) : (
+    picture
   );
   return (
     <Dialog.Root
@@ -200,14 +266,23 @@ export function AttachmentPreviewDialog({
             maxW="90vw"
             overflow="hidden"
             onKeyDown={(event) => {
-              if (!onStep) return;
               // A dialog opened from the controls (the annotator) is drawn
               // in a portal, but its keys still bubble here through React:
               // the arrows pressed there are its own.
               if (!event.currentTarget.contains(event.target as Node)) return;
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              if (onStep && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
                 event.preventDefault();
                 onStep(event.key === "ArrowDown" ? 1 : -1);
+              }
+              // Left and right move the caret in a box being typed in, as
+              // the file name's rename.
+              if (
+                strip &&
+                (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+                !isTyping(event.target)
+              ) {
+                event.preventDefault();
+                side(event.key === "ArrowRight" ? 1 : -1);
               }
             }}
           >
@@ -237,15 +312,43 @@ export function AttachmentPreviewDialog({
                 </Dialog.Title>
               )}
             </Dialog.Header>
-            {fogCovered ? (
-              // Framed as tight as the picture, so the note is centered on
-              // it rather than on the dialog.
-              <Box position="relative" w="fit-content" mx="auto">
-                {picture}
-                <FogCoveredNote />
+            {strip || corner ? (
+              <Box position="relative">
+                {framed}
+                {strip && (
+                  <>
+                    <SideButton side="start" label="Previous picture" onClick={() => side(-1)} />
+                    <SideButton side="end" label="Next picture" onClick={() => side(1)} />
+                  </>
+                )}
+                {corner && (
+                  <Box position="absolute" top="2" insetStart="2">
+                    {corner}
+                  </Box>
+                )}
+                {/* On the cards' dark band, as the buttons over the picture are. */}
+                {badge && (
+                  <Badge
+                    data-testid="preview-source"
+                    position="absolute"
+                    top="2"
+                    insetEnd="2"
+                    size="lg"
+                    rounded="full"
+                    px="3"
+                    letterSpacing="wider"
+                    bg="blackAlpha.700"
+                    color="white"
+                  >
+                    {badge}
+                  </Badge>
+                )}
               </Box>
             ) : (
-              picture
+              framed
+            )}
+            {strip && (
+              <PictureStrip list={strip.list} current={strip.current} onShow={strip.onShow} />
             )}
             {(showTags || shownActions || fogActive) && (
               <HStack
@@ -331,5 +434,125 @@ export function AttachmentPreviewDialog({
         </Dialog.Positioner>
       </Portal>
     </Dialog.Root>
+  );
+}
+
+/** Whether a key is pressed in a box being typed in, where the arrows are the caret's. */
+function isTyping(target: EventTarget): boolean {
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}
+
+/**
+ * A button over one side of the picture, moving to the picture before or
+ * after it. On the cards' dark band, as the close button is, since it sits
+ * on the picture.
+ */
+function SideButton({
+  side,
+  label,
+  onClick,
+}: {
+  side: "start" | "end";
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <IconButton
+      aria-label={label}
+      size="sm"
+      rounded="full"
+      position="absolute"
+      top="50%"
+      transform="translateY(-50%)"
+      insetStart={side === "start" ? "2" : undefined}
+      insetEnd={side === "end" ? "2" : undefined}
+      bg="blackAlpha.700"
+      color="white"
+      _hover={{ bg: "blackAlpha.800" }}
+      onClick={onClick}
+    >
+      {side === "start" ? <ChevronLeft /> : <ChevronRight />}
+    </IconButton>
+  );
+}
+
+/**
+ * The pictures as thumbnails along the bottom, each pressed to show it: the
+ * one shown is pressed and outlined, the cover carries a star in its corner,
+ * and where they come from is along its foot when that is given. Scrolled
+ * sideways when there are more than fit, centred when they fit.
+ */
+function PictureStrip({
+  list,
+  current,
+  onShow,
+}: {
+  list: PreviewPicture[];
+  current: string;
+  onShow: (key: string) => void;
+}) {
+  return (
+    <Box borderTopWidth="1px" overflowX="auto">
+      <HStack role="group" aria-label="Pictures" gap="2" px="4" py="2" w="max-content" mx="auto">
+        {list.map((one) => {
+          const shown = one.key === current;
+          return (
+            <chakra.button
+              key={one.key}
+              type="button"
+              aria-label={`Show ${one.label}`}
+              aria-pressed={shown}
+              position="relative"
+              flexShrink="0"
+              boxSize="14"
+              rounded="sm"
+              overflow="hidden"
+              borderWidth="2px"
+              borderColor={shown ? "colorPalette.solid" : "transparent"}
+              opacity={shown ? 1 : 0.7}
+              _hover={{ opacity: 1 }}
+              onClick={() => onShow(one.key)}
+            >
+              <Image src={one.url} alt="" w="full" h="full" objectFit="cover" />
+              {one.isCover && (
+                <Box
+                  data-testid="strip-cover"
+                  position="absolute"
+                  top="0.5"
+                  insetEnd="0.5"
+                  rounded="full"
+                  p="0.5"
+                  bg="yellow.solid"
+                  color="yellow.contrast"
+                >
+                  <Star size={10} fill="currentColor" />
+                </Box>
+              )}
+              {one.badge && (
+                <Text
+                  data-testid="strip-source"
+                  position="absolute"
+                  insetX="0"
+                  bottom="0"
+                  bg="blackAlpha.700"
+                  color="white"
+                  fontSize="2xs"
+                  fontWeight="semibold"
+                  lineHeight="short"
+                  textAlign="center"
+                  truncate
+                >
+                  {one.badge}
+                </Text>
+              )}
+            </chakra.button>
+          );
+        })}
+      </HStack>
+    </Box>
   );
 }

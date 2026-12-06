@@ -1087,6 +1087,7 @@ describeWithDb("stories actions", { email: TEST_USER_EMAIL }, (suite) => {
       expect(spellsNow.version).toBeGreaterThan(1);
       expect(monsters).toBeLessThan(spells);
       expect(await actions.sa_getStorySystemDecks(story)).toEqual({
+        idSystem: withSet,
         systemLabel: "Fixture I System · Basic",
         designs: [
           {
@@ -1119,10 +1120,12 @@ describeWithDb("stories actions", { email: TEST_USER_EMAIL }, (suite) => {
         ],
       });
       expect(await actions.sa_getStorySystemDecks(storyId(titles.noSystem))).toEqual({
+        idSystem: null,
         systemLabel: null,
         designs: [],
       });
       expect(await actions.sa_getStorySystemDecks(storyId(titles.emptySet))).toEqual({
+        idSystem: bare,
         systemLabel: "Fixture I Bare System",
         designs: [],
       });

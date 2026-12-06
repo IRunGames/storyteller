@@ -45,6 +45,8 @@ type Props = {
    * whether that form is showing. See IconButtonWithTooltip's expanded.
    */
   creating?: boolean;
+  /** What the + button shows in place of the +: the Attachments column's upload icon. */
+  createIcon?: ReactNode;
   /**
    * Drawn between the heading and the filters: where a + that opens a form
    * in place puts it, so the form sits under the button that opened it
@@ -83,6 +85,7 @@ export function PrepColumn({
   filter,
   onFilterChange,
   creating,
+  createIcon,
   aboveFilters,
   onCreate,
   onExpand,
@@ -128,7 +131,7 @@ export function PrepColumn({
             to the far edge, so the two are not mistaken for each other. */}
         {creatable && (
           <IconButtonWithTooltip label={`New ${singular}`} onClick={onCreate} expanded={creating}>
-            <Plus />
+            {createIcon ?? <Plus />}
           </IconButtonWithTooltip>
         )}
         <Spacer />

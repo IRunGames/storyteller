@@ -40,6 +40,7 @@ export const CARD_NOT_IN_A_HAND = "That card is not in a hand.";
 export const NO_SUCH_STACK = "That stack is no longer one of the scene's tags.";
 export const NOT_AN_ANSWER = "Whether the storyteller answered must be yes or no.";
 export const NOT_A_PULSE = "That is not something the players' table answers.";
+export const NOT_FOR_PLAYERS_YET = "That picture cannot be put up for the players yet.";
 export const NO_SUCH_FIELD = "Choose the initial name, the name, the title or the label.";
 export const NOTHING_TO_ROLL = "There is nothing to roll.";
 

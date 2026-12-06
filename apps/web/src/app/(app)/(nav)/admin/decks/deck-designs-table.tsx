@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import NextLink from "next/link";
 import { Box, Button, HStack, Input, Link, Stack, Table, Text, chakra } from "@chakra-ui/react";
 import {
   createColumnHelper,
@@ -46,11 +45,10 @@ const KIND_LABELS: Record<Deck["kind"], string> = {
 /** A design as the table shows it: the deck, and the labels of the systems whose sets hold it. */
 export type DesignRow = Deck & { sets: string[] };
 
-/** Where a design is edited. */
-const designHref = (idDeck: number) => `/admin/decks/${idDeck}`;
-
 type Props = {
   rows: DesignRow[];
+  /** Opens a design in the page's sheet, from its name or its Edit. */
+  onOpen: (idDeck: number) => void;
   onDeleted: (idDeck: number) => void;
 };
 
@@ -61,13 +59,14 @@ type Props = {
  * a line of its description,
  * its kind, how many cards it has, the systems whose sets hold it (so a new
  * story of each gets a copy), its version and when it was last saved, with
- * Edit (the design's own page) and Delete on each row. The search looks
+ * Edit (the design in the page's sheet, as its name opens it too) and
+ * Delete on each row. The search looks
  * through the name, the description and the sets. The rows all came with
  * the page, since designs are few, so the search is a filter here rather
  * than a query. TanStack Table works out the rows; Chakra's Table draws
  * them, as the News table does.
  */
-export function DeckDesignsTable({ rows, onDeleted }: Props) {
+export function DeckDesignsTable({ rows, onOpen, onDeleted }: Props) {
   // The search and the sort as the administrator last left them, read once
   // on mount; from then on the table's own state is what they see, and the
   // preference follows it a moment after each change (useDeferredPreference).
@@ -101,11 +100,18 @@ export function DeckDesignsTable({ rows, onDeleted }: Props) {
         header: "Deck",
         sortFn: "alphanumeric",
         // The description under the name, one line of it, so a design can
-        // be told from its neighbours without opening it.
+        // be told from its neighbours without opening it. The name opens it,
+        // drawn as the link it was when designs had pages of their own.
         cell: ({ row }) => (
-          <Stack gap="0">
+          <Stack gap="0" align="flex-start">
             <Link asChild fontWeight="medium">
-              <NextLink href={designHref(row.original.idDeck)}>{row.original.name}</NextLink>
+              <chakra.button
+                type="button"
+                textAlign="start"
+                onClick={() => onOpen(row.original.idDeck)}
+              >
+                {row.original.name}
+              </chakra.button>
             </Link>
             {row.original.description && (
               <Text color="fg.muted" lineClamp={1} maxW="md">
@@ -142,10 +148,11 @@ export function DeckDesignsTable({ rows, onDeleted }: Props) {
         header: () => <chakra.span srOnly>Actions</chakra.span>,
         cell: ({ row }) => (
           <HStack gap="0" justify="flex-end">
-            <IconButtonWithTooltip label={`Edit ${row.original.name}`} asChild>
-              <NextLink href={designHref(row.original.idDeck)}>
-                <Pencil />
-              </NextLink>
+            <IconButtonWithTooltip
+              label={`Edit ${row.original.name}`}
+              onClick={() => onOpen(row.original.idDeck)}
+            >
+              <Pencil />
             </IconButtonWithTooltip>
             <DeleteButton
               thing={row.original.name}
@@ -160,7 +167,7 @@ export function DeckDesignsTable({ rows, onDeleted }: Props) {
         ),
       }),
     ]);
-  }, [onDeleted]);
+  }, [onOpen, onDeleted]);
 
   const table = useTable({
     features,

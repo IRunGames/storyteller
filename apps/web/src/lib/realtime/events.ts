@@ -168,7 +168,10 @@ const base = { v: z.literal(1), at: z.string(), idStory: z.number().int() };
 /**
  * The pulses this build answers on a `scene_element.custom` message: the
  * storyteller's tack opening an element's picture full size on the players'
- * table, and closing it again. A pulse is something that happens, not state:
+ * table, and closing it again. A preview.open from the pin in a pill's
+ * full-size preview names one of the element's other pictures and carries
+ * it as the players see it (pulsedPictureOf); without one, the pill's own
+ * picture is opened. A pulse is something that happens, not state:
  * nothing is written for it, a table that was not listening never hears of
  * it, and the message's `custom` is open (passthrough) so a later pulse can
  * carry more than an action without a new message shape.
@@ -183,6 +186,17 @@ export function isScenePulse(action: unknown): action is ScenePulse {
 /** What a pulse carries: its action, and whatever else that action needs. */
 export const scenePulseSchema = z.looseObject({ action: z.string() });
 export type ScenePulseCustom = z.infer<typeof scenePulseSchema>;
+
+/** A picture a preview.open pulse carries: its address as the players see it, and whether fog covers it whole. */
+export type PulsedPicture = { url: string; fogCovered: boolean };
+
+const pulsedPictureSchema = z.object({ url: z.string(), fogCovered: z.boolean() });
+
+/** The picture a pulse carries, or null for none or one this build cannot read. */
+export function pulsedPictureOf(custom: ScenePulseCustom): PulsedPicture | null {
+  const parsed = pulsedPictureSchema.safeParse(custom.picture);
+  return parsed.success ? parsed.data : null;
+}
 
 /**
  * The messages on a story's state topic. An element the players may see

@@ -52,6 +52,15 @@ export type SceneItems = {
     fogActive?: boolean,
   ) => void;
   /**
+   * How many pictures a link has of its own (`scene`, its pill alone) or an
+   * element of its own (`element`, every pill of it in play), as the panel's
+   * pictures last counted them (SceneItem.pictureCounts).
+   */
+  setPictureCount: (
+    of: { part: "scene"; idSceneElement: number } | { part: "element"; idElement: number },
+    count: number,
+  ) => void;
+  /**
    * An element edited as the story holds it: its pill, if it is in play,
    * takes the new fields and the element's picture, marked annotated,
    * covered in fog and with fog active as that picture is, keeps the field
@@ -146,6 +155,26 @@ export function useSceneItems(initial: SceneItem[]): SceneItems {
       ),
     [],
   );
+  const setPictureCount = useCallback(
+    (
+      of: { part: "scene"; idSceneElement: number } | { part: "element"; idElement: number },
+      count: number,
+    ) =>
+      setItems((current) =>
+        current.map((existing) => {
+          const counted =
+            existing.kind !== "ATTACHMENT" &&
+            (of.part === "scene"
+              ? existing.idSceneElement === of.idSceneElement
+              : elementIdOf(existing) === of.idElement);
+          if (!counted) return existing;
+          const was = existing.pictureCounts ?? { scene: 0, element: 0 };
+          if (was[of.part] === count) return existing;
+          return { ...existing, pictureCounts: { ...was, [of.part]: count } };
+        }),
+      ),
+    [],
+  );
   const editElement = useCallback(
     (element: ElementDetail) =>
       setItems((current) =>
@@ -232,6 +261,7 @@ export function useSceneItems(initial: SceneItem[]): SceneItems {
       removeLink,
       replace,
       setImage,
+      setPictureCount,
       editElement,
       setStatus,
       patchLink,
@@ -245,6 +275,7 @@ export function useSceneItems(initial: SceneItem[]): SceneItems {
       removeLink,
       replace,
       setImage,
+      setPictureCount,
       editElement,
       setStatus,
       patchLink,

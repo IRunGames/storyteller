@@ -843,6 +843,35 @@ describe("PlayTable", () => {
     );
   });
 
+  it("opens the picture a pulse carries in place of the pill's, as the players see it", async () => {
+    renderTable({}, "3. Kildealg", user, { ...scene, items: [picturedZed] });
+    await connected();
+
+    // From the pin in the storyteller's preview: another of the element's
+    // pictures, its players' copy, covered in fog.
+    const copy = "https://x.test/annotations/rope-copy.webp";
+    await deliver({
+      ...pulse("preview.open"),
+      custom: { action: "preview.open", picture: { url: copy, fogCovered: true } },
+    });
+    const preview = await screen.findByRole("dialog", { name: "A hooded figure" });
+    expect(within(preview).getByRole("img", { name: "A hooded figure" })).toHaveAttribute(
+      "src",
+      copy,
+    );
+    expect(within(preview).getByText("Image is covered in fog")).toBeInTheDocument();
+
+    // The pill's own picture again, from its tack.
+    await deliver(pulse("preview.open"));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("dialog", { name: "A hooded figure" })).getByRole("img", {
+          name: "A hooded figure",
+        }),
+      ).toHaveAttribute("src", "https://x.test/zed.png"),
+    );
+  });
+
   it("lets a player close the picture for themselves until the storyteller puts it up again", async () => {
     const u = userEvent.setup();
     renderTable({}, "3. Kildealg", user, { ...scene, items: [picturedZed] });

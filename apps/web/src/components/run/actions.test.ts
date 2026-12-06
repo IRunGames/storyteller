@@ -305,6 +305,8 @@ describeWithDb("run table actions", { email: "run-actions@example.test" }, (suit
         showInfo: true,
         idSceneElement: zedLink,
         hasStatBlocks: false,
+        // No pictures of its own or for this scene.
+        pictureCounts: { scene: 0, element: 0 },
         fields: {
           initial_name: "Fixture hooded figure",
           name: "Fixture Zed",
@@ -325,6 +327,7 @@ describeWithDb("run table actions", { email: "run-actions@example.test" }, (suit
         showInfo: true,
         idSceneElement: abbeyLink,
         hasStatBlocks: false,
+        pictureCounts: { scene: 0, element: 0 },
         // No initial name, so the default shows the name.
         fields: { initial_name: null, name: "Fixture Abbey", title: null, label: null },
         showing: "initial_name",

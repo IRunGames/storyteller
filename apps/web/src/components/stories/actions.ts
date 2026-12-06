@@ -1028,11 +1028,13 @@ export async function sa_getStoryForEdit(idStory: number): Promise<StoryValues |
 
 /**
  * What the Edit story page's section for the system's decks shows: the
- * story's system, by its label, and each design in the system's set, in the
- * set's order, with the story's copies of it.
+ * story's system, by its id and label, and each design in the system's set,
+ * in the set's order, with the story's copies of it. The story page's Add
+ * deck lists that set first.
  */
 export type StorySystemDecks = {
-  /** Null for a story with no system. */
+  /** Null for a story with no system, as is its label. */
+  idSystem: number | null;
   systemLabel: string | null;
   designs: {
     design: DesignChoice;
@@ -1047,7 +1049,7 @@ export type StorySystemDecks = {
  * its cards, the sets it is in), and under it the story's copies of it, so
  * the page can offer Update on a copy the design has moved past and Import
  * for another copy. A copy of a design outside the set, or a deck made from
- * nothing, is not listed here; the Decks page has every deck. A story with
+ * nothing, is not listed here; the story page's Decks card has every deck. A story with
  * no system, or whose system's set is empty, has no designs. Null for a
  * story the caller does not tell, as sa_getStoryForEdit answers.
  */
@@ -1058,7 +1060,7 @@ export async function sa_getStorySystemDecks(idStory: number): Promise<StorySyst
   if (!id.success) return null;
   const story = await ownedStory(user.id, id.data);
   if (!story) return null;
-  if (story.idSystem === null) return { systemLabel: null, designs: [] };
+  if (story.idSystem === null) return { idSystem: null, systemLabel: null, designs: [] };
 
   const [[system], set] = await Promise.all([
     db
@@ -1074,7 +1076,7 @@ export async function sa_getStorySystemDecks(idStory: number): Promise<StorySyst
   ]);
   const label = system ? (systemLabel(system) ?? system.systemName) : null;
   const ids = set.map((row) => row.idDeckDesign);
-  if (!ids.length) return { systemLabel: label, designs: [] };
+  if (!ids.length) return { idSystem: story.idSystem, systemLabel: label, designs: [] };
 
   const [counted, inSets, copies] = await Promise.all([
     db
@@ -1103,6 +1105,7 @@ export async function sa_getStorySystemDecks(idStory: number): Promise<StorySyst
   ]);
   const cardCounts = new Map(counted.map((row) => [row.idDeckDesign, Number(row.n)]));
   return {
+    idSystem: story.idSystem,
     systemLabel: label,
     designs: set.map((design) => ({
       design: {

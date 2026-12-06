@@ -296,9 +296,9 @@ describe("Storyboard", () => {
       ["Overview", "/stories/7"],
       ["Edit", "/stories/7/edit"],
       ["Library", "/stories/7/library"],
-      ["Decks", "/stories/7/decks"],
       ["Build scenes", "/stories/7/scenes"],
       ["Play", null],
+      ["Resources", null],
     ]);
     expect(items[0]).toHaveAttribute("aria-current", "page");
     cleanup();
@@ -306,7 +306,7 @@ describe("Storyboard", () => {
     render();
     await user.click(screen.getByRole("button", { name: "Psychoneira" }));
     items = await screen.findAllByRole("menuitem");
-    expect(items.map((item) => item.textContent)).toEqual(["Storyboard", "Overview"]);
+    expect(items.map((item) => item.textContent)).toEqual(["Storyboard", "Overview", "Resources"]);
   });
 
   it("lays the sittings side by side, each a band over its scenes in play order, on the story's cover", () => {

@@ -26,6 +26,13 @@ type Props = {
   label: string;
   /** Whether it is annotated now: the players are shown the players' copy. */
   isAnnotated: boolean;
+  /**
+   * Given as false for a picture with no drawing yet, the fog switch is left
+   * out, there being no fog to show or hide, and the brush alone is offered
+   * until a drawing is made: the element panel's Picture row. Left out, the
+   * switch is always there, its first press fogging the picture whole.
+   */
+  hasDrawing?: boolean;
   /** It was annotated, or no longer is: shown at once, and put back if refused. */
   onAnnotatedChange?: (annotated: boolean) => void;
   /**
@@ -65,6 +72,7 @@ export function AnnotationControls({
   idAttachment,
   label,
   isAnnotated,
+  hasDrawing,
   onAnnotatedChange,
   onPictureChange,
   portalled = true,
@@ -138,52 +146,57 @@ export function AnnotationControls({
     : "Annotations and Fog not shown. Click to turn on for players to see.";
   const cloud = <CloudFog fill={annotated ? "currentColor" : "none"} />;
 
+  // An annotated picture has a drawing, whatever it was last read as.
+  const hasSwitch = hasDrawing !== false || annotated;
+
   return (
     <HStack gap="1">
       {/* The button is always the popover's trigger, so it stays the one
           element whichever way it is pressed; a press while not annotated
           turns annotating on rather than opening the question. */}
-      <Popover.Root
-        open={asking}
-        onOpenChange={(details) => {
-          if (!details.open) setAsking(false);
-          else if (annotated) setAsking(true);
-          else choose(true);
-        }}
-        ids={{ trigger: triggerId }}
-        // From the bar's start the question opens along the bar, not off its edge.
-        positioning={{ placement: inPreviewBar ? "top-start" : "top-end" }}
-      >
-        {inPreviewBar ? (
-          // Named by its words, which say the state; aria-pressed says it is a switch.
-          <WithTooltip tooltip={tooltip} popoverTrigger={triggerId}>
-            <Button
-              size="xs"
-              rounded="full"
-              px="3"
-              gap="2"
-              colorPalette="blue"
-              variant={annotated ? "subtle" : "outline"}
+      {hasSwitch && (
+        <Popover.Root
+          open={asking}
+          onOpenChange={(details) => {
+            if (!details.open) setAsking(false);
+            else if (annotated) setAsking(true);
+            else choose(true);
+          }}
+          ids={{ trigger: triggerId }}
+          // From the bar's start the question opens along the bar, not off its edge.
+          positioning={{ placement: inPreviewBar ? "top-start" : "top-end" }}
+        >
+          {inPreviewBar ? (
+            // Named by its words, which say the state; aria-pressed says it is a switch.
+            <WithTooltip tooltip={tooltip} popoverTrigger={triggerId}>
+              <Button
+                size="xs"
+                rounded="full"
+                px="3"
+                gap="2"
+                colorPalette="blue"
+                variant={annotated ? "subtle" : "outline"}
+                aria-pressed={annotated}
+              >
+                {cloud}
+                {annotated ? "FOG OF WAR ACTIVE" : "FOG OF WAR OFF"}
+              </Button>
+            </WithTooltip>
+          ) : (
+            <IconButtonWithTooltip
+              label="Annotate for players"
+              tooltip={tooltip}
               aria-pressed={annotated}
+              outlined={!annotated}
+              variant={annotated ? "subtle" : "outline"}
+              popoverTrigger={triggerId}
             >
               {cloud}
-              {annotated ? "FOG OF WAR ACTIVE" : "FOG OF WAR OFF"}
-            </Button>
-          </WithTooltip>
-        ) : (
-          <IconButtonWithTooltip
-            label="Annotate for players"
-            tooltip={tooltip}
-            aria-pressed={annotated}
-            outlined={!annotated}
-            variant={annotated ? "subtle" : "outline"}
-            popoverTrigger={triggerId}
-          >
-            {cloud}
-          </IconButtonWithTooltip>
-        )}
-        {portalled ? <Portal>{question}</Portal> : question}
-      </Popover.Root>
+            </IconButtonWithTooltip>
+          )}
+          {portalled ? <Portal>{question}</Portal> : question}
+        </Popover.Root>
+      )}
       <IconButtonWithTooltip
         label="Open annotator"
         tooltip="Edit Annotations | Fog"

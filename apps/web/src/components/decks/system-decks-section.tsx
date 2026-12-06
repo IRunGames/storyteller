@@ -85,8 +85,8 @@ function DesignRow({
  * Update dialog for a copy whose design has moved past the version it was
  * copied from. After either the section is read again
  * (sa_getStorySystemDecks), which is what shows it worked. A story with no
- * system, or a system whose set is empty, says so. The copies are edited on
- * the story's Decks page.
+ * system, or a system whose set is empty, says so. The copies are edited
+ * from the story page's Decks card.
  */
 export function SystemDecksSection({
   idStory,

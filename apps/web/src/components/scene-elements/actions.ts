@@ -7,6 +7,8 @@ import { db, schema } from "@/db";
 import {
   annotatedForStoryteller,
   elementAnnotated,
+  elementPictureCount,
+  linkPictureCount,
   elementPictureFogActive,
   elementPictureFogCovered,
   elementPictureUrl,
@@ -22,6 +24,7 @@ import {
   linkHasStatBlocks,
   linkStatBlocks,
 } from "@/db/scene-space";
+import { playerPillPicture } from "@/db/scene-items";
 import { statBlockSystems, storyTemplate } from "@/db/stat-block-systems";
 import { listStatusOptions } from "@/db/status-options";
 import { ownedScene, type OwnedScene } from "@/db/story-access";
@@ -33,6 +36,7 @@ import { elementColumns } from "@/lib/elements";
 import { formErrors } from "@/lib/forms";
 import {
   NOT_A_PULSE,
+  NOT_FOR_PLAYERS_YET,
   NOT_IN_THIS_SCENE,
   NOT_THIS_STORY,
   NOT_THIS_STORYS_ELEMENT,
@@ -42,7 +46,7 @@ import {
   SCENE_COMPLETE,
   STATUS_REFUSED,
 } from "@/lib/messages";
-import { isScenePulse, scenePulseSchema } from "@/lib/realtime/events";
+import { isScenePulse, scenePulseSchema, type PulsedPicture } from "@/lib/realtime/events";
 import { publishLater } from "@/lib/realtime/publish";
 import {
   publishSceneElement,
@@ -311,6 +315,9 @@ export async function sa_createSceneElement(
         label: values.sceneLabel || null,
         // The link's picture stands in front of the element's, as the pill shows them.
         imageUrl: pictures.sceneImageUrl ?? pictures.imageUrl,
+        // Each starts with the one picture the form gave it, if any.
+        scenePictureCount: idSceneAttachment === null ? 0 : 1,
+        elementPictureCount: idAttachment === null ? 0 : 1,
         url: values.url || null,
         urlText: values.urlText || null,
         sceneUrl: values.sceneUrl || null,
@@ -361,6 +368,8 @@ export async function sa_updateSceneElement(
       annotated: annotatedForStoryteller("v_scene_elements", "v_scene_elements"),
       fogCovered: sceneElementFogCovered("v_scene_elements", "v_scene_elements"),
       fogActive: sceneElementFogActive("v_scene_elements", "v_scene_elements"),
+      scenePictureCount: linkPictureCount("v_scene_elements"),
+      elementPictureCount: elementPictureCount("v_scene_elements"),
       hasStatBlocks: linkHasStatBlocks("v_scene_elements"),
       // The edit leaves the stats alone, so the pill keeps its drop.
       statBlocks: linkStatBlocks("v_scene_elements"),
@@ -430,6 +439,8 @@ export async function sa_updateSceneElement(
         annotated: current.annotated,
         fogCovered: current.fogCovered,
         fogActive: current.fogActive,
+        scenePictureCount: current.scenePictureCount,
+        elementPictureCount: current.elementPictureCount,
         url: values.url || null,
         urlText: values.urlText || null,
         sceneUrl: values.sceneUrl || null,
@@ -499,6 +510,7 @@ export async function sa_linkSceneElement(
       annotated: elementAnnotated("elements"),
       fogCovered: elementPictureFogCovered("elements"),
       fogActive: elementPictureFogActive("elements"),
+      elementPictureCount: elementPictureCount("elements"),
       url: elements.url,
       urlText: elements.urlText,
       statBlocks: elements.statBlocks,
@@ -575,6 +587,9 @@ export async function sa_linkSceneElement(
         annotated: row.annotated,
         fogCovered: row.fogCovered,
         fogActive: row.fogActive,
+        // A new link has no pictures of its own yet.
+        scenePictureCount: 0,
+        elementPictureCount: row.elementPictureCount,
         url: row.url,
         urlText: row.urlText,
         sceneUrl: link?.sceneUrl ?? null,
@@ -673,6 +688,9 @@ export async function sa_setSceneElementShowInfo(
 
 export type PulseSceneElementResult = { ok: true } | { ok: false; error: string };
 
+/** A pulse as the storyteller's page asks for it: the action, and the picture a preview.open names. */
+const pulseInputSchema = scenePulseSchema.extend({ idAttachment: idSchema.optional() });
+
 /**
  * The tack over a pill's thumbnail: a pulse about one element of the scene
  * to every players' table (publishSceneElementPulse), such as opening its
@@ -682,15 +700,24 @@ export type PulseSceneElementResult = { ok: true } | { ok: false; error: string 
  * page keeps for itself which picture it last put up. The guards are the
  * ones a write has, so a pulse cannot say anything a write could not.
  *
+ * A preview.open may name one of the element's pictures, the link's or its
+ * own (the pin in the pill's full-size preview), which then goes up rather
+ * than the pill's own picture: it is carried in the pulse as the players
+ * see it, fog and all (playerPillPicture), since the players' table holds
+ * no picture of the element but its pill's. Only what the action needs is
+ * published, so a caller cannot slip anything else into the pulse.
+ *
  * Refused for an action the players' table does not answer
  * (SCENE_ELEMENT_PULSES), when the scene is not this story's or the caller
- * is not its storyteller, and when the link is not the scene's.
+ * is not its storyteller, when the link is not the scene's, and when the
+ * picture named is not the link's or its element's, or its players' copy
+ * is still being rendered.
  */
 export async function sa_pulseSceneElement(
   idStory: number,
   idStoryScene: number,
   idSceneElement: number,
-  custom: { action: string },
+  custom: { action: string; idAttachment?: number },
 ): Promise<PulseSceneElementResult> {
   const user = await requireAccount();
   const writable = await writableScene(user.id, idStory, idStoryScene);
@@ -698,21 +725,30 @@ export async function sa_pulseSceneElement(
   const { scene } = writable;
   const link = idSchema.safeParse(idSceneElement);
   if (!link.success) return { ok: false, error: NOT_IN_THIS_SCENE };
-  const parsed = scenePulseSchema.safeParse(custom);
+  const parsed = pulseInputSchema.safeParse(custom);
   if (!parsed.success || !isScenePulse(parsed.data.action)) {
+    return { ok: false, error: NOT_A_PULSE };
+  }
+  const { action, idAttachment } = parsed.data;
+  if (idAttachment !== undefined && action !== "preview.open") {
     return { ok: false, error: NOT_A_PULSE };
   }
 
   const [row] = await db
-    .select({ idSceneElement: sceneElements.idSceneElement })
+    .select({ idSceneElement: sceneElements.idSceneElement, idElement: sceneElements.idElement })
     .from(sceneElements)
     .where(linkIn(scene.idStoryScene, link.data))
     .limit(1);
   if (!row) return { ok: false, error: NOT_IN_THIS_SCENE };
 
-  publishLater(() =>
-    publishSceneElementPulse(scene.idStory, scene.idStoryScene, link.data, parsed.data),
-  );
+  let picture: PulsedPicture | null = null;
+  if (idAttachment !== undefined) {
+    const found = await playerPillPicture(link.data, row.idElement, idAttachment);
+    if (!found) return { ok: false, error: NOT_FOR_PLAYERS_YET };
+    picture = { url: found.url, fogCovered: found.fogCovered };
+  }
+  const pulse = picture ? { action, picture } : { action };
+  publishLater(() => publishSceneElementPulse(scene.idStory, scene.idStoryScene, link.data, pulse));
   return { ok: true };
 }
 

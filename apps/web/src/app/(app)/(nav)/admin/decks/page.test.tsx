@@ -37,9 +37,6 @@ describe("DeckDesignsPage", () => {
         notFound: () => {
           throw new Error("notFound");
         },
-        redirect: (href: string) => {
-          throw new Error(`redirect ${href}`);
-        },
       },
     });
     mock.module("@/lib/authorize", {
@@ -75,13 +72,16 @@ describe("DeckDesignsPage", () => {
         { ...spells, sets: ["Basic D&D", "Rules Cyclopedia"] },
         { ...loot, sets: [] },
       ],
+      openDeck: null,
     });
   });
 
-  it("sends an old ?deck= link to that design's own page", async () => {
-    await expect(
-      DeckDesignsPage({ searchParams: Promise.resolve({ deck: "-1" }) }),
-    ).rejects.toThrow("redirect /admin/decks/-1");
+  it("opens the design a ?deck= link names, as a system's set links to it", async () => {
+    renderWithProviders(await DeckDesignsPage({ searchParams: Promise.resolve({ deck: "-1" }) }));
+
+    expect(JSON.parse(screen.getByText(/"initial"/).textContent ?? "{}")).toMatchObject({
+      openDeck: -1,
+    });
   });
 
   it("is for administrators only", async () => {

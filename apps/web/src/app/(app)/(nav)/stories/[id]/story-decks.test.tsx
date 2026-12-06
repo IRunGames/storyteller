@@ -1,10 +1,11 @@
 import { afterEach, before, beforeEach, describe, it, mock } from "node:test";
+import type { ReactNode } from "react";
 import { expect } from "expect";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
-import { clearToasts, settle } from "@/test/act";
+import { clearToasts } from "@/test/act";
 import { Toaster } from "@/components/ui/toaster";
 import type { Deck, DesignChoice } from "@/components/decks/actions";
 import type { StorySystemDecks } from "@/components/stories/actions";
@@ -39,14 +40,19 @@ const design = (over: Partial<DesignChoice> = {}): DesignChoice => ({
   ...over,
 });
 
+const spellsDesign = design();
+const lootDesign = design({ idDeckDesign: -2, name: "Loot", version: 1, cardCount: 4 });
+const starsDesign = design({ idDeckDesign: -3, name: "Star charts", systemIds: [-9] });
+
 const systemDecks: StorySystemDecks = {
+  idSystem: -122,
   systemLabel: "Basic D&D",
   designs: [
-    { design: design(), copies: [] },
-    { design: design({ idDeckDesign: -2, name: "Loot", version: 1, cardCount: 4 }), copies: [] },
+    { design: spellsDesign, copies: [] },
+    { design: lootDesign, copies: [] },
   ],
 };
-
+const designs = [spellsDesign, lootDesign, starsDesign];
 const monsters = deck();
 const spells = deck({ idDeck: 2, name: "Basic D&D Spells" });
 
@@ -62,6 +68,33 @@ const sa_deleteDeck = mock.fn(async (_owner: DeckOwner, _idDeck: number) => ({
 let out = 0;
 const sa_cardsOut = mock.fn(async (_owner: DeckOwner, _idDeck: number) => out);
 
+// The deck's sheet has its own test file; here, which deck it was opened
+// on and how, the actions it is given and a change it hands back.
+type SheetProps = {
+  owner: DeckOwner;
+  deck: Deck;
+  detailsOpen: boolean;
+  actions?: (deck: Deck) => ReactNode;
+  onChanged: (deck: Deck) => void;
+  onClose: () => void;
+};
+const sheets: SheetProps[] = [];
+function DeckSheet(props: SheetProps) {
+  const { deck: shown, actions, onChanged, onClose } = props;
+  sheets.push(props);
+  return (
+    <div role="dialog" aria-label={shown.name}>
+      {actions?.(shown)}
+      <button type="button" onClick={() => onChanged({ ...shown, name: "Beasts", cardCount: 5 })}>
+        Rename
+      </button>
+      <button type="button" onClick={onClose}>
+        Close
+      </button>
+    </div>
+  );
+}
+
 let StoryDecks: typeof import("./story-decks").StoryDecks;
 
 describe("StoryDecks", () => {
@@ -69,10 +102,12 @@ describe("StoryDecks", () => {
     mock.module("@/components/decks/actions", {
       namedExports: { sa_listDecks, sa_addDeck, sa_deleteDeck, sa_cardsOut },
     });
+    mock.module("@/components/decks/deck-sheet", { namedExports: { DeckSheet } });
     ({ StoryDecks } = await import("./story-decks"));
   });
 
   beforeEach(() => {
+    sheets.length = 0;
     onServer = [];
     out = 0;
     for (const fn of [sa_listDecks, sa_addDeck, sa_deleteDeck, sa_cardsOut]) fn.mock.resetCalls();
@@ -87,6 +122,7 @@ describe("StoryDecks", () => {
           idStory={4}
           decks={[monsters]}
           systemDecks={systemDecks}
+          designs={designs}
           onImage={false}
           mutedColor="fg.muted"
           {...props}
@@ -95,55 +131,64 @@ describe("StoryDecks", () => {
       </>,
     );
 
-  it("shows the story's decks as tiles, each opening it on the Decks page", async () => {
+  it("shows the story's decks as tiles, each opening it in a sheet with its details folded, and its changes on its tile", async () => {
     renderDecks();
-    await settle();
+    const user = userEvent.setup();
 
     const region = screen.getByRole("region", { name: "Decks" });
-    expect(within(region).getByRole("link", { name: "Open Monsters" })).toHaveAttribute(
-      "href",
-      "/stories/4/decks?deck=1",
-    );
-    expect(within(region).getByRole("link", { name: "Manage decks" })).toHaveAttribute(
-      "href",
-      "/stories/4/decks",
-    );
+    expect(within(region).queryByRole("link")).toBeNull();
+    await user.click(within(region).getByRole("button", { name: "Open Monsters" }));
+    const dialog = await screen.findByRole("dialog", { name: "Monsters" });
+    expect(sheets.at(-1)).toMatchObject({ owner: { idStory: 4 }, detailsOpen: false });
+
+    await user.click(within(dialog).getByRole("button", { name: "Rename" }));
+    const tile = await screen.findByRole("article", { name: "Beasts" });
+    expect(within(tile).getByText("5 cards")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("Add deck offers the system's set alone, copies the one chosen and shows the decks again", async () => {
+  it("Add deck offers a blank deck and every design, the system's set first, then opens the deck it made", async () => {
     onServer = [spells, monsters];
     renderDecks();
     const user = userEvent.setup();
 
     await user.click(screen.getByRole("button", { name: "Add deck" }));
     const dialog = await screen.findByRole("dialog", { name: "Add a deck" });
-    expect(within(dialog).queryByRole("button", { name: /^Blank deck/ })).toBeNull();
-    expect(within(dialog).getByRole("group", { name: "Basic D&D's decks" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /^Blank deck/ })).toBeInTheDocument();
+    const set = within(dialog).getByRole("group", { name: "Basic D&D's decks" });
+    const all = within(dialog).getByRole("group", { name: "All designs" });
+    expect(
+      within(set)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Basic D&D Spells · v3 · 201 cards", "Loot · v1 · 4 cards"]);
+    expect(
+      within(all)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Star charts · v3 · 201 cards"]);
     await user.click(
-      within(dialog).getByRole("button", { name: "Basic D&D Spells · v3 · 201 cards" }),
+      within(set).getByRole("button", { name: "Basic D&D Spells · v3 · 201 cards" }),
     );
 
     await waitFor(() => expect(sa_addDeck.mock.calls[0]?.arguments).toEqual([4, -1]));
     expect(await screen.findByRole("article", { name: "Basic D&D Spells" })).toBeInTheDocument();
     expect(sa_listDecks.mock.calls[0].arguments).toEqual([STORY]);
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByRole("dialog", { name: "Basic D&D Spells" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Add a deck" })).toBeNull();
   });
 
-  it("Add deck is unavailable when the story's system comes with no decks, or it has no system", async () => {
-    const { unmount } = renderDecks({ systemDecks: { systemLabel: "Basic D&D", designs: [] } });
+  it("a story with no system is offered a blank deck and every design", async () => {
+    renderDecks({ systemDecks: { idSystem: null, systemLabel: null, designs: [] } });
     const user = userEvent.setup();
-    const add = screen.getByRole("button", { name: "Add deck" });
-    expect(add).toHaveAttribute("aria-disabled", "true");
-    await user.click(add);
-    expect(screen.queryByRole("dialog", { name: "Add a deck" })).toBeNull();
-    unmount();
 
-    renderDecks({ systemDecks: { systemLabel: null, designs: [] } });
-    await settle();
-    expect(screen.getByRole("button", { name: "Add deck" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+    await user.click(screen.getByRole("button", { name: "Add deck" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a deck" });
+    expect(within(dialog).getByRole("button", { name: /^Blank deck/ })).toBeInTheDocument();
+    expect(
+      within(within(dialog).getByRole("group", { name: "All designs" })).getAllByRole("button"),
+    ).toHaveLength(3);
   });
 
   it("deletes a deck after asking, warning of its cards out, and takes its tile away", async () => {
@@ -161,5 +206,23 @@ describe("StoryDecks", () => {
     await waitFor(() => expect(sa_deleteDeck.mock.callCount()).toBe(1));
     expect(sa_deleteDeck.mock.calls[0].arguments).toEqual([STORY, 1]);
     await waitFor(() => expect(screen.queryByRole("article", { name: "Monsters" })).toBeNull());
+  });
+
+  it("deletes the open deck from its sheet, after asking, then closes the sheet and takes its tile away", async () => {
+    out = 2;
+    renderDecks();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Open Monsters" }));
+    const sheet = await screen.findByRole("dialog", { name: "Monsters" });
+    await user.click(within(sheet).getByRole("button", { name: "Delete deck" }));
+    const popover = await screen.findByRole("dialog", { name: "Delete Monsters?" });
+    await waitFor(() => expect(sa_cardsOut.mock.callCount()).toBeGreaterThan(0));
+    expect(sa_cardsOut.mock.calls[0].arguments).toEqual([STORY, 1]);
+    await user.click(within(popover).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(sa_deleteDeck.mock.calls[0]?.arguments).toEqual([STORY, 1]));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Monsters" })).toBeNull());
+    expect(screen.queryByRole("article", { name: "Monsters" })).toBeNull();
   });
 });

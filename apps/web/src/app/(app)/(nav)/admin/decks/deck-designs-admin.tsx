@@ -1,25 +1,69 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import NextLink from "next/link";
 import { Button, Heading, HStack, Stack, Text } from "@chakra-ui/react";
 import { Plus } from "lucide-react";
+import { DeleteButton } from "@/components/confirm/delete-button";
+import { sa_deleteDeck, type Deck } from "@/components/decks/actions";
+import { DeckSheet } from "@/components/decks/deck-sheet";
 import { DeckDesignsTable, type DesignRow } from "./deck-designs-table";
 
+const DESIGNS = { design: true } as const;
+
+type Props = {
+  initial: DesignRow[];
+  /** The design an address's ?deck= names, opened as the page opens; null for none. */
+  openDeck?: number | null;
+};
+
 /**
- * The body of the administrators' Deck designs page: New deck, which opens
- * an empty design's page, above the table of every design. The rows live
- * here so a deleted design goes at once without reloading the list; a design
- * is made and changed on its own page, which the table's links lead to.
+ * The body of the administrators' Deck designs page: New deck above the
+ * table of every design, and the design opened from either in a sheet over
+ * the page (DeckSheet), its details open: an empty one from New deck, which
+ * stays open on the new design once its details are saved. The rows live
+ * here, so a design made, changed or deleted in the sheet, or deleted from
+ * its row, shows at once without reloading the list. A design an address
+ * names (?deck=<id>, as a system's set links to it) opens as the page does;
+ * closing it takes the ?deck= off the address, so a reload does not open it
+ * again.
  */
-export function DeckDesignsAdmin({ initial }: { initial: DesignRow[] }) {
+export function DeckDesignsAdmin({ initial, openDeck = null }: Props) {
   const [rows, setRows] = useState(initial);
+  // The design open in the sheet, by its id, null for a new one not yet
+  // saved; and which opening it is, so the sheet is not drawn afresh when a
+  // new design's first save gives it an id.
+  const [sheet, setSheet] = useState<{ idDeck: number | null; opening: number } | null>(() =>
+    openDeck !== null && initial.some((row) => row.idDeck === openDeck)
+      ? { idDeck: openDeck, opening: 0 }
+      : null,
+  );
+  const shown = sheet?.idDeck == null ? null : rows.find((row) => row.idDeck === sheet.idDeck);
 
   // Stable, since the table's columns are memoised on it.
   const onDeleted = useCallback(
     (idDeck: number) => setRows((current) => current.filter((row) => row.idDeck !== idDeck)),
     [],
   );
+  const onOpen = useCallback(
+    (idDeck: number | null) =>
+      setSheet((current) => ({ idDeck, opening: (current?.opening ?? 0) + 1 })),
+    [],
+  );
+
+  /** A design's new self in its row, or a new design's row, keeping the sets it is in. */
+  function changed(deck: Deck) {
+    setRows((current) =>
+      current.some((row) => row.idDeck === deck.idDeck)
+        ? current.map((row) => (row.idDeck === deck.idDeck ? { ...deck, sets: row.sets } : row))
+        : [...current, { ...deck, sets: [] }],
+    );
+    setSheet((current) => current && { ...current, idDeck: deck.idDeck });
+  }
+
+  function close() {
+    setSheet(null);
+    if (window.location.search) window.history.replaceState(null, "", window.location.pathname);
+  }
 
   return (
     <Stack gap="6">
@@ -31,14 +75,40 @@ export function DeckDesignsAdmin({ initial }: { initial: DesignRow[] }) {
             own copy.
           </Text>
         </Stack>
-        <Button asChild size="sm" flexShrink={0}>
-          <NextLink href="/admin/decks/new">
-            <Plus /> New deck
-          </NextLink>
+        <Button type="button" size="sm" flexShrink={0} onClick={() => onOpen(null)}>
+          <Plus /> New deck
         </Button>
       </HStack>
 
-      <DeckDesignsTable rows={rows} onDeleted={onDeleted} />
+      <DeckDesignsTable rows={rows} onOpen={onOpen} onDeleted={onDeleted} />
+
+      {sheet && (
+        <DeckSheet
+          key={sheet.opening}
+          owner={DESIGNS}
+          deck={shown ?? null}
+          detailsOpen
+          inSets={shown?.sets ?? []}
+          actions={(deck) => (
+            <DeleteButton
+              trigger="button"
+              thing={deck.name}
+              label="Delete deck"
+              portalled={false}
+              onDelete={() => sa_deleteDeck(DESIGNS, deck.idDeck)}
+              onDeleted={() => {
+                onDeleted(deck.idDeck);
+                close();
+              }}
+            >
+              {deck.name} and all of its cards will be deleted. Stories that copied it keep their
+              copies. This cannot be undone.
+            </DeleteButton>
+          )}
+          onChanged={changed}
+          onClose={close}
+        />
+      )}
     </Stack>
   );
 }

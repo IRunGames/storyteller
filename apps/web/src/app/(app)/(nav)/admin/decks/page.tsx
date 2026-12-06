@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { Container } from "@chakra-ui/react";
 import { requireUser } from "@/lib/authorize";
 import { parseRouteId } from "@/lib/route-ids";
@@ -18,8 +18,8 @@ export const metadata: Metadata = {
 // made (its system's set) or from Add a deck, so a change here reaches no
 // story. Administrators only, gated as the system pages are. The page is the
 // table of every design, each with the systems whose sets hold it; a design
-// is made and edited on its own page (new/, [id]/). ?deck=<id>, the address
-// a design had before it had a page of its own, goes to that page.
+// is made and edited in a sheet over it (DeckDesignsAdmin). ?deck=<id>, as a
+// system's set links to a design, opens that design's sheet with the page.
 export default async function DeckDesignsPage({
   searchParams,
 }: {
@@ -30,7 +30,6 @@ export default async function DeckDesignsPage({
 
   const { deck } = await searchParams;
   const named = deck === undefined ? null : parseRouteId(deck);
-  if (named !== null) redirect(`/admin/decks/${named}`);
 
   const [decks, designs, systems] = await Promise.all([
     sa_listDecks({ design: true }),
@@ -41,7 +40,10 @@ export default async function DeckDesignsPage({
 
   return (
     <Container maxW="7xl" py="8">
-      <DeckDesignsAdmin initial={decks.map((one) => ({ ...one, sets: sets[one.idDeck] ?? [] }))} />
+      <DeckDesignsAdmin
+        initial={decks.map((one) => ({ ...one, sets: sets[one.idDeck] ?? [] }))}
+        openDeck={named}
+      />
     </Container>
   );
 }

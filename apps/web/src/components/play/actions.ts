@@ -7,7 +7,12 @@ import { db, schema } from "@/db";
 import { attachmentUrl } from "@/db/attachment-url";
 import { hasOpenSession } from "@/db/open-session";
 import { atTableCount, waitingCount } from "@/db/session-player-counts";
-import { currentScene, sceneItems } from "@/db/scene-items";
+import {
+  currentScene,
+  playerPillPictures,
+  sceneItems,
+  type PlayerPillPicture,
+} from "@/db/scene-items";
 import { storyTemplate } from "@/db/stat-block-systems";
 import { appendActivityLog } from "@/db/activity-log";
 import { writableScene } from "@/db/story-access";
@@ -389,6 +394,48 @@ export async function sa_getPlayScene(idStory: number): Promise<PlayScene | null
       sceneElement: toPublicSceneElement(row.link, template),
     })),
   };
+}
+
+/**
+ * The pictures a link's pill on the players' table moves between in its
+ * full-size preview, while the storyteller shows the players the element's
+ * info (scene_elements.show_info): the link's for this scene and the
+ * element's own, each marked with which, as the players see them, fog and
+ * all (playerPillPictures). Only for a link in
+ * the scene being played that the table shows (not INVISIBLE); for anything
+ * else, and for a link whose info is not shown, none. The storyteller
+ * looking on is held to the same, to see what the players see. A guest at
+ * the table is given them too, as the pill is theirs as well.
+ */
+export async function sa_getPlayPillPictures(
+  idStory: number,
+  idSceneElement: number,
+): Promise<PlayerPillPicture[]> {
+  const user = await requireUser();
+  const story = await loadPlayStory(user.id, idStory);
+  const link = idSchema.safeParse(idSceneElement);
+  if (!story || !link.success) return [];
+
+  const current = await currentScene(story.idStory);
+  if (current?.idStoryScene == null) return [];
+  const [row] = await db
+    .select({
+      idElement: sceneElements.idElement,
+      status: sceneElements.status,
+      showInfo: sceneElements.showInfo,
+    })
+    .from(sceneElements)
+    .innerJoin(elements, eq(elements.idElement, sceneElements.idElement))
+    .where(
+      and(
+        eq(sceneElements.idSceneElement, link.data),
+        eq(sceneElements.idStoryScene, current.idStoryScene),
+        eq(elements.idStory, story.idStory),
+      ),
+    )
+    .limit(1);
+  if (!row || row.status === SCENE_ELEMENT_HIDDEN || !row.showInfo) return [];
+  return playerPillPictures(link.data, row.idElement);
 }
 
 /**

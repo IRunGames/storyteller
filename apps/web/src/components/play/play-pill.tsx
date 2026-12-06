@@ -9,10 +9,13 @@ import {
   SCENE_ELEMENT_TAPPED,
   type SceneItem,
 } from "@/lib/scene-elements";
-import { sa_untapPlaySceneElement } from "@/components/play/actions";
+import { sa_getPlayPillPictures, sa_untapPlaySceneElement } from "@/components/play/actions";
 import { useOptimisticAction } from "@/hooks/use-optimistic-action";
 import { ScenePictureControls } from "@/components/annotations/scene-picture-controls";
-import { AttachmentPreview } from "@/components/uploads/attachment-preview";
+import {
+  PillPicturePreview,
+  type PillPicture,
+} from "@/components/table-shell/pill-picture-preview";
 import { OverflowTooltip } from "@/components/popovers/overflow-tooltip";
 import { PlayInfoPopover } from "@/components/table-shell/play-info-popover";
 import { PlayUntapButton } from "./play-untap-button";
@@ -168,14 +171,18 @@ export function PlayPill({
         ))}
       {item.imageUrl && (
         <Box boxSize="12" flexShrink="0" rounded="sm" overflow="hidden">
-          <AttachmentPreview
+          <PillPicturePreview
             url={item.imageUrl}
             label={item.label}
-            tags={[]}
-            isCover={false}
-            showTags={false}
             fogCovered={item.fogCovered === true}
             fogActive={item.fogActive === true}
+            // The element's other pictures go with its info: while the
+            // storyteller keeps that back, the pill's picture is all.
+            readPictures={
+              showInfo && item.idSceneElement != null
+                ? () => readPlayPillPictures(idStory, idSceneElement)
+                : undefined
+            }
             actions={
               canAnnotate && item.idSceneElement != null ? (
                 <ScenePictureControls
@@ -268,4 +275,21 @@ function PlayLinkButton({ label, link }: { label: string; link: NonNullable<Scen
       </Portal>
     </Tooltip.Root>
   );
+}
+
+/**
+ * The pictures behind a players' pill's picture, as the players see them
+ * (sa_getPlayPillPictures). The players are not given the files' names, so
+ * each is called by its place among them.
+ */
+async function readPlayPillPictures(
+  idStory: number,
+  idSceneElement: number,
+): Promise<PillPicture[]> {
+  const pictures = await sa_getPlayPillPictures(idStory, idSceneElement);
+  return pictures.map((picture, index) => ({
+    ...picture,
+    label: `Picture ${index + 1}`,
+    fogActive: false,
+  }));
 }

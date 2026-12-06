@@ -338,9 +338,10 @@ engineering skills consume this file.
   directly, the stat blocks it needs, card types, cards, version and last
   edited. Kept by administrators
   under Admin → Decks, a table of every design to search and sort, each row
-  opening the design's own page (`/admin/decks/[id]`, or `/admin/decks/new`
-  for New deck): its details in a card at the top, its settings beside its
-  card types, and its cards under them. It belongs to no system and no story,
+  (and New deck) opening the design in a full-page sheet over the table:
+  its details in a card at the top, open, its settings beside its card
+  types, and its cards under them. `/admin/decks?deck=<id>` opens a
+  design's sheet with the page, as a system's set links to it. It belongs to no system and no story,
   and is never dealt from. A story plays with its own copy of one. An
   administrator's edit to a design changes no story's deck.
 - **Card design**: one card of a deck design (a `card_designs` row). Called a
@@ -352,9 +353,9 @@ engineering skills consume this file.
   it, from the system's decks on the story's Edit story page; taking a design
   out of the set leaves the copies already made.
 - **Deck**: one of a story's decks (`decks`), a copy of a deck design or made
-  from nothing, kept by the story's storyteller on `/stories/[id]/decks`, and
-  shown as tiles in the Decks card on the story's page, where Add deck copies
-  a design of the story's system's set and each tile opens its deck. It
+  from nothing, kept by the story's storyteller in the Decks card on the
+  story's page, as tiles, where Add deck copies a design and each tile opens
+  its deck in the same full-page sheet as a design's, its details folded. It
   has a design's fields, plus the design and the design's version it was
   copied from (or last updated to), and the storyteller may change any of it.
   A Supply is dealt from without running out, or until its copies do; a

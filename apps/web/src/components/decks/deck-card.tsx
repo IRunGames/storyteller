@@ -3,6 +3,7 @@ import NextLink from "next/link";
 import {
   Badge,
   Box,
+  chakra,
   Grid,
   Heading,
   HStack,
@@ -32,20 +33,24 @@ function cardCount(count: number): string {
  * its kind (and, for a Supply whose spent cards go straight back, that),
  * its description, how many of its cards carry each card type, how its
  * cards are ordered and how many it has, and its version. With
- * `href` the whole card is a link there; without, it only shows. Decks have
- * no picture, so the card is a plain tile where a story's has its cover.
+ * `href` the whole card is a link there, and with `onOpen` the whole card is
+ * a button that calls it; with neither, it only shows. Decks have no
+ * picture, so the card is a plain tile where a story's has its cover.
  * `action` sits in the corner by the name, raised above the link that
  * covers the card so a press on it is its own and not the link's.
  */
 export function DeckCard({
   deck,
   href,
+  onOpen,
   action,
 }: {
   deck: Deck;
   href?: string;
+  onOpen?: () => void;
   action?: ReactNode;
 }) {
+  const opens = href !== undefined || onOpen !== undefined;
   return (
     // The tile's shape is its least size: its overflow left visible and its
     // content at least its height (minH, not h), a deck whose description
@@ -62,14 +67,26 @@ export function DeckCard({
       aspectRatio={{ base: 5 / 3, md: 4 / 3 }}
       bg="gray.700"
       color="white"
-      _hover={href ? { boxShadow: "lg" } : undefined}
+      _hover={opens ? { boxShadow: "lg" } : undefined}
       transition="box-shadow 0.15s"
     >
       <Stack minH="full" p="4" gap="2">
-        {href && (
+        {href !== undefined ? (
           <LinkOverlay asChild>
             <NextLink href={href} aria-label={`Open ${deck.name}`} />
           </LinkOverlay>
+        ) : (
+          onOpen && (
+            // The link's overlay on a button: it covers the card the same way.
+            <LinkOverlay asChild>
+              <chakra.button
+                type="button"
+                aria-label={`Open ${deck.name}`}
+                cursor="pointer"
+                onClick={onOpen}
+              />
+            </LinkOverlay>
+          )
         )}
         <HStack gap="2" align="start">
           <Box flexShrink={0} pt="1" color="whiteAlpha.800">
@@ -153,16 +170,18 @@ export function DeckCard({
  * rather than 20rem: auto-fill counts columns at their widest, and at 20rem
  * a story page's Decks section (about 38rem) holds one column, so its decks
  * stood one under another instead of two by two. `hrefFor` says where each
- * card goes; left out, the cards only show. `actionFor` gives a card its
- * corner action (DeckCard).
+ * card goes, or `onOpen` what pressing one does; left out, the cards only
+ * show. `actionFor` gives a card its corner action (DeckCard).
  */
 export function DeckCardGrid({
   decks,
   hrefFor,
+  onOpen,
   actionFor,
 }: {
   decks: Deck[];
   hrefFor?: (deck: Deck) => string;
+  onOpen?: (deck: Deck) => void;
   actionFor?: (deck: Deck) => ReactNode;
 }) {
   return (
@@ -175,7 +194,13 @@ export function DeckCardGrid({
       gap="4"
     >
       {decks.map((deck) => (
-        <DeckCard key={deck.idDeck} deck={deck} href={hrefFor?.(deck)} action={actionFor?.(deck)} />
+        <DeckCard
+          key={deck.idDeck}
+          deck={deck}
+          href={hrefFor?.(deck)}
+          onOpen={onOpen && (() => onOpen(deck))}
+          action={actionFor?.(deck)}
+        />
       ))}
     </Grid>
   );

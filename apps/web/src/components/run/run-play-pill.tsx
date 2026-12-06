@@ -15,6 +15,7 @@ import {
   SCENE_ELEMENT_TAPPED,
   withShowing,
   type ElementShowing,
+  type PictureUp,
   type SceneItem,
   type SceneElementStatus,
 } from "@/lib/scene-elements";
@@ -29,14 +30,16 @@ import { useSceneItemsContext } from "@/components/table-shell/scene-items-conte
 import { CHANGE_FAILED } from "@/lib/messages";
 import { OverflowTooltip } from "@/components/popovers/overflow-tooltip";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
-import { AttachmentPreview } from "@/components/uploads/attachment-preview";
+import { PillPicturePreview } from "@/components/table-shell/pill-picture-preview";
 import { RunElementImagePopover } from "./run-element-image-popover";
+import { readPillPictures } from "./run-pictures";
 import { RunElementPanel } from "./run-element-panel";
 import { ElementStatBlocks } from "@/components/stat-blocks/stat-block-view";
 import { RunInfoToggle } from "./run-info-toggle";
 import { RunPictureTack } from "./run-picture-tack";
 import { ScenePictureControls } from "@/components/annotations/scene-picture-controls";
 import { FogMark } from "./run-fog-mark";
+import { RunPictureCount } from "./run-picture-count";
 import type { PictureState } from "@/lib/annotations";
 import { RunSceneStatusMenu } from "./run-scene-status-menu";
 import { HealthDrop } from "@/components/table-shell/health-drop";
@@ -52,18 +55,21 @@ type Props = {
   /** Every stack of the scene, in order, which the panel's stacks menu offers. */
   sceneStacks: string[];
   /**
-   * Whether this is the picture the storyteller last put up on the players'
-   * table, which the thumbnail's glow and tack show. The table's state, not
-   * the item's: a pulse is not written anywhere (sa_pulseSceneElement), and
-   * one picture is up at a time, so the table keeps the one key.
+   * Which of this pill's pictures the storyteller last put up on the
+   * players' table, if one is: the thumbnail's glow and tack show it, and
+   * the pin in the full-size preview while that picture is shown. The
+   * table's state, not the item's: a pulse is not written anywhere
+   * (sa_pulseSceneElement), and one picture is up at a time, so the table
+   * keeps the one.
    */
-  pictureUp?: boolean;
+  pictureUp?: PictureUp | null;
   /**
-   * The tack was pressed: this picture goes up (true) or comes down, or goes
-   * back after a refusal. Left out where there is no table to put it up on,
-   * such as a scene's edit page, and the thumbnail then has no tack.
+   * The tack or the pin was pressed: one of the pill's pictures goes up, or
+   * what is up comes down (null), or goes back after a refusal. Left out
+   * where there is no table to put it up on, such as a scene's edit page,
+   * and the pill then has neither.
    */
-  onPictureUpChange?: (key: string, up: boolean) => void;
+  onPictureUpChange?: (key: string, up: PictureUp | null) => void;
   /**
    * The scene is complete: the pill is there to read. Its name is plain,
    * its info toggle only says which way it is, it has no status menu, tack
@@ -107,7 +113,10 @@ function withPicture(item: SceneItem, picture: PictureState): SceneItem {
  * (RunPictureTack) that puts the picture up full size on the players' table
  * and takes it down, a pulse over the story's topic rather than anything
  * written, with the theme's second highlight glowing round the thumbnail
- * while it is up. It shows its scene status: hidden
+ * while it is up; and, with more than one picture between the link and the
+ * element, how many (RunPictureCount), which its full-size preview moves
+ * between, with a pin that puts whichever it shows up. It shows its scene
+ * status: hidden
  * from the players (INVISIBLE) with the theme's highlight round it as a
  * border and a glow, tapped (TAPPED) a shade dimmer, switched off (DISABLED)
  * in grey italics; the menu's icon says which either way. It has no ✕:
@@ -121,7 +130,7 @@ export function RunPlayPill({
   item,
   stackTag,
   sceneStacks,
-  pictureUp = false,
+  pictureUp = null,
   onPictureUpChange,
   locked = false,
 }: Props) {
@@ -156,20 +165,35 @@ export function RunPlayPill({
   // Every change to the link is shown at once and goes back if the action
   // refuses (useOptimisticAction); the table owns the item, so each tells
   // the play space what to show rather than keeping a copy here.
-  const [, chooseImage] = useOptimisticAction(
-    pictureUp,
+  // What of this pill is up on the players' table: the picture it shows
+  // (idAttachment null) or another of the element's, from the preview's pin.
+  const up = pictureUp?.key === item.key ? pictureUp : null;
+  const [, chooseUp] = useOptimisticAction<PictureUp | null>(
+    up,
     (next) =>
-      sa_pulseSceneElement(idStory, ...linkIds(), {
-        action: next ? "preview.open" : "preview.close",
-      }),
+      sa_pulseSceneElement(
+        idStory,
+        ...linkIds(),
+        !next
+          ? { action: "preview.close" }
+          : next.idAttachment === null
+            ? { action: "preview.open" }
+            : { action: "preview.open", idAttachment: next.idAttachment },
+      ),
     {
-      onShow: (up) => onPictureUpChange?.(item.key, up),
+      onShow: (shown) => onPictureUpChange?.(item.key, shown),
       failed: "That could not be sent. Try again.",
     },
   );
+  // The tack: the pill's picture goes up, or whatever of it is up comes down.
   function toggleImage() {
     if (!link || !onPictureUpChange) return;
-    chooseImage(!pictureUp);
+    chooseUp(up ? null : { key: item.key, idAttachment: null });
+  }
+  // The pin over the preview: the picture shown goes up, or comes down if it is the one up.
+  function togglePinned(idAttachment: number | null) {
+    if (!link || !onPictureUpChange) return;
+    chooseUp(up?.idAttachment === idAttachment ? null : { key: item.key, idAttachment });
   }
 
   const [, chooseStatus] = useOptimisticAction<string>(
@@ -234,10 +258,11 @@ export function RunPlayPill({
           </HStack>
         )}
         {item.imageUrl ? (
-          // Pressed, the picture opens full size, as an attachment's does in
-          // the library; its tags are the attachment's, not the element's, so
-          // the preview leaves them out, and offers the picture's annotation
-          // controls in their place. The fog mark says it is annotated, and
+          // Pressed, the picture opens full size, with the element's other
+          // pictures to move to (PillPicturePreview); its tags are the
+          // attachment's, not the element's, so the preview leaves them out,
+          // and offers the picture's annotation controls in their place. The
+          // fog mark says it is annotated, and
           // a note over the picture says when the players see none of it.
           // The frame round it carries the glow and the tack: the tack sits
           // past the corner, which the picture's own overflow clip would cut
@@ -245,20 +270,30 @@ export function RunPlayPill({
           <Box
             position="relative"
             flexShrink="0"
-            boxSize="12"
+            boxSize="14"
             rounded="sm"
-            boxShadow={pictureUp ? "0 0 10px 2px var(--chakra-colors-run-picture-up)" : undefined}
-            data-picture-up={pictureUp}
+            boxShadow={up ? "0 0 10px 2px var(--chakra-colors-run-picture-up)" : undefined}
+            data-picture-up={up !== null}
           >
-            <Box boxSize="12" rounded="sm" overflow="hidden">
-              <AttachmentPreview
+            <Box boxSize="14" rounded="sm" overflow="hidden">
+              <PillPicturePreview
                 url={item.imageUrl}
                 label={item.label}
-                tags={[]}
-                isCover={false}
-                showTags={false}
                 fogCovered={item.fogCovered === true}
                 fogActive={item.fogActive === true}
+                readPictures={() => readPillPictures(item.idSceneElement, elementIdOf(item))}
+                pin={
+                  live && onPictureUpChange
+                    ? (idAttachment) => (
+                        <RunPictureTack
+                          label={item.label}
+                          pictureUp={up !== null && up.idAttachment === idAttachment}
+                          onToggle={() => togglePinned(idAttachment)}
+                          inPreview
+                        />
+                      )
+                    : undefined
+                }
                 actions={
                   item.idSceneElement != null ? (
                     <ScenePictureControls
@@ -274,8 +309,11 @@ export function RunPlayPill({
               />
             </Box>
             {item.annotated && <FogMark />}
+            {item.pictureCounts && (
+              <RunPictureCount count={item.pictureCounts.scene + item.pictureCounts.element} />
+            )}
             {live && onPictureUpChange && (
-              <RunPictureTack label={item.label} pictureUp={pictureUp} onToggle={toggleImage} />
+              <RunPictureTack label={item.label} pictureUp={up !== null} onToggle={toggleImage} />
             )}
           </Box>
         ) : (
