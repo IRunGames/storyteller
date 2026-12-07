@@ -21,12 +21,21 @@ export const maxDuration = 60;
 // One story, behind a card's title. requireSession() here rather than
 // trusting the group layout; see lib/require-session.ts for why. Every action
 // re-checks the user against the database before touching data.
-export default async function StoryPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function StoryPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ deck?: string }>;
+}) {
   await requireSession();
 
   const { id } = await params;
   const idStory = parseRouteId(id);
   if (idStory === null) notFound();
+  // ?deck=<id>: the deck open in its sheet, which the Decks section keeps in the address.
+  const { deck } = await searchParams;
+  const openDeck = deck === undefined ? null : parseRouteId(deck);
 
   const [story, players, sessions, sessionStatusOptions, statBlock, decks, deckChoices] =
     await Promise.all([
@@ -59,6 +68,7 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
       decks={decks}
       systemDecks={deckChoices.systemDecks}
       designs={deckChoices.designs}
+      openDeck={openDeck}
     />
   );
 }

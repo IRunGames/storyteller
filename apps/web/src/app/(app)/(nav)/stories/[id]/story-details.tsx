@@ -38,6 +38,8 @@ type Props = {
   systemDecks: StorySystemDecks | null;
   /** Every design, which the Decks section's Add deck offers; empty for anyone but the storyteller. */
   designs: DesignChoice[];
+  /** The deck an address's ?deck= names, which the Decks section opens with the page; null for none. */
+  openDeck?: number | null;
 };
 
 // The story page's body: the cover as a full-bleed backdrop when there is one,
@@ -54,6 +56,7 @@ export function StoryDetails({
   decks,
   systemDecks,
   designs,
+  openDeck = null,
 }: Props) {
   const playersId = useId();
   const sessionsId = useId();
@@ -179,6 +182,7 @@ export function StoryDetails({
             decks={decks}
             systemDecks={systemDecks}
             designs={designs}
+            openDeck={openDeck}
             onImage={!!story.imageUrl}
             mutedColor={mutedColor}
           />

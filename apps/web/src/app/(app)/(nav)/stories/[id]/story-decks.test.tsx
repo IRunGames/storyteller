@@ -110,6 +110,7 @@ describe("StoryDecks", () => {
     sheets.length = 0;
     onServer = [];
     out = 0;
+    window.history.replaceState(null, "", "/stories/4");
     for (const fn of [sa_listDecks, sa_addDeck, sa_deleteDeck, sa_cardsOut]) fn.mock.resetCalls();
   });
 
@@ -189,6 +190,31 @@ describe("StoryDecks", () => {
     expect(
       within(within(dialog).getByRole("group", { name: "All designs" })).getAllByRole("button"),
     ).toHaveLength(3);
+  });
+
+  it("keeps the open deck in the address, and takes it off when the sheet closes", async () => {
+    renderDecks();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Open Monsters" }));
+    await screen.findByRole("dialog", { name: "Monsters" });
+    expect(window.location.search).toBe("?deck=1");
+
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(window.location.search).toBe(""));
+  });
+
+  it("opens the deck a ?deck= address names, and nothing for one that is not the story's", async () => {
+    window.history.replaceState(null, "", "/stories/4?deck=1");
+    const { unmount } = renderDecks({ openDeck: 1 });
+    expect(await screen.findByRole("dialog", { name: "Monsters" })).toBeInTheDocument();
+    expect(window.location.search).toBe("?deck=1");
+    unmount();
+
+    window.history.replaceState(null, "", "/stories/4?deck=99");
+    renderDecks({ openDeck: 99 });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(window.location.search).toBe(""));
   });
 
   it("deletes a deck after asking, warning of its cards out, and takes its tile away", async () => {

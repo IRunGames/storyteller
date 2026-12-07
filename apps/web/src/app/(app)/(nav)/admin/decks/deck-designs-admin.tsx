@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button, Heading, HStack, Stack, Text } from "@chakra-ui/react";
 import { Plus } from "lucide-react";
 import { DeleteButton } from "@/components/confirm/delete-button";
 import { sa_deleteDeck, type Deck } from "@/components/decks/actions";
+import { showDeckInAddress } from "@/components/decks/deck-address";
 import { DeckSheet } from "@/components/decks/deck-sheet";
 import { DeckDesignsTable, type DesignRow } from "./deck-designs-table";
 
@@ -22,10 +23,11 @@ type Props = {
  * the page (DeckSheet), its details open: an empty one from New deck, which
  * stays open on the new design once its details are saved. The rows live
  * here, so a design made, changed or deleted in the sheet, or deleted from
- * its row, shows at once without reloading the list. A design an address
- * names (?deck=<id>, as a system's set links to it) opens as the page does;
- * closing it takes the ?deck= off the address, so a reload does not open it
- * again.
+ * its row, shows at once without reloading the list. The open design is
+ * kept in the address (?deck=<id>, showDeckInAddress), a new one once its
+ * first save gives it an id, so a reload or a link (a system's set links to
+ * its designs so) opens it as the page does; closing it takes the ?deck=
+ * off again.
  */
 export function DeckDesignsAdmin({ initial, openDeck = null }: Props) {
   const [rows, setRows] = useState(initial);
@@ -38,6 +40,9 @@ export function DeckDesignsAdmin({ initial, openDeck = null }: Props) {
       : null,
   );
   const shown = sheet?.idDeck == null ? null : rows.find((row) => row.idDeck === sheet.idDeck);
+  // The address follows the sheet; one that named no design loses its ?deck=.
+  const shownId = shown?.idDeck ?? null;
+  useEffect(() => showDeckInAddress(shownId), [shownId]);
 
   // Stable, since the table's columns are memoised on it.
   const onDeleted = useCallback(
@@ -60,10 +65,7 @@ export function DeckDesignsAdmin({ initial, openDeck = null }: Props) {
     setSheet((current) => current && { ...current, idDeck: deck.idDeck });
   }
 
-  function close() {
-    setSheet(null);
-    if (window.location.search) window.history.replaceState(null, "", window.location.pathname);
-  }
+  const close = () => setSheet(null);
 
   return (
     <Stack gap="6">

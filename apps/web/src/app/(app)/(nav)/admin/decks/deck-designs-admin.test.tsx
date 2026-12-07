@@ -177,10 +177,13 @@ describe("DeckDesignsAdmin", () => {
     await u.click(screen.getByRole("button", { name: "New deck" }));
     const sheet = await screen.findByRole("dialog", { name: "New deck" });
     expect(sheets.at(-1)).toMatchObject({ deck: null, detailsOpen: true });
+    // Nothing to name in the address until it is saved.
+    expect(window.location.search).toBe("");
 
     await u.click(within(sheet).getByRole("button", { name: "Save" }));
     expect(names()).toContain("Treasure");
     expect(await screen.findByRole("dialog", { name: "Treasure" })).toBeInTheDocument();
+    await waitFor(() => expect(window.location.search).toBe("?deck=9"));
     expect(sheets.at(-1)?.deck).toMatchObject({ idDeck: 9 });
     // The same sheet, not one drawn afresh.
     expect(mounts).toBe(1);
@@ -222,10 +225,25 @@ describe("DeckDesignsAdmin", () => {
     expect(window.location.search).toBe("");
   });
 
-  it("opens nothing for a ?deck= that names no design", async () => {
+  it("opens nothing for a ?deck= that names no design, and takes it off the address", async () => {
     cleanup();
+    window.history.replaceState(null, "", "/admin/decks?deck=99");
     await renderAdmin({}, 99);
     expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(window.location.search).toBe(""));
+  });
+
+  it("keeps the open design in the address, leaving the rest of it alone", async () => {
+    window.history.replaceState(null, "", "/admin/decks?tab=all#top");
+    const u = userEvent.setup();
+    await u.click(within(rowOf("Loot")).getByRole("button", { name: "Loot" }));
+    const sheet = await screen.findByRole("dialog", { name: "Loot" });
+    expect(`${window.location.search}${window.location.hash}`).toBe("?tab=all&deck=2#top");
+
+    await u.click(within(sheet).getByRole("button", { name: "Close" }));
+    await waitFor(() =>
+      expect(`${window.location.search}${window.location.hash}`).toBe("?tab=all#top"),
+    );
   });
 
   it("shows each design's kind, cards, sets and version", () => {

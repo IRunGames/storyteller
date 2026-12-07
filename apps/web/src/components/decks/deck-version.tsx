@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { Text } from "@chakra-ui/react";
 import { LocalDate } from "@/components/dates/local-date";
 import type { Deck, DeckSource } from "./actions";
@@ -27,16 +27,9 @@ export const designMoved = (source: DeckSource) =>
 /**
  * Where a story's copy came from: "Copied from Basic D&D Spells v3", with
  * "· the design is now v5" once the design has been saved since, or "Copied
- * from a deleted design" once it is gone. The words are the line's own text,
- * so the line reads as one sentence; `children` follow them, the place for
- * what acts on the copy from its design, which a deleted design has nothing
- * left to offer.
+ * from a deleted design" once it is gone.
  */
-export function DeckSourceLine({
-  source,
-  children,
-  ...text
-}: { source: DeckSource; children?: ReactNode } & TextProps) {
+export function DeckSourceLine({ source, ...text }: { source: DeckSource } & TextProps) {
   if (source.idDeckDesign === null || source.name === null || source.currentVersion === null) {
     return <Text {...text}>Copied from a deleted design</Text>;
   }
@@ -44,7 +37,6 @@ export function DeckSourceLine({
     <Text {...text}>
       Copied from {source.name} v{source.copiedVersion}
       {designMoved(source) && ` · the design is now v${source.currentVersion}`}
-      {children}
     </Text>
   );
 }

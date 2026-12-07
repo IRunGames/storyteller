@@ -48,7 +48,7 @@ type Props = {
  * copy came from or which systems' sets hold a design, and its version; at
  * the line's end, a story's copy's Update (once its design has moved on) and
  * Reset deck, then `actions`. Under that, its details in a card that folds
- * (DeckForm as a card: its settings beside its card types and hand
+ * (DeckForm: its settings beside its card types and hand
  * templates), and its cards in a card under that (DeckCards), with a story's
  * deck's piles and description above them. The deck is read again once its
  * details or card types are saved, it is reset or updated, which its
@@ -165,7 +165,6 @@ export function DeckSheet({
                 <Stack gap="6" pb="8">
                   {(deck?.canEdit ?? true) && (
                     <DeckForm
-                      variant="card"
                       defaultOpen={detailsOpen}
                       owner={owner}
                       deck={deck ?? undefined}
@@ -184,9 +183,7 @@ export function DeckSheet({
                           owner={owner}
                           idDeck={deck.idDeck}
                           refresh={refresh}
-                          deckLines={false}
                           description={!isDesign}
-                          pilesReset={false}
                           onLoaded={(loaded) => {
                             setDeck(loaded.deck);
                             setKeys(propertyKeys(loaded.cards));

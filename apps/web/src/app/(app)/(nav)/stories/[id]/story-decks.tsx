@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Button, Heading, HStack, Text } from "@chakra-ui/react";
 import { Plus } from "lucide-react";
 import { FormError } from "@/components/forms/form-error";
@@ -12,6 +12,7 @@ import {
   type DesignChoice,
 } from "@/components/decks/actions";
 import { AddDeckDialog } from "@/components/decks/add-deck-dialog";
+import { showDeckInAddress } from "@/components/decks/deck-address";
 import { DeckCardGrid } from "@/components/decks/deck-card";
 import { DeckSheet } from "@/components/decks/deck-sheet";
 import { DeleteWithWarning } from "@/components/decks/delete-with-warning";
@@ -30,6 +31,8 @@ type Props = {
   systemDecks: StorySystemDecks | null;
   /** Every design, which Add deck offers. */
   designs: DesignChoice[];
+  /** The deck an address's ?deck= names, opened as the page opens; null for none. */
+  openDeck?: number | null;
   /** True when the page has a cover behind it (PageCard). */
   onImage: boolean;
   /** The secondary text's colour, which differs on a cover (StoryPanel). */
@@ -46,23 +49,29 @@ type Props = {
  * makes a blank deck or copies any design, the story's system's set first
  * (AddDeckDialog), and opens the new deck. The decks are held here, so one
  * added, changed or deleted shows at once; after an add they are read
- * again, in their order by name.
+ * again, in their order by name. The open deck is kept in the address
+ * (?deck=<id>, showDeckInAddress), so a reload or a link opens it as the
+ * page does; closing it takes the ?deck= off again.
  */
 export function StoryDecks({
   idStory,
   decks: initial,
   systemDecks,
   designs,
+  openDeck: named = null,
   onImage,
   mutedColor,
 }: Props) {
   const headingId = useId();
   const [decks, setDecks] = useState(initial);
   const [adding, setAdding] = useState(false);
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<number | null>(named);
   const [error, setError] = useState<string | null>(null);
   const owner = { idStory };
   const openDeck = decks.find((deck) => deck.idDeck === openId);
+  // The address follows the sheet; one that named no deck of this story loses its ?deck=.
+  const shownId = openDeck?.idDeck ?? null;
+  useEffect(() => showDeckInAddress(shownId), [shownId]);
 
   async function added(idDeck: number) {
     setError(null);

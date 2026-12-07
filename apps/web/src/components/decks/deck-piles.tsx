@@ -11,23 +11,20 @@ import { sa_getDeckPiles, sa_resetDeck, sa_shuffleDiscardIn } from "./actions";
 type Props = {
   idStory: number;
   idDeck: number;
-  /** Whether Reset deck is here: off where the page has it by the deck's name (DeckSheet). */
-  reset?: boolean;
   /** Raised to have the piles read again: once the deck was reset from outside (DeckSheet). */
   refresh?: number;
-  /** Called after a shuffle or reset has gone through. */
-  onChanged?: () => void;
 };
 
 /**
  * The piles of one deck in one story: what is left in the deck, in hands and
- * in the discard pile, with the two ways to put cards back. Loaded when it
+ * in the discard pile, with Shuffle discard in; Reset deck is by the deck's
+ * name in its sheet (DeckResetButton, DeckSheet). Loaded when it
  * mounts, so the caller keys it by deck and version, and again when `refresh`
- * is raised, showing the last piles until the new ones come; a shuffle or
- * reset shows the piles the server answers with. Shuffle is a toast; a
+ * is raised, showing the last piles until the new ones come; a shuffle
+ * shows the piles the server answers with, and says so in a toast; a
  * refusal stays inline.
  */
-export function DeckPilesBar({ idStory, idDeck, reset = true, refresh = 0, onChanged }: Props) {
+export function DeckPilesBar({ idStory, idDeck, refresh = 0 }: Props) {
   const [piles, setPiles] = useState<DeckPiles | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isBusy, setBusy] = useState(false);
@@ -58,7 +55,6 @@ export function DeckPilesBar({ idStory, idDeck, reset = true, refresh = 0, onCha
       }
       setPiles(result.piles);
       toaster.create({ title: "Discard pile shuffled in.", type: "success" });
-      onChanged?.();
     } catch {
       setError("The discard pile could not be shuffled in. Try again.");
     } finally {
@@ -83,16 +79,6 @@ export function DeckPilesBar({ idStory, idDeck, reset = true, refresh = 0, onCha
         >
           Shuffle discard in
         </Button>
-        {reset && (
-          <DeckResetButton
-            idStory={idStory}
-            idDeck={idDeck}
-            onReset={(next) => {
-              setPiles(next);
-              onChanged?.();
-            }}
-          />
-        )}
       </HStack>
       <FormError message={error} size="sm" />
     </>
@@ -101,8 +87,8 @@ export function DeckPilesBar({ idStory, idDeck, reset = true, refresh = 0, onCha
 
 /**
  * Reset deck: every card of one story's deck back in the deck, asked first
- * in a popover. In the piles' line, or by the deck's name in its sheet
- * (DeckSheet), which reads the piles again once it has gone through.
+ * in a popover. By the deck's name in its sheet (DeckSheet), which reads the
+ * piles again once it has gone through.
  */
 export function DeckResetButton({
   idStory,
