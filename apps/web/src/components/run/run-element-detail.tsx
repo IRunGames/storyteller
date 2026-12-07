@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import {
   Badge,
   DataList,
+  Grid,
   Heading,
   HStack,
   Link,
@@ -34,7 +35,8 @@ import { partBadgeProps, tagList } from "./run-detail-parts";
  * where there is one, as that card's SCENE pill names it. Under it the
  * status is a StatusPill, as the scene's is on its card, which the
  * storyteller can move; the move is reported so the popover holding it
- * keeps up. At the end of that line, as at the end of the scene card's, a
+ * keeps up. The element's kind is a pill in the middle of that line, and at
+ * its end, as at the end of the scene card's, a
  * thumbnail of the element's cover, or a placeholder for none, opens the
  * element's own pictures in a popover (RunPicturesButton,
  * RunElementPictures): its pictures, the cover first, each with its star,
@@ -96,8 +98,7 @@ export function ElementDetailRows({
     // and what its pill in the play space shows by default.
     ["Initial name", element.initialName],
     ["Name", always(element.name)],
-    ["Kind", isElementKind(element.kind) ? ELEMENT_KIND_LABELS[element.kind] : element.kind],
-    ["Title", always(element.title)],
+    ["Title", element.title],
     [
       "Tags",
       <HStack key="tags" gap="1" minW="0">
@@ -112,8 +113,8 @@ export function ElementDetailRows({
         />
       </HStack>,
     ],
-    ["Description", always(element.description)],
-    ["Notes", always(element.notes)],
+    ["Description", element.description],
+    ["Notes", element.notes],
     ["Link", linkCell(element)],
   ];
   // Named as the scene's card above is, so the two parts read apart: what
@@ -123,32 +124,43 @@ export function ElementDetailRows({
       <Badge {...partBadgeProps} data-testid="element-panel-story">
         STORY
       </Badge>
-      <HStack justify="space-between" gap="2">
-        <StatusPill
-          table="elements"
-          id={element.idElement}
-          status={element.status}
-          options={statusOptions}
-          canEdit
-          onChanged={onStatusChange}
-        />
-        <RunPicturesButton
-          label={`Pictures of ${element.name}`}
-          url={element.imageUrl}
-          // Read and set with imageUrl, so the two always speak of one picture.
-          fogCovered={element.picture?.fogCovered === true}
-          coverTestId="story-pictures-cover"
-        >
-          <RunElementPictures
-            idStory={idStory}
-            idStoryScene={idStoryScene}
-            idElement={element.idElement}
-            name={element.name}
-            onCoverChange={onImageChange}
-            onCountChange={onPictureCountChange}
+      {/* The status at the start, the element's kind in the middle, under
+          the STORY pill's word, and the pictures' thumbnail at the end: the
+          two outer columns share the room alike, so the kind stays centred
+          whatever the status says. */}
+      <Grid templateColumns="1fr auto 1fr" alignItems="center" gap="2">
+        <HStack>
+          <StatusPill
+            table="elements"
+            id={element.idElement}
+            status={element.status}
+            options={statusOptions}
+            canEdit
+            onChanged={onStatusChange}
           />
-        </RunPicturesButton>
-      </HStack>
+        </HStack>
+        <Badge size="xs" variant="outline" rounded="full">
+          {isElementKind(element.kind) ? ELEMENT_KIND_LABELS[element.kind] : element.kind}
+        </Badge>
+        <HStack justify="flex-end">
+          <RunPicturesButton
+            label={`Pictures of ${element.name}`}
+            url={element.imageUrl}
+            // Read and set with imageUrl, so the two always speak of one picture.
+            fogCovered={element.picture?.fogCovered === true}
+            coverTestId="story-pictures-cover"
+          >
+            <RunElementPictures
+              idStory={idStory}
+              idStoryScene={idStoryScene}
+              idElement={element.idElement}
+              name={element.name}
+              onCoverChange={onImageChange}
+              onCountChange={onPictureCountChange}
+            />
+          </RunPicturesButton>
+        </HStack>
+      </Grid>
       <DetailSection rows={rows} />
     </Stack>
   );
@@ -171,9 +183,8 @@ export function linkCell(link: ElementLink): ReactNode {
   );
 }
 
-// Name, title, description and notes are always listed, a dash for an empty
-// one, so the storyteller sees what is still to write; the rest only when
-// there is something to say.
+// The name is always listed, a dash for none, so the storyteller sees it is
+// still to write; the rest only when there is something to say.
 function always(value: string | null): ReactNode {
   return value ? (
     value

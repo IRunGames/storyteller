@@ -74,6 +74,8 @@ async function uploadPdfPreview(file: File, userId: string): Promise<string | nu
 type Options = {
   kind: AttachmentKind;
   idExternal: number | null;
+  /** Pictures alone, even into the story's own attachments (see the field's picturesOnly). */
+  picturesOnly?: boolean;
   rows: AttachmentRows;
   /** The field's own error line, for a failure the user has to act on. */
   setFieldError: (message: string | null) => void;
@@ -96,6 +98,7 @@ type Options = {
 export function useAttachmentUploads({
   kind,
   idExternal,
+  picturesOnly = false,
   rows,
   setFieldError,
   setAddError,
@@ -127,9 +130,10 @@ export function useAttachmentUploads({
   // that API is only available to a component that owns the machine
   // instance, not to one merely rendering <FileUpload.Root> as a descendant
   // of itself.
-  // The story's own attachments take a PDF as well, up to its own limit;
-  // every other holder's are pictures (sa_createAttachment holds to it).
-  const takesPdfs = kind === "STORY";
+  // The story's own attachments take a PDF as well, up to its own limit,
+  // unless the caller wants a picture; every other holder's are pictures
+  // (sa_createAttachment holds to it).
+  const takesPdfs = kind === "STORY" && !picturesOnly;
   const fileUpload = useFileUpload({
     accept: takesPdfs ? [...ALLOWED_IMAGE_TYPES, PDF_CONTENT_TYPE] : [...ALLOWED_IMAGE_TYPES],
     maxFileSize: takesPdfs ? MAX_PDF_BYTES : MAX_IMAGE_BYTES,

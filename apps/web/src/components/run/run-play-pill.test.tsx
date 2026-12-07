@@ -676,6 +676,12 @@ describe("RunPlayPill", () => {
     const card = within(popover).getByTestId("scene-card");
     expect(within(card).getByTestId("element-panel-scene")).toHaveTextContent("SCENE");
     expect(within(popover).getByTestId("element-panel-story")).toHaveTextContent("STORY");
+    // The element's kind on the status line, with the pictures' thumbnail,
+    // not among the rows.
+    const storyPictures = within(popover).getByRole("button", { name: "Pictures of Dafydd" });
+    const statusLine = storyPictures.parentElement?.parentElement as HTMLElement;
+    expect(within(statusLine).getByText("Person")).toBeInTheDocument();
+    expect(within(popover).queryByText("Kind")).not.toBeInTheDocument();
     // The history of the element's other scenes, closed, at the bottom.
     expect(within(popover).getByRole("button", { name: "History" })).toHaveAttribute(
       "aria-expanded",
@@ -721,10 +727,12 @@ describe("RunPlayPill", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Pictures in this scene" })).toBeNull(),
     );
-    // Name, title, description and notes are always listed, a dash for none.
+    // The name, title and description it has are listed; it has no notes,
+    // so there is no Notes row.
     expect(within(popover).getByText("Name")).toBeInTheDocument();
-    expect(within(popover).getByText("Notes")).toBeInTheDocument();
-    expect(within(popover).getByText("—")).toBeInTheDocument();
+    expect(within(popover).getByText("Title")).toBeInTheDocument();
+    expect(within(popover).getByText("Description")).toBeInTheDocument();
+    expect(within(popover).queryByText("Notes")).not.toBeInTheDocument();
     expect(sa_getElementDetail.mock.calls[0].arguments).toEqual([-4, 5, -15, 9]);
 
     // Both statuses are pills to move: the scene element's in the scene

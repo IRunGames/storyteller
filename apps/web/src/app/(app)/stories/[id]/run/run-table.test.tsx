@@ -74,6 +74,14 @@ const dafyddDetail: ElementDetail = {
 // The story's attachments, for the library and the pickers. Empty but for
 // the test that picks a picture, which fills it and empties it again.
 let storyAttachments: Attachment[] = [];
+// A link typed under a new element's Upload: the row it makes, finished at once.
+const sa_createAttachment = mock.fn(
+  async (_input: { kind: string; idExternal: number | null; url?: string }) => ({
+    idAttachment: 31,
+    status: "READY",
+    isCover: false,
+  }),
+);
 const sa_listStoryElements = mock.fn(
   async (_id: number, kind: string, _offset: number, _q?: string, _s?: string[], _sort?: string) =>
     kind === "PERSON" ? people : [],
@@ -301,6 +309,7 @@ describe("RunTable", () => {
         sa_listStoryResources: async () => [],
         sa_listAttachments: async (kind: string) => (kind === "STORY" ? storyAttachments : []),
         sa_searchAttachments: async () => [],
+        sa_createAttachment,
         sa_moveStoryAttachmentToSceneCover: mock.fn(),
         sa_moveStoryAttachmentsToScene: mock.fn(),
         sa_moveSceneAttachmentsToStory: mock.fn(),
@@ -404,6 +413,7 @@ describe("RunTable", () => {
     sa_setSceneStacks.mock.resetCalls();
     sa_setRowStatus.mock.resetCalls();
     sa_createSceneElement.mock.resetCalls();
+    sa_createAttachment.mock.resetCalls();
     sa_getStoryChannel.mock.resetCalls();
     connect.mock.resetCalls();
   });
@@ -1340,6 +1350,41 @@ describe("RunTable", () => {
     } finally {
       storyAttachments = [];
     }
+  });
+
+  it("uploads a new element's picture from its form, into the story's attachments", async () => {
+    const u = userEvent.setup();
+    renderTable({}, kildealg, { scene, tags: ["scene"], coverUrl: null, inPlay: [] });
+
+    const sceneStack = screen.getByRole("region", { name: "scene" });
+    await u.click(within(sceneStack).getByRole("button", { name: "New element in scene" }));
+    const popover = await screen.findByRole("dialog", { name: "New element in scene" });
+    await within(popover).findByRole("button", { name: "In this scene: Ready" });
+    const sceneBox = within(popover).getByTestId("scene-element-fields");
+    await u.click(within(sceneBox).getByRole("button", { name: "Add picture" }));
+    await u.click(within(sceneBox).getByRole("button", { name: "Upload a picture" }));
+    await u.type(within(sceneBox).getByRole("textbox", { name: "Link" }), "https://x.test/31.png");
+    await u.click(within(sceneBox).getByRole("button", { name: "Add link" }));
+
+    // The element is not made yet, so the picture goes into the story's own
+    // attachments, and the form holds it as the scene's picture.
+    expect(sa_createAttachment.mock.calls[0].arguments[0]).toMatchObject({
+      kind: "STORY",
+      idExternal: -4,
+      url: "https://x.test/31.png",
+    });
+    expect(await within(sceneBox).findByText("31.png")).toBeInTheDocument();
+    expect(within(sceneBox).getByRole("button", { name: "Remove picture" })).toBeInTheDocument();
+    expect(sa_createSceneElement.mock.callCount()).toBe(0);
+
+    await u.type(within(popover).getByRole("textbox", { name: /^Name/ }), "The tide pool");
+    await u.click(within(popover).getByRole("button", { name: "Add element" }));
+
+    await waitFor(() => expect(sa_createSceneElement.mock.callCount()).toBe(1));
+    expect(sa_createSceneElement.mock.calls[0].arguments[3]).toMatchObject({
+      idAttachment: null,
+      idSceneAttachment: 31,
+    });
   });
 
   it("makes a new element from a stack's +, filed under its tag", async () => {

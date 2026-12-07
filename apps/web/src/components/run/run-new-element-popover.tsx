@@ -1,8 +1,19 @@
 "use client";
 
-import { useId, useState } from "react";
-import { Box, Button, Field, HStack, Image, Popover, Portal, Stack, Text } from "@chakra-ui/react";
-import { ImagePlus, Minus, Plus } from "lucide-react";
+import { useEffect, useId, useState } from "react";
+import {
+  Box,
+  Button,
+  Field,
+  HStack,
+  Image,
+  Popover,
+  Portal,
+  Spinner,
+  Stack,
+  Text,
+} from "@chakra-ui/react";
+import { ImagePlus, Minus, Plus, Upload } from "lucide-react";
 import type { Attachment } from "@/lib/attachments";
 import type { ElementKind } from "@/lib/elements";
 import { attachmentLabel } from "@/lib/run";
@@ -10,6 +21,11 @@ import { RUN_ADD_INVISIBLE, RUN_ADD_SHOW_INFO } from "@/lib/preference-keys";
 import { SCENE_ELEMENT_HIDDEN, type SceneItem } from "@/lib/scene-elements";
 import { useUserPreferences } from "@/components/preferences/user-preferences-provider";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
+import {
+  AttachmentListField,
+  type AttachmentRowsView,
+} from "@/components/uploads/attachment-list-field";
+import { useLatest } from "@/hooks/use-latest";
 import { RunElementForm } from "./run-element-form";
 import { RunElementImagePicker } from "./run-element-image-popover";
 
@@ -171,10 +187,14 @@ export function RunNewElementPopover({
 
 /**
  * A picture for the new element, chosen before it exists: Add picture opens
- * the pill's picker in place, which only hands the choice back here, and
- * the form sends it with the fields. Once chosen it shows small, with a −
- * to choose again, as the info popover's Picture row does. Twice in the
- * form: the element's own picture, and the link's for this scene.
+ * a box in place, as the pill's Pictures popover lays out its Add pictures,
+ * which only hands the choice back here, and the form sends it with the
+ * fields. Its Upload, at the end of Add picture's line, opens the link
+ * input and dropzone the pill's has (NewElementUpload); the picker of the
+ * story's and the scene's pictures is under them. Once chosen or uploaded
+ * it shows small, with a − to choose again, as the info popover's Picture
+ * row does. Twice in the form: the element's own picture, and the link's
+ * for this scene.
  */
 function NewElementPicture({
   label,
@@ -191,6 +211,22 @@ function NewElementPicture({
   onChange: (picture: Attachment | null) => void;
 }) {
   const [picking, setPicking] = useState(false);
+  // The link input and dropzone: shown while Upload is pressed, and the
+  // uploads behind them kept from its first press until the box closes, so
+  // a file still going up when they are put away is still the picture.
+  const [uploading, setUploading] = useState(false);
+  const [uploader, setUploader] = useState(false);
+
+  function openBox(open: boolean) {
+    setPicking(open);
+    setUploading(false);
+    setUploader(false);
+  }
+
+  function choose(chosen: Attachment) {
+    onChange(chosen);
+    openBox(false);
+  }
 
   return (
     <Field.Root>
@@ -209,30 +245,120 @@ function NewElementPicture({
         </HStack>
       ) : (
         <Stack gap="2" w="full">
-          <Button
-            size="xs"
-            variant="outline"
-            alignSelf="flex-start"
-            aria-expanded={picking}
-            onClick={() => setPicking((open) => !open)}
-          >
-            <ImagePlus />
-            Add picture
-          </Button>
+          <HStack justify="space-between" gap="2">
+            <Button
+              size="xs"
+              variant="outline"
+              aria-expanded={picking}
+              onClick={() => openBox(!picking)}
+            >
+              <ImagePlus />
+              Add picture
+            </Button>
+            {picking && (
+              <IconButtonWithTooltip
+                label="Upload a picture"
+                expanded={uploading}
+                closesWhenExpanded
+                outlined
+                onClick={() => {
+                  setUploading((open) => !open);
+                  setUploader(true);
+                }}
+              >
+                <Upload />
+              </IconButtonWithTooltip>
+            )}
+          </HStack>
           {picking && (
-            <Box borderWidth="1px" rounded="md" p="2">
+            // An empty child, the uploads with nothing showing, takes no
+            // room, so the picker does not move down when they are put away.
+            <Stack
+              gap="3"
+              borderWidth="1px"
+              rounded="md"
+              p="2"
+              css={{ "& > :empty": { display: "none" } }}
+            >
+              {uploader && (
+                <NewElementUpload idStory={idStory} showAdd={uploading} onUploaded={choose} />
+              )}
               <RunElementImagePicker
                 idStory={idStory}
                 idStoryScene={idStoryScene}
-                onChosen={(chosen) => {
-                  onChange(chosen);
-                  setPicking(false);
-                }}
+                onChosen={choose}
               />
-            </Box>
+            </Stack>
           )}
         </Stack>
       )}
     </Field.Root>
+  );
+}
+
+/**
+ * The new element's Upload: the link input and dropzone of the pill's
+ * Pictures popover (AttachmentListField), pictures alone. The element is not
+ * made yet, so each file goes into the story's own attachments, where a
+ * pill's uploads land too, and the first one finished, or a link typed, is
+ * handed back as the picture; the form gives the element its use of it as
+ * it is made (sa_createSceneElement). A file still going up says so under
+ * the dropzone; one that fails is toasted and taken away by the field.
+ */
+function NewElementUpload({
+  idStory,
+  showAdd,
+  onUploaded,
+}: {
+  idStory: number;
+  /** Whether the link input and dropzone show; the uploads go on either way. */
+  showAdd: boolean;
+  onUploaded: (picture: Attachment) => void;
+}) {
+  return (
+    <AttachmentListField
+      kind="STORY"
+      idExternal={idStory}
+      picturesOnly
+      showAdd={showAdd}
+      renderRows={(view) => <NewUploads view={view} onUploaded={onUploaded} />}
+    />
+  );
+}
+
+/**
+ * The files added through the new element's Upload, out of the story's whole
+ * pool, which the field reads with them: each still going up as a line, and
+ * the first finished handed back.
+ */
+function NewUploads({
+  view,
+  onUploaded,
+}: {
+  view: AttachmentRowsView;
+  onUploaded: (picture: Attachment) => void;
+}) {
+  const added = view.rows.filter((row) => view.isAddedHere(row.idAttachment));
+  const finished = added.find((row) => row.status === "READY" && row.url !== null);
+  const latest = useLatest({ finished, onUploaded });
+  const finishedId = finished?.idAttachment;
+  useEffect(() => {
+    const { finished: row, onUploaded: hand } = latest.current;
+    if (finishedId !== undefined && row) hand(row);
+  }, [finishedId, latest]);
+
+  const going = added.filter((row) => row.status === "UPLOADING");
+  if (going.length === 0) return null;
+  return (
+    <Stack gap="1" w="full">
+      {going.map((row) => (
+        <HStack key={row.idAttachment} gap="2" fontSize="sm" color="fg.muted">
+          <Spinner size="xs" />
+          <Text minW="0" truncate>
+            Uploading {attachmentLabel(row)}…
+          </Text>
+        </HStack>
+      ))}
+    </Stack>
   );
 }

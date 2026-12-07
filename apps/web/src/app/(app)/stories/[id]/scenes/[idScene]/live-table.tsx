@@ -59,8 +59,8 @@ type Props = {
 // What makes it a page for one scene rather than a table to play at: it is
 // opened on that scene, and the scene's status chip sits beside its title in
 // the play space. The header's middle is a scene selector of its own
-// (LiveSceneSelect): status pills, a Sessions filter, a box to type a scene's
-// name into, and a + beside it. Choosing a scene opens its live-edit page, and
+// (LiveSceneSelect), on one line: status pills, a Sessions filter, a box to
+// type a scene's name into, and a + beside it. Choosing a scene opens its live-edit page, and
 // the + makes one to prepare and opens it, the session left where it was
 // either way. The header's session is a select of the story's sittings, for
 // the one the scene was played in, rather than the session being played,

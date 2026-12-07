@@ -39,9 +39,9 @@ type Props = {
 };
 
 /**
- * The scene selector in the live-edit page's header. The statuses as pills
- * on top, as the library's columns have them over their search boxes, all on
- * to start with; under them a Sessions filter, a box to type a scene's name
+ * The scene selector in the live-edit page's header, on one line: the
+ * statuses as pills, as the library's columns have them over their search
+ * boxes, all on to start with; then a Sessions filter, a box to type a scene's name
  * into, a + beside it that makes a new one (RunNewSceneDialog, forEditing,
  * so sa_createLiveScene writes it) and goes to it, and a Duplicate after the + that
  * makes a copy of the scene the page is on, asking first
@@ -110,7 +110,8 @@ export function LiveSceneSelect({ idStory, scene, sessions, statusOptions, onCho
 
   return (
     <>
-      <Stack gap="1" align="center" py="1">
+      {/* One line, wrapping onto a second only where the header is too narrow. */}
+      <HStack gap="2" justify="center" wrap="wrap" py="1">
         <StatusPills
           label="Scenes"
           options={statusOptions}
@@ -221,7 +222,7 @@ export function LiveSceneSelect({ idStory, scene, sessions, statusOptions, onCho
           </IconButtonWithTooltip>
           <DuplicateSceneButton idStory={idStory} scene={scene} onDuplicated={onChoose} />
         </HStack>
-      </Stack>
+      </HStack>
 
       <RunNewSceneDialog
         idStory={idStory}

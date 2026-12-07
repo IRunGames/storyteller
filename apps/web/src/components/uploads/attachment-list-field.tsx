@@ -117,6 +117,12 @@ type Props = {
    * (AnnotationControls): the story's Attachments, and an element's pictures.
    */
   canAnnotate?: boolean;
+  /**
+   * The dropzone takes pictures alone, even for the story's own attachments,
+   * which otherwise take PDFs too: the new-element form, which uploads into
+   * the story's pool a picture for an element not made yet.
+   */
+  picturesOnly?: boolean;
 };
 
 /** A row's drawing and how it is shown, as the annotation controls read a picture back. */
@@ -155,6 +161,12 @@ export type AttachmentRowsView = {
   setAnnotated: (idAttachment: number, annotated: boolean) => void;
   /** As the card's annotation controls read it back: the row's drawing and how it is shown. */
   setPicture: (picture: PictureState) => void;
+  /**
+   * Whether a row was added through this field, a link typed or a file
+   * picked here, rather than read with the holder's list: the new-element
+   * form's upload takes the first of them that is finished as its picture.
+   */
+  isAddedHere: (idAttachment: number) => boolean;
 };
 
 /**
@@ -187,6 +199,7 @@ export function AttachmentListField({
   renderRows,
   pageSize,
   canAnnotate = false,
+  picturesOnly = false,
 }: Props) {
   const router = useRouter();
   const attachmentRows = useAttachmentRows({ kind, idExternal, value, onChange, onCountChange });
@@ -203,6 +216,7 @@ export function AttachmentListField({
   const uploads = useAttachmentUploads({
     kind,
     idExternal,
+    picturesOnly,
     rows: attachmentRows,
     setFieldError,
     setAddError,
@@ -410,7 +424,7 @@ export function AttachmentListField({
       urlValue={urlValue}
       onUrlChange={setUrlValue}
       onAddLink={() => void handleAddUrl()}
-      takesPdfs={kind === "STORY"}
+      takesPdfs={kind === "STORY" && !picturesOnly}
       error={addError}
     />
   );
@@ -479,6 +493,7 @@ export function AttachmentListField({
           setAnnotated: (idAttachment, annotated) =>
             updateRow(idAttachment, { drawing: { isActive: annotated } }),
           setPicture: (picture) => updateRow(picture.idAttachment, pictureRow(picture)),
+          isAddedHere: (idAttachment) => attachmentRows.addedHere.current.has(idAttachment),
         })
       ) : (
         <>
