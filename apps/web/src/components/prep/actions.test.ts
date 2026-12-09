@@ -1105,7 +1105,15 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
 
   describe("writing elements", () => {
     const NAME = "Fixture written element";
-    const blank = { initialName: "", title: "", description: "", notes: "", url: "", urlText: "" };
+    const blank = {
+      initialName: "",
+      title: "",
+      description: "",
+      notes: "",
+      privateNotes: "",
+      url: "",
+      urlText: "",
+    };
 
     async function written() {
       return db
@@ -1115,6 +1123,7 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
           name: tables.elements.name,
           initialName: tables.elements.initialName,
           title: tables.elements.title,
+          privateNotes: tables.elements.privateNotes,
           idCreatedByUser: tables.elements.idCreatedByUser,
         })
         .from(tables.elements)
@@ -1132,6 +1141,7 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
           kind: "PLACE",
           name: `  ${NAME}  `,
           title: "Under the dun",
+          privateNotes: "The vault is under it.",
         }),
       ).toEqual({ ok: true });
 
@@ -1141,6 +1151,7 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
         name: NAME,
         initialName: null,
         title: "Under the dun",
+        privateNotes: "The vault is under it.",
         idCreatedByUser: testUser,
       });
     });
@@ -1163,6 +1174,7 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
           kind: "PLACE",
           name: NAME,
           title: "Under the dun",
+          privateNotes: "The vault is under it.",
           // Read against the systems' definitions by the form; none yet.
           statBlocks: {},
         },
@@ -1178,7 +1190,13 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
       );
       expect(target).toBe(`/stories/${myStory}/library`);
       const [row] = await written();
-      expect(row).toMatchObject({ kind: "THING", initialName: "The box", title: null });
+      // The private notes the form sent back empty are gone with the title.
+      expect(row).toMatchObject({
+        kind: "THING",
+        initialName: "The box",
+        title: null,
+        privateNotes: null,
+      });
     });
 
     it("gives nobody but the storyteller an element to edit", async () => {
@@ -1456,6 +1474,7 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
           title: "",
           description: "",
           notes: "",
+          privateNotes: "",
           url: "",
           urlText: "",
         }),

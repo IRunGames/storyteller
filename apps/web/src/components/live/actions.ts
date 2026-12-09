@@ -195,6 +195,7 @@ export async function sa_duplicateLiveScene(
         url: sceneElements.url,
         urlText: sceneElements.urlText,
         label: sceneElements.label,
+        privateNotes: sceneElements.privateNotes,
         // The link's own copy of the stat blocks, as play left it, not the
         // element's baseline: the copy is of the scene as it stands.
         statBlocks: sceneElements.statBlocks,

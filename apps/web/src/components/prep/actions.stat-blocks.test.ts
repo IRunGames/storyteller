@@ -113,6 +113,7 @@ const baseValues = {
   title: "",
   description: "",
   notes: "",
+  privateNotes: "",
   url: "",
   urlText: "",
 };

@@ -110,6 +110,7 @@ export function ElementForm({
         title: "",
         description: "",
         notes: "",
+        privateNotes: "",
         url: "",
         urlText: "",
       }),
@@ -182,6 +183,13 @@ export function ElementForm({
         <Field.Label>Notes (optional)</Field.Label>
         <Textarea rows={5} {...register("notes")} />
         <Field.ErrorText>{errors.notes?.message}</Field.ErrorText>
+      </Field.Root>
+
+      <Field.Root invalid={!!errors.privateNotes}>
+        <Field.Label>Private notes (optional)</Field.Label>
+        <Textarea rows={5} {...register("privateNotes")} />
+        <Field.HelperText>Yours alone: the players are never shown these.</Field.HelperText>
+        <Field.ErrorText>{errors.privateNotes?.message}</Field.ErrorText>
       </Field.Root>
     </>
   );

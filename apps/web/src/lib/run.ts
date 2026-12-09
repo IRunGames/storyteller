@@ -147,6 +147,8 @@ export type ElementDetail = {
   title: string | null;
   description: string | null;
   notes: string | null;
+  /** The storyteller's own notes, which the players are never sent. */
+  privateNotes: string | null;
   /** Its picture's address (elements.id_attachment), or null for none. */
   imageUrl: string | null;
   status: string;
@@ -173,6 +175,8 @@ export type SceneLink = {
   urlText: string | null;
   /** The link's own words for its pill; null to show the element's field. */
   label: string | null;
+  /** The storyteller's own notes on the element in this scene, which the players are never sent. */
+  privateNotes: string | null;
   createdAt: Date | null;
 };
 

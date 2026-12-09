@@ -133,6 +133,7 @@ export function RunNewElementPopover({
                     title: "",
                     description: "",
                     notes: "",
+                    privateNotes: "",
                     url: "",
                     urlText: "",
                     status: "",
@@ -142,6 +143,7 @@ export function RunNewElementPopover({
                     sceneUrl: "",
                     sceneUrlText: "",
                     sceneLabel: "",
+                    scenePrivateNotes: "",
                   }}
                   target={{
                     kind: "create",

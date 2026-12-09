@@ -3,7 +3,15 @@ import { expect } from "expect";
 
 import { elementSchema } from "./element-schemas";
 
-const blank = { initialName: "", title: "", description: "", notes: "", url: "", urlText: "" };
+const blank = {
+  initialName: "",
+  title: "",
+  description: "",
+  notes: "",
+  privateNotes: "",
+  url: "",
+  urlText: "",
+};
 
 describe("elementSchema", () => {
   it("trims what was typed and keeps the kind", () => {

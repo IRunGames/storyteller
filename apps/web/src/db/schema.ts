@@ -724,6 +724,10 @@ export const elements = pgTable("elements", {
   title: text("title"),
   description: text("description"),
   notes: text("notes"),
+  // The storyteller's own notes, which no player is ever sent: notes above
+  // is the players' field, written at the table. Read by the storyteller's
+  // actions alone; see db/migrations/..._add_private_notes.sql.
+  privateNotes: text("private_notes"),
   // An external link and the words to show for it; see
   // db/migrations/..._add_element_urls.sql.
   url: text("url"),
@@ -1134,6 +1138,9 @@ export const sceneElements = pgTable("scene_elements", {
   // names: a copy of an element already in the scene is named with a
   // counter ("Goblin 2") as it is made. Null to show the field.
   label: text("label"),
+  // The storyteller's own notes on the element in this scene, which no
+  // player is ever sent, as the element's privateNotes are not.
+  privateNotes: text("private_notes"),
   // Whether the players' table shows the element's description in this
   // scene: true unless the storyteller keeps it back.
   showInfo: boolean("show_info").notNull().default(true),

@@ -77,6 +77,7 @@ const detail: ElementPanelDetail = {
     title: "Shell seller",
     description: "Sells shells.\nKnows the tides.",
     notes: null,
+    privateNotes: null,
     imageUrl: null,
     // Pending, so its pill reads apart from the link's Ready.
     status: "PENDING",
@@ -92,6 +93,7 @@ const detail: ElementPanelDetail = {
     url: null,
     urlText: null,
     label: null,
+    privateNotes: null,
     createdAt: new Date("2026-10-08T12:00:00Z"),
   },
 };
@@ -751,6 +753,22 @@ describe("RunPlayPill", () => {
     expect(screen.queryByRole("region", { name: "About A hooded figure" })).not.toBeInTheDocument();
   });
 
+  it("shows the storyteller's private notes, the link's in the scene's card and the element's among its rows", async () => {
+    const u = userEvent.setup();
+    sa_getElementDetail.mock.mockImplementationOnce(async () => ({
+      element: { ...detail.element, privateNotes: "Owes the abbot." },
+      link: { ...detail.link!, privateNotes: "Armed tonight." },
+    }));
+    const { container } = render(linked("READY"));
+
+    await u.click(within(container).getByRole("button", { name: "About A hooded figure" }));
+    const popover = await screen.findByRole("region", { name: "About A hooded figure" });
+    const card = await within(popover).findByTestId("scene-card");
+    expect(within(card).getByText("Armed tonight.")).toBeInTheDocument();
+    expect(within(card).queryByText("Owes the abbot.")).not.toBeInTheDocument();
+    expect(within(popover).getByText("Owes the abbot.")).toBeInTheDocument();
+  });
+
   it("opens the stat blocks alone from the die, on an element whose link carries one", async () => {
     const u = userEvent.setup();
     // Without a block there is no die.
@@ -886,6 +904,18 @@ describe("RunPlayPill", () => {
       within(popover).getByRole("button", { name: "In this scene: Ready" }),
     ).toBeInTheDocument();
     await u.clear(within(popover).getByRole("textbox", { name: /^Initial name/ }));
+    // The storyteller's own notes: the element's, and the link's among the
+    // scene's fields.
+    await u.type(
+      within(popover).getByRole("textbox", { name: /^Private notes \(/ }),
+      "Owes the abbot.",
+    );
+    await u.type(
+      within(within(popover).getByTestId("scene-element-fields")).getByRole("textbox", {
+        name: /^Private notes in this scene/,
+      }),
+      "Armed tonight.",
+    );
     await u.click(within(popover).getByRole("button", { name: "Save element" }));
 
     await waitFor(() => expect(sa_updateSceneElement.mock.callCount()).toBe(1));
@@ -900,6 +930,7 @@ describe("RunPlayPill", () => {
         title: "Shell seller",
         description: "Sells shells.\nKnows the tides.",
         notes: "",
+        privateNotes: "Owes the abbot.",
         url: "",
         urlText: "",
         status: "PENDING",
@@ -907,6 +938,7 @@ describe("RunPlayPill", () => {
         sceneUrl: "",
         sceneUrlText: "",
         sceneLabel: "",
+        scenePrivateNotes: "Armed tonight.",
       },
     ]);
     // With no initial name the pill goes by the name.

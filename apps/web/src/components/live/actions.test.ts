@@ -356,6 +356,7 @@ describeWithDb("live scene actions", { email: TEST_USER_EMAIL }, (suite) => {
             showImage: true,
             url: "https://x.test/zed",
             urlText: "Zed's page",
+            privateNotes: "Knows who lit the fire.",
             idCreatedByUser: testUser,
           },
           { idStoryScene: scene, idElement: lantern, tags: ["scene"], idCreatedByUser: testUser },
@@ -413,6 +414,7 @@ describeWithDb("live scene actions", { email: TEST_USER_EMAIL }, (suite) => {
           showImage: tables.sceneElements.showImage,
           url: tables.sceneElements.url,
           urlText: tables.sceneElements.urlText,
+          privateNotes: tables.sceneElements.privateNotes,
         })
         .from(tables.sceneElements)
         .where(eq(tables.sceneElements.idStoryScene, idStoryScene))
@@ -478,6 +480,7 @@ describeWithDb("live scene actions", { email: TEST_USER_EMAIL }, (suite) => {
             showImage: true,
             url: "https://x.test/zed",
             urlText: "Zed's page",
+            privateNotes: "Knows who lit the fire.",
           },
           {
             idElement: lantern,
@@ -488,6 +491,7 @@ describeWithDb("live scene actions", { email: TEST_USER_EMAIL }, (suite) => {
             showImage: false,
             url: null,
             urlText: null,
+            privateNotes: null,
           },
         ].sort((a, b) => a.idElement - b.idElement),
       );

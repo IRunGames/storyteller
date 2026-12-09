@@ -50,7 +50,8 @@ import type { ChannelStatus } from "./use-story-channel";
  * face says the title and holds the text, and without the overlay that
  * says a pending or complete scene is not being played, since the card's
  * status badge says that and the word across every one would hide the
- * pills for nothing. The region keeps its name for a screen reader.
+ * pills for nothing, and without the cover, which the card has behind all
+ * of it. The region keeps its name for a screen reader.
  */
 type Variant =
   | {
@@ -187,7 +188,10 @@ export function PlaySpace(props: Props) {
   const held =
     scene.scene?.status === SCENE_PENDING_STATUS || scene.scene?.status === SCENE_LOCKED_STATUS;
   const lookOnly = readOnly || held;
-  const coverUrl = scene.coverUrl ?? (atTable ? props.fallbackCoverUrl : null);
+  // The card draws no cover of its own: the scene card it sits in has the
+  // scene's picture behind all of it already.
+  const coverUrl =
+    props.variant === "card" ? null : (scene.coverUrl ?? (atTable ? props.fallbackCoverUrl : null));
   const noSceneBox = atTable ? props.noSceneBox : undefined;
   const onTextChange = atTable ? props.onTextChange : () => {};
   const onNotesChange = atTable ? props.onNotesChange : () => {};
@@ -222,7 +226,10 @@ export function PlaySpace(props: Props) {
         h="full"
         overflowY="auto"
         gap="3"
-        p="4"
+        // No side padding in a scene card: the card's own is round the
+        // space already, and a stack is exactly as wide as what is left.
+        px={props.variant === "card" ? "0" : "4"}
+        py="4"
         display={detailsHidden ? "none" : undefined}
       >
         {/* Room at the end of the row for the eye, so the connection badge

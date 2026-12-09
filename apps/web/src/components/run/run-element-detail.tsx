@@ -115,6 +115,7 @@ export function ElementDetailRows({
     ],
     ["Description", element.description],
     ["Notes", element.notes],
+    ["Private notes", element.privateNotes],
     ["Link", linkCell(element)],
   ];
   // Named as the scene's card above is, so the two parts read apart: what

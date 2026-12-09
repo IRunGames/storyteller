@@ -161,14 +161,15 @@ async function parseElementForm(
   return Object.keys(errors).length > 0 ? { ok: false, errors } : { ok: true, values: parsed.data };
 }
 
-/** The link's own columns from the run form: its external link and label for this scene. */
+/** The link's own columns from the run form: its external link, label and private notes for this scene. */
 function sceneLinkColumns(
-  values: Pick<RunElementValues, "sceneUrl" | "sceneUrlText" | "sceneLabel">,
+  values: Pick<RunElementValues, "sceneUrl" | "sceneUrlText" | "sceneLabel" | "scenePrivateNotes">,
 ) {
   return {
     url: values.sceneUrl || null,
     urlText: values.sceneUrlText || null,
     label: values.sceneLabel || null,
+    privateNotes: values.scenePrivateNotes || null,
   };
 }
 
@@ -202,6 +203,7 @@ type NewLink = {
   elementShowing?: string;
   url?: string | null;
   urlText?: string | null;
+  privateNotes?: string | null;
   userId: string;
 };
 

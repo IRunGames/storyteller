@@ -421,6 +421,7 @@ function EditForm({
     title: element.title ?? "",
     description: element.description ?? "",
     notes: element.notes ?? "",
+    privateNotes: element.privateNotes ?? "",
     url: element.url ?? "",
     urlText: element.urlText ?? "",
     status: element.status,
@@ -428,6 +429,7 @@ function EditForm({
     sceneUrl: link?.url ?? "",
     sceneUrlText: link?.urlText ?? "",
     sceneLabel: link?.label ?? "",
+    scenePrivateNotes: link?.privateNotes ?? "",
   } as const;
 
   if (link && idStoryScene !== null) {

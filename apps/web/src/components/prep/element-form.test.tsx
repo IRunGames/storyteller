@@ -54,6 +54,7 @@ describe("ElementForm", () => {
       title: "",
       description: "",
       notes: "",
+      privateNotes: "",
       url: "",
       urlText: "",
     },
@@ -153,7 +154,8 @@ describe("ElementForm", () => {
 
     await user.selectOptions(screen.getByRole("combobox", { name: /Kind/ }), "Thing");
     await user.type(screen.getByRole("textbox", { name: /^Name/ }), "The silver blade");
-    await user.type(screen.getByRole("textbox", { name: /Notes/ }), "Glenys carries it.");
+    await user.type(screen.getByRole("textbox", { name: /^Notes/ }), "Glenys carries it.");
+    await user.type(screen.getByRole("textbox", { name: /^Private notes/ }), "It is a forgery.");
     await user.click(screen.getByRole("button", { name: "Create element" }));
 
     await waitFor(() => expect(sa_createElement.mock.callCount()).toBe(1));
@@ -166,6 +168,7 @@ describe("ElementForm", () => {
         title: "",
         description: "",
         notes: "Glenys carries it.",
+        privateNotes: "It is a forgery.",
         url: "",
         urlText: "",
       },
@@ -187,6 +190,7 @@ describe("ElementForm", () => {
             title: "Magistrate",
             description: "",
             notes: "",
+            privateNotes: "",
             url: "",
             urlText: "",
           },

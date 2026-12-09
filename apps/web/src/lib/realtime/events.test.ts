@@ -23,6 +23,7 @@ const element: ElementRow = {
   title: "Harbourmaster",
   description: "Keeps the docks.",
   notes: "Secretly the villain.",
+  privateNotes: "Dies in the third scene.",
   url: "https://example.com/zed",
   urlText: "Zed's ledger",
   tags: ["docks"],
@@ -51,6 +52,7 @@ const link: SceneElementRow = {
   statBlocks: {},
   url: null,
   urlText: null,
+  privateNotes: "Bribed, in this scene.",
   activityLog: [{ at: "x" }],
   readyAt: when,
   invisibleAt: null,
@@ -78,6 +80,15 @@ describe("public rows", () => {
       readyAt: "2026-10-13T10:00:00.000Z",
       pendingAt: null,
     });
+  });
+
+  it("never carries the storyteller's private notes, an element's or a link's", () => {
+    const pub = toPublicElement(element, null, true, false);
+    expect(pub).not.toHaveProperty("privateNotes");
+    expect(JSON.stringify(pub)).not.toContain("Dies in the third scene.");
+    const linked = toPublicSceneElement(link, null);
+    expect(linked).not.toHaveProperty("privateNotes");
+    expect(JSON.stringify(linked)).not.toContain("Bribed, in this scene.");
   });
 
   it("keeps the description and the links back while the link does not show its info", () => {

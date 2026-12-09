@@ -126,6 +126,7 @@ describe("useSceneItems", () => {
     title: "Shell seller",
     description: null,
     notes: null,
+    privateNotes: null,
     imageUrl: null,
     status: "READY",
     tags: [],

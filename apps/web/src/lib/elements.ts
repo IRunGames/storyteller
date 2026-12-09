@@ -98,6 +98,7 @@ export type ElementFormFields = {
   title: string;
   description: string;
   notes: string;
+  privateNotes: string;
   url: string;
   urlText: string;
 };
@@ -106,7 +107,7 @@ export type ElementFormFields = {
  * An element form's fields as the elements table holds them: the optional
  * text columns null when left empty, since "" is what an input posts and
  * null is what the column means by "none". The prep board's forms and the
- * run table's write the same eight columns, so this is the one mapping.
+ * run table's write the same nine columns, so this is the one mapping.
  */
 export function elementColumns(values: ElementFormFields) {
   return {
@@ -116,6 +117,7 @@ export function elementColumns(values: ElementFormFields) {
     title: values.title || null,
     description: values.description || null,
     notes: values.notes || null,
+    privateNotes: values.privateNotes || null,
     url: values.url || null,
     urlText: values.urlText || null,
   };

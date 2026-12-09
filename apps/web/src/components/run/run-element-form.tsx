@@ -99,6 +99,7 @@ const FIELDS = [
   "title",
   "description",
   "notes",
+  "privateNotes",
   "url",
   "urlText",
   "status",
@@ -106,6 +107,7 @@ const FIELDS = [
   "sceneUrl",
   "sceneUrlText",
   "sceneLabel",
+  "scenePrivateNotes",
 ] as const;
 
 /**
@@ -241,6 +243,14 @@ export function RunElementForm({
               <Input size="sm" autoComplete="off" {...register("sceneUrlText")} />
               <Field.ErrorText>{errors.sceneUrlText?.message}</Field.ErrorText>
             </Field.Root>
+            <Field.Root invalid={!!errors.scenePrivateNotes}>
+              <Field.Label>Private notes in this scene (optional)</Field.Label>
+              <Textarea size="sm" rows={3} {...register("scenePrivateNotes")} />
+              <Field.HelperText>
+                Yours alone, for this scene only: the players are never shown these.
+              </Field.HelperText>
+              <Field.ErrorText>{errors.scenePrivateNotes?.message}</Field.ErrorText>
+            </Field.Root>
           </Stack>
         )}
         {elementPicture}
@@ -294,6 +304,12 @@ export function RunElementForm({
           <Field.Label>Notes (optional)</Field.Label>
           <Textarea size="sm" rows={3} {...register("notes")} />
           <Field.ErrorText>{errors.notes?.message}</Field.ErrorText>
+        </Field.Root>
+        <Field.Root invalid={!!errors.privateNotes}>
+          <Field.Label>Private notes (optional)</Field.Label>
+          <Textarea size="sm" rows={3} {...register("privateNotes")} />
+          <Field.HelperText>Yours alone: the players are never shown these.</Field.HelperText>
+          <Field.ErrorText>{errors.privateNotes?.message}</Field.ErrorText>
         </Field.Root>
         <Field.Root invalid={!!errors.url}>
           <Field.Label>Link (optional)</Field.Label>

@@ -253,6 +253,7 @@ const grok = {
   title: "",
   description: "",
   notes: "",
+  privateNotes: "",
   url: "",
   urlText: "",
 };

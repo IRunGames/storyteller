@@ -290,6 +290,7 @@ async function elementDetail(idStory: number, idElement: number): Promise<Elemen
       title: elements.title,
       description: elements.description,
       notes: elements.notes,
+      privateNotes: elements.privateNotes,
       imageUrl: elementPictureUrl("elements"),
       status: elements.status,
       tags: elements.tags,
@@ -347,6 +348,7 @@ export async function sa_getElementDetail(
             url: sceneElements.url,
             urlText: sceneElements.urlText,
             label: sceneElements.label,
+            privateNotes: sceneElements.privateNotes,
             createdAt: sceneElements.createdAt,
           })
           .from(sceneElements)

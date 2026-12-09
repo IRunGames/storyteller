@@ -35,6 +35,8 @@ export const elementSchema = z.object({
   title: z.string().trim().max(200, "Keep the title under 200 characters."),
   description: longTextSchema("description"),
   notes: longTextSchema("notes"),
+  // The storyteller's own notes, never the players' to read.
+  privateNotes: longTextSchema("private notes"),
   url: linkUrlSchema,
   urlText: linkTextSchema,
   // The element's stat blocks, keyed by system id, as the board's form posts
@@ -85,6 +87,8 @@ export const runElementSchema = elementSchema.extend({
   sceneUrlText: linkTextSchema,
   // The link's own words for its pill in this scene; "" to show the element's field.
   sceneLabel: z.string().trim().max(200, "Keep the label under 200 characters."),
+  // The storyteller's own notes on the element in this scene.
+  scenePrivateNotes: longTextSchema("private notes"),
 });
 
 export type RunElementValues = z.infer<typeof runElementSchema>;

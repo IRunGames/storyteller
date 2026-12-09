@@ -64,6 +64,7 @@ const dafyddDetail: ElementDetail = {
   title: "Shell seller",
   description: null,
   notes: null,
+  privateNotes: null,
   imageUrl: null,
   status: "READY",
   tags: [],
@@ -1422,6 +1423,7 @@ describe("RunTable", () => {
         title: "",
         description: "",
         notes: "Cold.",
+        privateNotes: "",
         url: "",
         urlText: "",
         status: "READY",
@@ -1429,6 +1431,7 @@ describe("RunTable", () => {
         sceneUrl: "",
         sceneUrlText: "",
         sceneLabel: "",
+        scenePrivateNotes: "",
         // No picture chosen, and the Add showing info switch off.
         idAttachment: null,
         idSceneAttachment: null,

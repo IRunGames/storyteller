@@ -400,6 +400,7 @@ describeWithDb("play table actions", { email: TEST_USER_EMAIL }, (suite) => {
             kind: "PERSON",
             name: "Play fixture Zed",
             notes: "The villain",
+            privateNotes: "Play fixture secret of Zed's",
             idCreatedByUser: otherUserId,
           },
           {
@@ -411,7 +412,13 @@ describeWithDb("play table actions", { email: TEST_USER_EMAIL }, (suite) => {
         ])
         .returning({ id: tables.elements.idElement });
       await db.insert(tables.sceneElements).values([
-        { idStoryScene: docks, idElement: zed, tags: ["scene"], idCreatedByUser: otherUserId },
+        {
+          idStoryScene: docks,
+          idElement: zed,
+          tags: ["scene"],
+          privateNotes: "Play fixture secret of the docks",
+          idCreatedByUser: otherUserId,
+        },
         {
           idStoryScene: docks,
           idElement: ghost,
@@ -679,6 +686,9 @@ describeWithDb("play table actions", { email: TEST_USER_EMAIL }, (suite) => {
       expect(scene!.items.map((item) => item.element.name)).toEqual(["Play fixture Zed"]);
       expect(scene!.items[0].element.notes).toBe("The villain");
       expect(scene!.items[0].sceneElement).toMatchObject({ idStoryScene: docks, tags: ["scene"] });
+      // The storyteller's private notes, the element's and the link's, are
+      // nowhere in what a player is sent.
+      expect(JSON.stringify(scene)).not.toContain("Play fixture secret");
     });
 
     it("lets a player keep notes on an element, logged with who wrote them, and no one else", async () => {

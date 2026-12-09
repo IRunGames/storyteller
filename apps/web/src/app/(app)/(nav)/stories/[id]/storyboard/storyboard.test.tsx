@@ -371,37 +371,51 @@ describe("Storyboard", () => {
     expect(within(card).getByRole("heading", { level: 3, name: "The docks" })).toBeInTheDocument();
     expect(within(card).queryByRole("link")).not.toBeInTheDocument();
     expect(within(card).getByText("Scene 2 · 1.5 hours")).toBeInTheDocument();
-    expect(within(card).getByText("Fog on the water.")).toBeInTheDocument();
     expect(within(card).getByText("Complete")).toBeInTheDocument();
-    // Closed, the table's notes are not on the face.
+    // A scene with a picture has its thumbnail by the title, to preview it.
+    expect(within(card).getByRole("button", { name: "Preview The docks" })).toBeInTheDocument();
+    // Its words are behind Details, closed at first.
+    expect(within(card).queryByText("Fog on the water.")).not.toBeInTheDocument();
     expect(within(card).queryByText("Bring the lantern.")).not.toBeInTheDocument();
 
+    // A scene with no picture and no words has neither the thumbnail nor Details.
     const abbey = screen.getByRole("article", { name: "The abbey" });
     expect(within(abbey).getByText("Scene 1 · 45 minutes")).toBeInTheDocument();
+    expect(within(abbey).queryByRole("button", { name: /^Preview/ })).not.toBeInTheDocument();
+    expect(within(abbey).queryByRole("button", { name: "Details" })).not.toBeInTheDocument();
   });
 
-  it("opens a card in place on a touch, with its whole description and the table's notes, and closes it on another", async () => {
+  it("opens a card's words from its Details line, the description and the table's notes, and closes them again", async () => {
     const u = userEvent.setup();
     render();
 
     const card = screen.getByRole("article", { name: "The docks" });
-    const title = within(card).getByRole("button", { name: "The docks" });
-    expect(title).toHaveAttribute("aria-expanded", "false");
+    const details = within(card).getByRole("button", { name: "Details" });
+    expect(details).toHaveAttribute("aria-expanded", "false");
 
-    // A touch anywhere on the face, not only the title.
-    await u.click(within(card).getByText("Fog on the water."));
-    expect(title).toHaveAttribute("aria-expanded", "true");
+    await u.click(details);
+    expect(details).toHaveAttribute("aria-expanded", "true");
+    expect(within(card).getByText("Fog on the water.")).toBeInTheDocument();
     expect(within(card).getByText("Notes")).toBeInTheDocument();
     expect(within(card).getByText("Bring the lantern.")).toBeInTheDocument();
 
-    await u.click(title);
-    expect(title).toHaveAttribute("aria-expanded", "false");
+    await u.click(details);
+    expect(details).toHaveAttribute("aria-expanded", "false");
+    expect(within(card).queryByText("Fog on the water.")).not.toBeInTheDocument();
     expect(within(card).queryByText("Bring the lantern.")).not.toBeInTheDocument();
+  });
 
-    // A scene with no notes opens without the heading.
-    const abbey = screen.getByRole("article", { name: "The abbey" });
-    await u.click(within(abbey).getByRole("button", { name: "The abbey" }));
-    expect(within(abbey).queryByText("Notes")).not.toBeInTheDocument();
+  it("opens a scene's picture full size from the thumbnail by its title", async () => {
+    const u = userEvent.setup();
+    render();
+
+    const card = screen.getByRole("article", { name: "The docks" });
+    await u.click(within(card).getByRole("button", { name: "Preview The docks" }));
+    const preview = await screen.findByRole("dialog", { name: "The docks" });
+    expect(within(preview).getByRole("img", { name: "The docks" })).toHaveAttribute(
+      "src",
+      "https://x.test/docks.png",
+    );
   });
 
   it("gives the storyteller every sitting, a scene not finished yet unnumbered, and the unplayed scenes in a grid at the end", () => {
@@ -454,20 +468,6 @@ describe("Storyboard", () => {
     expect(within(space).getByText("Nothing here yet.")).toBeInTheDocument();
     // The card's face says the title; the space does not say it again.
     expect(within(space).queryByText("The docks")).not.toBeInTheDocument();
-    // The scene's cover, full size, behind an eye in the panel's corner:
-    // the same dialog a pill's thumbnail opens.
-    await u.click(within(card).getByRole("button", { name: "Show cover" }));
-    const cover = await screen.findByRole("dialog", { name: "The docks" });
-    expect(within(cover).getByRole("img", { name: "The docks" })).toHaveAttribute(
-      "src",
-      "https://x.test/docks.png",
-    );
-    // The dialog takes focus a moment after it opens; an Escape before then
-    // goes to the page and closes nothing, and the dialog still holds the
-    // page when the card is clicked.
-    await waitFor(() => expect(cover.contains(document.activeElement)).toBe(true));
-    await u.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "The docks" })).toBeNull());
     // The other cards are untouched.
     expect(
       within(screen.getByRole("article", { name: "The abbey" })).queryByRole("region", {
@@ -478,17 +478,6 @@ describe("Storyboard", () => {
     await u.click(elements);
     expect(elements).toHaveAttribute("aria-expanded", "false");
     expect(within(card).queryByRole("region", { name: "Play space" })).not.toBeInTheDocument();
-  });
-
-  it("offers no eye for a scene without a cover", async () => {
-    const u = userEvent.setup();
-    sa_getStoryboardScene.mock.mockImplementation(async () => ({ ...docks, coverUrl: null }));
-    render();
-
-    const card = screen.getByRole("article", { name: "The abbey" });
-    await u.click(within(card).getByRole("button", { name: "Elements" }));
-    await within(card).findByRole("region", { name: "scene" });
-    expect(within(card).queryByRole("button", { name: "Show cover" })).not.toBeInTheDocument();
   });
 
   it("says so when the scene cannot be loaded", async () => {
@@ -698,11 +687,8 @@ describe("Storyboard", () => {
     render(tellersBoard);
 
     const card = screen.getByRole("article", { name: "The ford" });
-    const title = within(card).getByRole("button", { name: "The ford" });
     const pencil = within(card).getByRole("button", { name: "Edit The ford" });
     await u.click(pencil);
-    // The pencil's touch does not open the card under it.
-    expect(title).toHaveAttribute("aria-expanded", "false");
     const panel = await screen.findByRole("dialog", { name: "The ford" });
     // The description takes focus a moment after the panel opens; typing
     // anywhere before then is pulled into it.
@@ -722,8 +708,8 @@ describe("Storyboard", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "The ford" })).toBeNull());
     // The card follows what was saved, with no reload.
     const renamed = screen.getByRole("article", { name: "The ford of Sorrows" });
+    await u.click(within(renamed).getByRole("button", { name: "Details" }));
     expect(within(renamed).getByText("Shallow water.")).toBeInTheDocument();
-    await u.click(within(renamed).getByRole("button", { name: "The ford of Sorrows" }));
     expect(within(renamed).getByText("Mind the horses.")).toBeInTheDocument();
   });
 

@@ -192,7 +192,10 @@ export function RunSceneSection({
     </RunPicturesButton>
   );
 
-  const rows: [string, ReactNode][] = [["Link", linkCell(link)]];
+  const rows: [string, ReactNode][] = [
+    ["Link", linkCell(link)],
+    ["Private notes", link.privateNotes],
+  ];
 
   // SCENE, riding over the card's top edge; when the element was added is
   // its tooltip, and it can be focused so the keyboard reaches that too.

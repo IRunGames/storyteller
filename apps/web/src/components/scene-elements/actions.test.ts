@@ -230,6 +230,45 @@ describeWithDb(
       });
     });
 
+    it("keeps the storyteller's private notes on an element and on its link, apart from each other", async () => {
+      const target = await sceneIn("ACTIVE", "Fixture scene with private notes");
+      const created = await actions.sa_createSceneElement(
+        mine,
+        target,
+        "elements",
+        form({
+          name: "Fixture informer",
+          privateNotes: "  Sold the abbey out. ",
+          scenePrivateNotes: "Lies about the tide here.",
+        }),
+      );
+      if (!created.ok) throw new Error("not created");
+      const idElement = elementIdOf(created.item);
+      const idLink = created.item.idSceneElement!;
+      const detail = await elementActions.sa_getElementDetail(mine, idElement, target);
+      expect(detail?.element.privateNotes).toBe("Sold the abbey out.");
+      expect(detail?.link?.privateNotes).toBe("Lies about the tide here.");
+
+      // An edit writes each where it belongs, and an emptied one is none.
+      const edited = await actions.sa_updateSceneElement(
+        mine,
+        target,
+        idLink,
+        form({
+          name: "Fixture informer",
+          sceneStatus: "READY",
+          privateNotes: "",
+          scenePrivateNotes: "Leaves before dawn.",
+        }),
+      );
+      expect(edited.ok).toBe(true);
+      const after = await elementActions.sa_getElementDetail(mine, idElement, target);
+      expect(after?.element.privateNotes).toBeNull();
+      expect(after?.link?.privateNotes).toBe("Leaves before dawn.");
+      // The pill the write hands back is what the tables draw, and carries neither.
+      expect(JSON.stringify(edited)).not.toContain("Leaves before dawn.");
+    });
+
     it("edits an element and its place in the scene from the info popover", async () => {
       const target = await sceneIn("ACTIVE", "Fixture scene for edits");
       const created = await actions.sa_createSceneElement(

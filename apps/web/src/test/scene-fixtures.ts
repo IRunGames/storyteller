@@ -67,6 +67,7 @@ export function elementForm(values: Record<string, string>) {
     title: "",
     description: "",
     notes: "",
+    privateNotes: "",
     url: "",
     urlText: "",
     status: "PENDING",
@@ -74,6 +75,7 @@ export function elementForm(values: Record<string, string>) {
     sceneUrl: "",
     sceneUrlText: "",
     sceneLabel: "",
+    scenePrivateNotes: "",
     ...values,
   };
 }

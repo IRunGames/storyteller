@@ -768,6 +768,7 @@ export async function sa_getElementForEdit(idElement: number): Promise<{
     title: string;
     description: string;
     notes: string;
+    privateNotes: string;
     url: string;
     urlText: string;
     /** As stored; the form reads each stat against its definition (lib/stat-blocks.ts). */
@@ -788,6 +789,7 @@ export async function sa_getElementForEdit(idElement: number): Promise<{
       title: elements.title,
       description: elements.description,
       notes: elements.notes,
+      privateNotes: elements.privateNotes,
       url: elements.url,
       urlText: elements.urlText,
       statBlocks: elements.statBlocks,
@@ -809,6 +811,7 @@ export async function sa_getElementForEdit(idElement: number): Promise<{
       title: row.title ?? "",
       description: row.description ?? "",
       notes: row.notes ?? "",
+      privateNotes: row.privateNotes ?? "",
       url: row.url ?? "",
       urlText: row.urlText ?? "",
       statBlocks: readStatBlocks(row.statBlocks),

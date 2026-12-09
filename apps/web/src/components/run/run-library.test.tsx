@@ -110,6 +110,7 @@ const dafydd: ElementDetail = {
   title: "Shell seller",
   description: "Sells shells.\nKnows the tides.",
   notes: null,
+  privateNotes: null,
   imageUrl: null,
   status: "ACTIVE",
   tags: ["harbour"],
