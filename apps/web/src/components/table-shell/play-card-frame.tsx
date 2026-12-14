@@ -1,8 +1,10 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Box, HStack, Stack } from "@chakra-ui/react";
-import { CARD_ASPECT, CARD_WIDTHS, type CardSize } from "@/lib/element-view";
+import { Maximize2, Minimize2 } from "lucide-react";
+import { CARD_ASPECT, CARD_WIDTHS, EXPANDED_CARD_WIDTHS, type CardSize } from "@/lib/element-view";
+import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
 import { glass } from "@/theme";
 
 type Props = {
@@ -27,6 +29,12 @@ type Props = {
   hidden?: boolean;
   /** One of its pictures is up on the players' table: the second highlight glows round the card. */
   pictureUp?: boolean;
+  /**
+   * The card's own picture is the one up on the players' table, from its
+   * tack: the card is drawn expanded for as long as it is, on the
+   * storyteller's table and the players' alike.
+   */
+  pinned?: boolean;
   /** Tapped or switched off: the card steps back, its picture fainter and its text a shade dimmer. */
   dimmed?: boolean;
   /** Switched off in the scene: the text in italics. */
@@ -47,6 +55,14 @@ type Props = {
  * Its width is the size's and its height follows from the cut of a playing
  * card (CARD_ASPECT). The buttons wrap onto a second row where a small card
  * has not the width for them.
+ *
+ * A card is drawn expanded, at twice its width, while its own picture is up
+ * for the players (pinned), in place of the full-size preview a pill's
+ * picture opens there; and from the button at the picture's upper right,
+ * under the name's bar, which expands or collapses this card alone, on this
+ * table alone, so any number may be expanded at once. The button's choice
+ * holds until the card's picture next goes up or comes down, and then the
+ * storyteller's word is what is drawn.
  */
 export function PlayCardFrame({
   label,
@@ -60,9 +76,20 @@ export function PlayCardFrame({
   status,
   hidden = false,
   pictureUp = false,
+  pinned = false,
   dimmed = false,
   italic = false,
 }: Props) {
+  // The viewer's own choice from the button, or null while they follow the
+  // pin. Dropped during render when the pin changes, the way React asks for
+  // state that follows a prop, so no frame shows the old size.
+  const [own, setOwn] = useState<boolean | null>(null);
+  const [seenPinned, setSeenPinned] = useState(pinned);
+  if (seenPinned !== pinned) {
+    setSeenPinned(pinned);
+    setOwn(null);
+  }
+  const expanded = own ?? pinned;
   const glow = pictureUp
     ? "0 0 10px 2px var(--chakra-colors-run-picture-up)"
     : hidden
@@ -74,9 +101,10 @@ export function PlayCardFrame({
       as="article"
       aria-label={label}
       position="relative"
-      w={CARD_WIDTHS[size]}
+      w={expanded ? EXPANDED_CARD_WIDTHS[size] : CARD_WIDTHS[size]}
       maxW="full"
       aspectRatio={CARD_ASPECT}
+      transition="width 0.15s"
       borderWidth={hidden ? "2px" : "1px"}
       borderColor={hidden ? "run.hidden" : undefined}
       boxShadow={glow}
@@ -86,6 +114,7 @@ export function PlayCardFrame({
       data-scene-status={status}
       data-picture-up={pictureUp}
       data-card-size={size}
+      data-expanded={expanded}
     >
       {/* The picture's own layer, clipped to the card's corners; the card
           itself is not clipped, so its glow and what sits on it are whole. */}
@@ -119,7 +148,7 @@ export function PlayCardFrame({
           // be read at a glance over whatever the picture is.
           bg="bg.panel/85"
           backdropFilter="blur(6px)"
-          fontSize={size === "SMALL" ? "xs" : "sm"}
+          fontSize={size === "SMALL" && !expanded ? "xs" : "sm"}
           fontStyle={italic ? "italic" : undefined}
           color={italic ? "fg.subtle" : dimmed || hidden ? "fg.muted" : undefined}
           textAlign="end"
@@ -140,11 +169,23 @@ export function PlayCardFrame({
           </HStack>
           {subtitle}
         </Stack>
-        {corner && (
-          <Box position="relative" alignSelf="flex-start" ms="1.5" boxSize="8" pointerEvents="auto">
+        {/* Under the bar: what marks the picture at the left, and the
+            card's expand button at the right. */}
+        <HStack justify="space-between" align="flex-start" gap="1" px="1.5">
+          {/* Without marks there is nothing here to press, so the place is
+              held by a box that lets the pointer through to the picture. */}
+          <Box position="relative" boxSize="8" pointerEvents={corner ? "auto" : undefined}>
             {corner}
           </Box>
-        )}
+          <Box display="inline-flex" rounded="full" pointerEvents="auto" css={glass}>
+            <IconButtonWithTooltip
+              label={expanded ? `Collapse ${label}` : `Expand ${label}`}
+              onClick={() => setOwn(!expanded)}
+            >
+              {expanded ? <Minimize2 /> : <Maximize2 />}
+            </IconButtonWithTooltip>
+          </Box>
+        </HStack>
       </Stack>
       {buttons && (
         <HStack

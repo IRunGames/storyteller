@@ -40,6 +40,8 @@ type Props = {
   withHistory?: boolean;
   /** The story's storyteller looking at a scene's preview: the picture's preview offers its annotation controls. */
   canAnnotate?: boolean;
+  /** The storyteller has put the card's own picture up: the card is drawn expanded while it is. */
+  pinned?: boolean;
 };
 
 /**
@@ -47,7 +49,10 @@ type Props = {
  * pill (PlayPill) drawn another way, on the face the storyteller's card has
  * (PlayCardFrame). The picture fills the card and opens full size when
  * pressed; the name the storyteller chose to show is inlaid at the upper
- * right; and what the pill has to press is in the lower left.
+ * right; and what the pill has to press is in the lower left. A card
+ * whose picture the storyteller puts up is drawn at twice its width while
+ * it is up, and any card expands from the button in its upper right
+ * (PlayCardFrame).
  *
  * What the players are given is the same as on the pill, and for the same
  * reasons: the title under the name, the link, the info button and the
@@ -66,6 +71,7 @@ export function PlayCard({
   readOnly = false,
   withHistory = false,
   canAnnotate = false,
+  pinned = false,
 }: Props) {
   const isDisabled = item.sceneStatus === SCENE_ELEMENT_DISABLED;
   const isTapped = item.sceneStatus === SCENE_ELEMENT_TAPPED;
@@ -79,6 +85,7 @@ export function PlayCard({
         label={item.label}
         size={size}
         status={item.sceneStatus}
+        pinned={pinned}
         dimmed={isDisabled || isTapped}
         italic={isDisabled}
         picture={

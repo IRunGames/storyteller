@@ -36,7 +36,10 @@ type Props = RunPlayPillProps & {
  * right with the title under it, on a bar across the top of the card,
  * the health drop in that bar's upper left corner; and the info toggle, the status
  * menu, the die and the chevron are in the lower left. An element with no picture
- * has the + that gives it one among the buttons.
+ * has the + that gives it one among the buttons. While the card's picture is
+ * up for the players from its tack the card is drawn at twice its width, as
+ * the players' card is, and any card expands from the button in its upper
+ * right (PlayCardFrame).
  *
  * The one difference from the pill is where the element panel and the stat
  * blocks open. A pill opens them underneath itself; a portrait card is too
@@ -75,6 +78,9 @@ export function RunPlayCard(props: Props) {
           status={status}
           hidden={isHidden}
           pictureUp={up !== null}
+          // Only the card's own picture, from its tack: another of the
+          // element's, from the preview's pin, is not what the card shows.
+          pinned={up !== null && up.idAttachment === null}
           dimmed={isTapped || isDisabled}
           italic={isDisabled}
           picture={

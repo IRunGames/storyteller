@@ -30,6 +30,17 @@ export const CARD_WIDTHS: Record<CardSize, string> = {
   XLARGE: "20rem",
 };
 
+/**
+ * How wide a card is drawn once it is expanded, from its own button or
+ * because its picture is up for the players: twice its size's width.
+ */
+export const EXPANDED_CARD_WIDTHS: Record<CardSize, string> = {
+  SMALL: "16rem",
+  MEDIUM: "22rem",
+  LARGE: "30rem",
+  XLARGE: "40rem",
+};
+
 /** A card's width over its height: portrait, as a playing card is cut. */
 export const CARD_ASPECT = 5 / 7;
 

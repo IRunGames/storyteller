@@ -174,6 +174,9 @@ const TITLE_PROPS: HeadingProps = {
  * pulse, held by the table as previewIdSceneElement) is open full size over
  * the space, in the same preview a thumbnail opens (PulsedPicture), until
  * the storyteller takes it down or the player closes it for themselves.
+ * Where the elements are cards, the card whose picture it is is drawn at
+ * twice its width instead (PlayCardFrame), and the preview opens only for
+ * one of the element's other pictures.
  *
  * At the players' table, the eye in the upper right puts away the title,
  * the stacks, the scene's overlay, the no-scene box and the cover's dimming,
@@ -219,6 +222,12 @@ export function PlaySpace(props: Props) {
   const onTextChange = atTable ? props.onTextChange : () => {};
   const onNotesChange = atTable ? props.onNotesChange : () => {};
   const onStatusChange = atTable ? props.onStatusChange : () => {};
+  // On cards, the picture the storyteller puts up from a card's tack is the
+  // card's own, so the card is drawn expanded in place of the full-size
+  // preview. One of the element's other pictures, from the preview's pin,
+  // is not on the card, and opens full size as it does over pills.
+  const pinnedIdSceneElement =
+    atTable && cardSize !== null && !props.previewPicture ? props.previewIdSceneElement : null;
 
   return (
     <Box as="section" aria-labelledby="play-space-heading" position="relative" flex="1" minH="0">
@@ -365,7 +374,14 @@ export function PlaySpace(props: Props) {
                     return cardSize === null ? (
                       <PlayPill {...pill} />
                     ) : (
-                      <PlayCard {...pill} size={cardSize} />
+                      <PlayCard
+                        {...pill}
+                        size={cardSize}
+                        pinned={
+                          pinnedIdSceneElement !== null &&
+                          item.idSceneElement === pinnedIdSceneElement
+                        }
+                      />
                     );
                   }}
                 />
@@ -378,7 +394,7 @@ export function PlaySpace(props: Props) {
       {atTable && (
         <PulsedPicture
           items={items}
-          idSceneElement={props.previewIdSceneElement}
+          idSceneElement={pinnedIdSceneElement === null ? props.previewIdSceneElement : null}
           picture={props.previewPicture}
           onClose={props.onPreviewClose}
         />

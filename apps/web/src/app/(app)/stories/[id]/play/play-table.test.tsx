@@ -1063,6 +1063,68 @@ describe("PlayTable", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("on cards, doubles the card whose picture goes up in place of opening it, until it comes down", async () => {
+    const u = userEvent.setup();
+    renderTable({}, "3. Kildealg", user, {
+      ...scene,
+      items: [picturedZed],
+      elementView: { view: "CARD", size: "MEDIUM" },
+    });
+    await connected();
+    const card = screen.getByRole("article", { name: "A hooded figure" });
+    expect(card).toHaveAttribute("data-expanded", "false");
+
+    await deliver(pulse("preview.open"));
+    await waitFor(() => expect(card).toHaveAttribute("data-expanded", "true"));
+    expect(screen.queryByRole("dialog", { name: "A hooded figure" })).not.toBeInTheDocument();
+
+    // The player's own collapse, until the storyteller's next word on it.
+    await u.click(within(card).getByRole("button", { name: "Collapse A hooded figure" }));
+    expect(card).toHaveAttribute("data-expanded", "false");
+    await deliver(pulse("preview.close"));
+    await deliver(pulse("preview.open"));
+    await waitFor(() => expect(card).toHaveAttribute("data-expanded", "true"));
+
+    await deliver(pulse("preview.close"));
+    await waitFor(() => expect(card).toHaveAttribute("data-expanded", "false"));
+
+    // Another of the element's pictures is not the card's, so it opens as before.
+    await deliver({
+      ...pulse("preview.open"),
+      custom: {
+        action: "preview.open",
+        picture: { url: "https://x.test/rope.webp", fogCovered: false },
+      },
+    });
+    expect(await screen.findByRole("dialog", { name: "A hooded figure" })).toBeInTheDocument();
+    expect(card).toHaveAttribute("data-expanded", "false");
+  });
+
+  it("doubles any card from the button in its corner, several at once, and back", async () => {
+    const u = userEvent.setup();
+    const abbot = {
+      element: { ...zed.element, idElement: 6, name: "Abbot", initialName: null },
+      sceneElement: { ...zed.sceneElement, idSceneElement: 12, idElement: 6 },
+    };
+    renderTable({}, "3. Kildealg", user, {
+      ...scene,
+      items: [zed, abbot],
+      elementView: { view: "CARD", size: "SMALL" },
+    });
+    await connected();
+    const hooded = screen.getByRole("article", { name: "A hooded figure" });
+    const other = screen.getByRole("article", { name: "Abbot" });
+
+    await u.click(within(hooded).getByRole("button", { name: "Expand A hooded figure" }));
+    await u.click(within(other).getByRole("button", { name: "Expand Abbot" }));
+    expect(hooded).toHaveAttribute("data-expanded", "true");
+    expect(other).toHaveAttribute("data-expanded", "true");
+
+    await u.click(within(hooded).getByRole("button", { name: "Collapse A hooded figure" }));
+    expect(hooded).toHaveAttribute("data-expanded", "false");
+    expect(other).toHaveAttribute("data-expanded", "true");
+  });
+
   it("opens the scene's text from an info button beside its title, not a chevron", async () => {
     renderTable();
     await settle();

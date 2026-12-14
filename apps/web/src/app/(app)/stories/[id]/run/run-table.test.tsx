@@ -1387,6 +1387,47 @@ describe("RunTable", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "About Dafydd" })).toBeNull());
   });
 
+  it("doubles the card whose picture is up for the players, and any card from the button in its corner", async () => {
+    const u = userEvent.setup();
+    const pictured: SceneItem = {
+      ...dafyddInScene,
+      key: "PERSON:6",
+      idSceneElement: 10,
+      label: "Abbot",
+      imageUrl: "https://x.test/abbot.png",
+    };
+    renderTable({}, kildealg, {
+      scene,
+      tags: ["scene"],
+      coverUrl: null,
+      inPlay: [dafyddInScene, pictured],
+      elementView: { view: "CARD", size: "MEDIUM" },
+    });
+    const dafydd = screen.getByRole("article", { name: "Dafydd" });
+    const abbot = screen.getByRole("article", { name: "Abbot" });
+    expect(abbot).toHaveAttribute("data-expanded", "false");
+
+    // The tack: up for the players, and doubled here as it is for them.
+    await u.click(
+      within(abbot).getByRole("button", { name: "Show Abbot's picture to the players" }),
+    );
+    await waitFor(() => expect(abbot).toHaveAttribute("data-expanded", "true"));
+    expect(screen.queryByRole("dialog", { name: "Abbot" })).toBeNull();
+
+    // A card without a picture, by hand, while the other stays as it is.
+    await u.click(within(dafydd).getByRole("button", { name: "Expand Dafydd" }));
+    expect(dafydd).toHaveAttribute("data-expanded", "true");
+    expect(abbot).toHaveAttribute("data-expanded", "true");
+    await u.click(within(dafydd).getByRole("button", { name: "Collapse Dafydd" }));
+    expect(dafydd).toHaveAttribute("data-expanded", "false");
+
+    await u.click(
+      within(abbot).getByRole("button", { name: "Hide Abbot's picture from the players" }),
+    );
+    await waitFor(() => expect(abbot).toHaveAttribute("data-expanded", "false"));
+    await settle();
+  });
+
   it("leaves a complete scene's card to read: no status menu, and its panel locked", async () => {
     const u = userEvent.setup();
     renderTable({}, kildealg, {
