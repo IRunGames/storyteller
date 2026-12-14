@@ -1,106 +1,23 @@
 "use client";
 
-import { useState } from "react";
-import { Box, chakra, Heading, HStack, Menu, Portal, Stack, Text } from "@chakra-ui/react";
+import { Box, chakra, Heading, HStack, Stack } from "@chakra-ui/react";
 import { ChevronDown, Dices } from "lucide-react";
-import {
-  DEFAULT_ELEMENT_SHOWING,
-  ELEMENT_SHOWING,
-  elementIdOf,
-  isElementShowing,
-  pillText,
-  SCENE_ELEMENT_DISABLED,
-  SCENE_ELEMENT_HIDDEN,
-  SCENE_ELEMENT_SHOWN,
-  SCENE_ELEMENT_TAPPED,
-  withShowing,
-  type ElementShowing,
-  type PictureUp,
-  type SceneItem,
-  type SceneElementStatus,
-} from "@/lib/scene-elements";
-import {
-  sa_pulseSceneElement,
-  sa_setSceneElementShowing,
-  sa_setSceneElementShowInfo,
-  sa_setSceneElementStatus,
-} from "@/components/scene-elements/actions";
-import { useOptimisticAction } from "@/hooks/use-optimistic-action";
-import { useSceneItemsContext } from "@/components/table-shell/scene-items-context";
-import { CHANGE_FAILED } from "@/lib/messages";
+import { elementIdOf } from "@/lib/scene-elements";
 import { OverflowTooltip } from "@/components/popovers/overflow-tooltip";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
-import { PillPicturePreview } from "@/components/table-shell/pill-picture-preview";
 import { RunElementImagePopover } from "./run-element-image-popover";
-import { readPillPictures } from "./run-pictures";
 import { RunElementPanel } from "./run-element-panel";
 import { ElementStatBlocks } from "@/components/stat-blocks/stat-block-view";
 import { RunInfoToggle } from "./run-info-toggle";
 import { RunPictureTack } from "./run-picture-tack";
-import { ScenePictureControls } from "@/components/annotations/scene-picture-controls";
 import { FogMark } from "./run-fog-mark";
 import { RunPictureCount } from "./run-picture-count";
-import type { PictureState } from "@/lib/annotations";
 import { RunSceneStatusMenu } from "./run-scene-status-menu";
 import { HealthDrop } from "@/components/table-shell/health-drop";
 import { glass } from "@/theme";
-
-type Props = {
-  idStory: number;
-  /** The scene the table is on; null for none. */
-  idStoryScene: number | null;
-  item: SceneItem;
-  /** The tag of the stack this pill is drawn in; null for the Default stack. */
-  stackTag: string | null;
-  /** Every stack of the scene, in order, which the panel's stacks menu offers. */
-  sceneStacks: string[];
-  /**
-   * Which of this pill's pictures the storyteller last put up on the
-   * players' table, if one is: the thumbnail's glow and tack show it, and
-   * the pin in the full-size preview while that picture is shown. The
-   * table's state, not the item's: a pulse is not written anywhere
-   * (sa_pulseSceneElement), and one picture is up at a time, so the table
-   * keeps the one.
-   */
-  pictureUp?: PictureUp | null;
-  /**
-   * The tack or the pin was pressed: one of the pill's pictures goes up, or
-   * what is up comes down (null), or goes back after a refusal. Left out
-   * where there is no table to put it up on, such as a scene's edit page,
-   * and the pill then has neither.
-   */
-  onPictureUpChange?: (key: string, up: PictureUp | null) => void;
-  /**
-   * The scene is complete: the pill is there to read. Its name is plain,
-   * its info toggle only says which way it is, it has no status menu, tack
-   * or +, and its panel opens locked, with nothing that edits.
-   */
-  locked?: boolean;
-};
-
-/** The pill with its picture marked annotated, or not. */
-function withAnnotated(item: SceneItem, annotated: boolean): SceneItem {
-  const { annotated: _was, ...rest } = item;
-  return annotated ? { ...rest, annotated: true } : rest;
-}
-
-/**
- * The pill with its picture as read back by its annotation controls: shown
- * as the players see it once its copy is rendered, saying so when that copy
- * shows nothing or has fog on it anywhere, and marked annotated.
- */
-function withPicture(item: SceneItem, picture: PictureState): SceneItem {
-  const { fogCovered: _was, fogActive: _wasActive, ...rest } = item;
-  return withAnnotated(
-    {
-      ...rest,
-      imageUrl: picture.shownUrl ?? item.imageUrl,
-      ...(picture.fogCovered ? { fogCovered: true } : {}),
-      ...(picture.fogActive ? { fogActive: true } : {}),
-    },
-    picture.isAnnotated,
-  );
-}
+import { RunPillName } from "./run-pill-name";
+import { RunPillPreview } from "./run-pill-preview";
+import { useRunPlayPill, withPicture, type RunPlayPillProps } from "./use-run-play-pill";
 
 /**
  * One item in a stack of the play space. An element linked to the scene
@@ -124,114 +41,13 @@ function withPicture(item: SceneItem, picture: PictureState): SceneItem {
  * Anything the page alone holds is just its name. Every change to the item
  * goes to the table's play space (useSceneItemsContext), which owns it.
  */
-export function RunPlayPill({
-  idStory,
-  idStoryScene,
-  item,
-  stackTag,
-  sceneStacks,
-  pictureUp = null,
-  onPictureUpChange,
-  locked = false,
-}: Props) {
-  const { replace, setStatus } = useSceneItemsContext();
-  const status = item.sceneStatus;
-  const linked = status !== undefined && idStoryScene !== null;
-  // What may be pressed to change the link: linked, and the scene not complete.
-  const live = linked && !locked;
-  const isHidden = status === SCENE_ELEMENT_HIDDEN;
-  const isDisabled = status === SCENE_ELEMENT_DISABLED;
-  const isTapped = status === SCENE_ELEMENT_TAPPED;
-  // The column's default, for a link the page holds without having read it.
-  const showInfo = item.showInfo ?? true;
-  // What is open under the pill: the whole panel, its stat blocks, or nothing.
-  const [open, setOpen] = useState<"about" | "stats" | null>(null);
-  const toggle = (which: "about" | "stats") =>
-    setOpen((current) => (current === which ? null : which));
-  const rolls = item.hasStatBlocks === true && item.idSceneElement !== undefined;
-  // The link the pill stands for, with everything its actions name: an
-  // element may be in the scene more than once, so the actions name the
-  // link, not the element. Null for an element the page alone holds, whose
-  // handlers below do nothing.
-  const link =
-    status !== undefined && idStoryScene !== null && item.idSceneElement !== undefined
-      ? { idStoryScene, idSceneElement: item.idSceneElement, status }
-      : null;
-  function linkIds(): [idStoryScene: number, idSceneElement: number] {
-    if (!link) throw new Error("The element is not linked to the scene.");
-    return [link.idStoryScene, link.idSceneElement];
-  }
-
-  // Every change to the link is shown at once and goes back if the action
-  // refuses (useOptimisticAction); the table owns the item, so each tells
-  // the play space what to show rather than keeping a copy here.
-  // What of this pill is up on the players' table: the picture it shows
-  // (idAttachment null) or another of the element's, from the preview's pin.
-  const up = pictureUp?.key === item.key ? pictureUp : null;
-  const [, chooseUp] = useOptimisticAction<PictureUp | null>(
-    up,
-    (next) =>
-      sa_pulseSceneElement(
-        idStory,
-        ...linkIds(),
-        !next
-          ? { action: "preview.close" }
-          : next.idAttachment === null
-            ? { action: "preview.open" }
-            : { action: "preview.open", idAttachment: next.idAttachment },
-      ),
-    {
-      onShow: (shown) => onPictureUpChange?.(item.key, shown),
-      failed: "That could not be sent. Try again.",
-    },
-  );
-  // The tack: the pill's picture goes up, or whatever of it is up comes down.
-  function toggleImage() {
-    if (!link || !onPictureUpChange) return;
-    chooseUp(up ? null : { key: item.key, idAttachment: null });
-  }
-  // The pin over the preview: the picture shown goes up, or comes down if it is the one up.
-  function togglePinned(idAttachment: number | null) {
-    if (!link || !onPictureUpChange) return;
-    chooseUp(up?.idAttachment === idAttachment ? null : { key: item.key, idAttachment });
-  }
-
-  const [, chooseStatus] = useOptimisticAction<string>(
-    link?.status ?? SCENE_ELEMENT_SHOWN,
-    async (next) => {
-      const result = await sa_setSceneElementStatus(idStory, ...linkIds(), next);
-      return result.ok ? { ok: true, value: result.status } : result;
-    },
-    { onShow: (next) => setStatus(item.key, next), failed: CHANGE_FAILED },
-  );
-  function pickStatus(next: SceneElementStatus) {
-    if (!link || next === link.status) return;
-    chooseStatus(next);
-  }
-
-  const [, chooseInfo] = useOptimisticAction(
-    showInfo,
-    (next) => sa_setSceneElementShowInfo(idStory, ...linkIds(), next),
-    { onShow: (next) => replace({ ...item, showInfo: next }), failed: CHANGE_FAILED },
-  );
-  function toggleInfo() {
-    if (!link) return;
-    chooseInfo(!showInfo);
-  }
-
-  // The name's dropdown: which of the element's fields the pill shows.
-  const [, chooseShowing] = useOptimisticAction<ElementShowing>(
-    item.showing ?? DEFAULT_ELEMENT_SHOWING,
-    (next) => sa_setSceneElementShowing(idStory, ...linkIds(), next),
-    { onShow: (next) => replace(withShowing(item, next)), failed: CHANGE_FAILED },
-  );
-  function pickShowing(next: string) {
-    if (!link || !isElementShowing(next) || next === item.showing) return;
-    chooseShowing(next);
-  }
-
-  const fields = item.fields;
-  const highlighted = fields && item.showing ? pillText(fields, item.showing).highlighted : false;
+export function RunPlayPill(props: RunPlayPillProps) {
+  const pill = useRunPlayPill(props);
+  const { idStory, idStoryScene, item, stackTag, sceneStacks, locked = false } = props;
+  const { replace } = pill;
+  const { status, linked, live, isHidden, isDisabled, isTapped, showInfo, open, toggle, rolls } =
+    pill;
+  const { up, toggleImage, pickStatus, toggleInfo, highlighted } = pill;
 
   return (
     <Stack
@@ -252,7 +68,7 @@ export function RunPlayPill({
         {linked && (
           <HStack gap="0" flexShrink="0" me="-1.5">
             <RunInfoToggle showInfo={showInfo} onToggle={live ? toggleInfo : undefined} />
-            {live && (
+            {live && status !== undefined && (
               <RunSceneStatusMenu label={item.label} status={status} onChange={pickStatus} />
             )}
           </HStack>
@@ -276,43 +92,20 @@ export function RunPlayPill({
             data-picture-up={up !== null}
           >
             <Box boxSize="14" rounded="sm" overflow="hidden">
-              <PillPicturePreview
-                url={item.imageUrl}
-                label={item.label}
-                fogCovered={item.fogCovered === true}
-                fogActive={item.fogActive === true}
-                readPictures={() => readPillPictures(item.idSceneElement, elementIdOf(item))}
-                pin={
-                  live && onPictureUpChange
-                    ? (idAttachment) => (
-                        <RunPictureTack
-                          label={item.label}
-                          pictureUp={up !== null && up.idAttachment === idAttachment}
-                          onToggle={() => togglePinned(idAttachment)}
-                          inPreview
-                        />
-                      )
-                    : undefined
-                }
-                actions={
-                  item.idSceneElement != null ? (
-                    <ScenePictureControls
-                      idStory={idStory}
-                      idSceneElement={item.idSceneElement}
-                      label={item.label}
-                      portalled={false}
-                      onAnnotatedChange={(annotated) => replace(withAnnotated(item, annotated))}
-                      onPictureChange={(picture) => replace(withPicture(item, picture))}
-                    />
-                  ) : undefined
-                }
+              <RunPillPreview
+                idStory={idStory}
+                item={item}
+                live={live}
+                up={up}
+                canPin={pill.canPin}
+                onTogglePinned={pill.togglePinned}
               />
             </Box>
             {item.annotated && <FogMark />}
             {item.pictureCounts && (
               <RunPictureCount count={item.pictureCounts.scene + item.pictureCounts.element} />
             )}
-            {live && onPictureUpChange && (
+            {live && pill.canPin && (
               <RunPictureTack label={item.label} pictureUp={up !== null} onToggle={toggleImage} />
             )}
           </Box>
@@ -347,72 +140,13 @@ export function RunPlayPill({
           // border and glow round the pill saying which.
           color={isDisabled ? "fg.subtle" : isHidden || isTapped ? "fg.muted" : undefined}
         >
-          {!live || !fields ? (
-            <Text
-              fontWeight={highlighted ? "bold" : "medium"}
-              color={highlighted && !isDisabled ? "run.initialName" : undefined}
-              truncate
-            >
-              {item.label}
-            </Text>
-          ) : (
-            // The name is the dropdown's trigger: it lists each of the
-            // element's fields as field:value, and the one chosen is what the
-            // pill shows in this scene. Anything but the name proper is bold
-            // in the second highlight, so the storyteller sees at a glance the
-            // players know it by something else. Only as wide as the name, so
-            // the empty end of the pill does not open it.
-            <Menu.Root positioning={{ placement: "bottom-start" }}>
-              <Menu.Trigger asChild>
-                <chakra.button
-                  type="button"
-                  display="flex"
-                  alignItems="center"
-                  gap="1"
-                  minW="0"
-                  maxW="full"
-                  alignSelf="flex-start"
-                  textAlign="start"
-                  cursor="pointer"
-                  color={highlighted && !isDisabled ? "run.initialName" : undefined}
-                  fontWeight={highlighted ? "bold" : "medium"}
-                  rounded="sm"
-                  aria-label={`${item.label}, choose what the pill shows`}
-                  _focusVisible={{ outline: "2px solid", outlineColor: "colorPalette.focusRing" }}
-                >
-                  <Text as="span" truncate>
-                    {item.label}
-                  </Text>
-                  {/* The caret says the name is a select. It never shrinks, so
-                      a long name truncates before the caret is pushed off. */}
-                  <chakra.span display="inline-flex" flexShrink="0" aria-hidden>
-                    <ChevronDown size={14} />
-                  </chakra.span>
-                </chakra.button>
-              </Menu.Trigger>
-              <Portal>
-                <Menu.Positioner>
-                  <Menu.Content>
-                    <Menu.RadioItemGroup
-                      value={item.showing}
-                      onValueChange={(e) => pickShowing(e.value)}
-                    >
-                      {ELEMENT_SHOWING.map((field) => (
-                        // A field the element has left empty cannot be shown,
-                        // so it is listed but not offered.
-                        <Menu.RadioItem key={field} value={field} disabled={!fields[field]}>
-                          <Menu.ItemIndicator />
-                          <Menu.ItemText>
-                            {field}:{fields[field] || "—"}
-                          </Menu.ItemText>
-                        </Menu.RadioItem>
-                      ))}
-                    </Menu.RadioItemGroup>
-                  </Menu.Content>
-                </Menu.Positioner>
-              </Portal>
-            </Menu.Root>
-          )}
+          <RunPillName
+            item={item}
+            live={live}
+            isDisabled={isDisabled}
+            highlighted={highlighted}
+            onPick={pill.pickShowing}
+          />
           {/* The title, with the whole of it as a tooltip when it is cut off. */}
           {item.detail && (
             <OverflowTooltip

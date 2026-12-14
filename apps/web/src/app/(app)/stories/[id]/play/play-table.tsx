@@ -10,7 +10,10 @@ import { StoryPlayingBox } from "@/components/stories/story-playing-box";
 import { usePulsedPicture } from "@/components/table-shell/pulsed-picture";
 import { TableShell } from "@/components/table-shell/table-shell";
 import { useTableChat } from "@/components/table-shell/use-table-chat";
-import { DisplayModeButton } from "./display-mode-button";
+import { useRouter } from "next/navigation";
+import { ElementViewSwitch } from "@/components/table-shell/element-view-switch";
+import { usePlayerView } from "@/components/play/use-player-view";
+import { DEFAULT_ELEMENT_VIEW, PLAYER_VIEWS } from "@/lib/element-view";
 import { PlayHeader } from "@/components/play/play-header";
 import { PlaySpace } from "@/components/play/play-space";
 import { usePlayScene } from "@/components/play/use-play-scene";
@@ -20,6 +23,12 @@ import { usePlayScene } from "@/components/play/use-play-scene";
 // (app)/stories/[id]/play rather than (app)/(nav). The storyteller has their
 // own, RunTable at /stories/[id]/run; the frame and the panels are the
 // shared table's (components/table-shell).
+//
+// In the play space's upper right, beside the eye, the player's own switch
+// between Big text, pills and portrait cards (ElementViewSwitch): the table
+// follows what the storyteller has the scene on until the player picks, and
+// keeps to their pick from then on. Big text is the display table,
+// /stories/[id]/table, which the switch goes to.
 //
 // Three parts. On the left, the play space on top, which is always there,
 // and the character space below it; on the right, the chat. The toggles in
@@ -78,6 +87,17 @@ export function PlayTable({
     },
   );
 
+  // How this player sees the table: as the storyteller has the scene, pills
+  // or cards, until they choose for themselves, and then as they chose
+  // (usePlayerView). Big text is the display table, a page of its own.
+  const router = useRouter();
+  const suggested = scene.elementView ?? DEFAULT_ELEMENT_VIEW;
+  const player = usePlayerView(idStory, suggested);
+  // A player whose view is Big text is sent to the display table by the
+  // page; while they are here all the same, on the way there, the scene is
+  // drawn as the storyteller has it.
+  const elementView = player.view === "TEXT" ? suggested : { view: player.view, size: player.size };
+
   return (
     <TableShell
       header={
@@ -112,7 +132,6 @@ export function PlayTable({
               {panels.toggles.character}
               {panels.toggles.chat}
               {panels.toggles.diagnostics}
-              <DisplayModeButton idStory={idStory} />
             </>
           }
           centerInMenu
@@ -126,6 +145,19 @@ export function PlayTable({
         variant="table"
         idStory={idStory}
         scene={scene}
+        elementView={elementView}
+        viewSwitch={
+          <ElementViewSwitch
+            views={PLAYER_VIEWS}
+            value={player.view}
+            size={player.size}
+            suggested={suggested}
+            onChange={(view, size) => {
+              player.choose(view, size);
+              if (view === "TEXT") router.push(`/stories/${idStory}/table`);
+            }}
+          />
+        }
         fallbackCoverUrl={storyCoverUrl}
         // The storyteller's box from the run table, without the pencils
         // and trashcans: only the story's owner manages its sessions, and the

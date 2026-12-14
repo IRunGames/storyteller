@@ -20,6 +20,13 @@ export type NewScene = {
    * copy of a scene keeps its original's.
    */
   tags?: string[];
+  /**
+   * How its elements are drawn (story_scenes.element_view, card_size), left
+   * to the columns' defaults unless given: a copy of a scene keeps its
+   * original's.
+   */
+  elementView?: string;
+  cardSize?: string;
   userId: string;
 };
 
@@ -42,6 +49,8 @@ export async function createScene(values: NewScene, executor: Executor = db): Pr
       idStorySession: values.idStorySession ?? null,
       ...(values.status === undefined ? {} : { status: values.status }),
       ...(values.tags === undefined ? {} : { tags: values.tags }),
+      ...(values.elementView === undefined ? {} : { elementView: values.elementView }),
+      ...(values.cardSize === undefined ? {} : { cardSize: values.cardSize }),
       idCreatedByUser: values.userId,
       idUpdatedByUser: values.userId,
     })

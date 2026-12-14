@@ -560,6 +560,25 @@ describeWithDb("live scene actions", { email: TEST_USER_EMAIL }, (suite) => {
       expect(copied.statBlocks).toEqual(played);
     });
 
+    it("copies whether the scene's elements are drawn as pills or cards, and the cards' size", async () => {
+      await db
+        .update(tables.storyScenes)
+        .set({ elementView: "CARD", cardSize: "LARGE" })
+        .where(eq(tables.storyScenes.idStoryScene, scene));
+      const result = await actions.sa_duplicateLiveScene(mine, scene);
+      if (!result.ok) throw new Error(`refused: ${result.error}`);
+
+      const [copy] = await db
+        .select({ view: tables.storyScenes.elementView, size: tables.storyScenes.cardSize })
+        .from(tables.storyScenes)
+        .where(eq(tables.storyScenes.idStoryScene, result.idStoryScene));
+      expect(copy).toEqual({ view: "CARD", size: "LARGE" });
+      await db
+        .update(tables.storyScenes)
+        .set({ elementView: "PILL", cardSize: "MEDIUM" })
+        .where(eq(tables.storyScenes.idStoryScene, scene));
+    });
+
     it("copies a complete scene into no sitting, since its own is history", async () => {
       await complete();
       const result = await actions.sa_duplicateLiveScene(mine, scene);

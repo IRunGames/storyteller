@@ -1,4 +1,5 @@
 import { ELEMENT_KINDS } from "@/lib/elements";
+import type { ElementView } from "./element-view";
 import type { PublicElement, PublicSceneElement, StoryEvent } from "@/lib/realtime/events";
 import type { SceneText } from "@/lib/scenes";
 import {
@@ -34,6 +35,12 @@ export type PlayScene = {
    * does, and absent reads as none.
    */
   wideTags?: string[];
+  /**
+   * How the storyteller has the scene's elements drawn, pills or cards of a
+   * size, which a player is shown until they choose a view of their own
+   * (lib/element-view.ts). Optional as wideTags is; absent reads as pills.
+   */
+  elementView?: ElementView;
   coverUrl: string | null;
   /** The elements the players may see, in the storyteller's order. */
   items: PlaySceneItem[];

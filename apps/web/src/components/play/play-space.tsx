@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { DEFAULT_ELEMENT_VIEW, type ElementView } from "@/lib/element-view";
 import {
   Badge,
   Box,
@@ -25,6 +26,7 @@ import { PulsedPicture } from "@/components/table-shell/pulsed-picture";
 import type { PulsedPicture as PulsedPictureFile } from "@/lib/realtime/events";
 import { STATUS_NOTES } from "@/components/table-shell/status-notes";
 import { BackgroundToggle } from "./background-toggle";
+import { PlayCard } from "./play-card";
 import { PlayPill } from "./play-pill";
 import { SceneStateOverlay } from "@/components/table-shell/scene-state-overlay";
 import { SceneTextPopover } from "./scene-text-popover";
@@ -101,7 +103,21 @@ type Variant =
     }
   | { variant: "card" };
 
-type Props = { idStory: number; scene: PlayScene } & Variant;
+type Props = {
+  idStory: number;
+  scene: PlayScene;
+  /**
+   * How the elements are drawn here, where it is not the scene's own: a
+   * player's choice at their table (usePlayerView). Left out, the scene is
+   * drawn as its storyteller has it, as a preview of it is.
+   */
+  elementView?: ElementView;
+  /**
+   * The switch between the views, beside the eye in the upper right; the
+   * players' table gives its own.
+   */
+  viewSwitch?: ReactNode;
+} & Variant;
 
 /**
  * How wide each stack is drawn here: as the storyteller has it
@@ -180,6 +196,13 @@ export function PlaySpace(props: Props) {
   const [showBackground, setShowBackground] = useState(false);
   const detailsHidden = withBackgroundToggle && showBackground;
   const widths = useStackWidths(scene.scene?.idStoryScene ?? null, scene.wideTags);
+  // Pills, or portrait cards of a size. A scene card on the Storyboard is
+  // too narrow for cards, so it keeps the pills whatever the scene says.
+  const elementView =
+    props.variant === "card"
+      ? DEFAULT_ELEMENT_VIEW
+      : (props.elementView ?? scene.elementView ?? DEFAULT_ELEMENT_VIEW);
+  const cardSize = elementView.view === "CARD" ? elementView.size : null;
   const note = atTable ? STATUS_NOTES[props.status] : undefined;
   const items = scene.items.map(toPlayItem);
   // A pending or complete scene is there to read, not to play in: the pills'
@@ -209,8 +232,9 @@ export function PlaySpace(props: Props) {
       {withBackgroundToggle && (
         // As tall as the title row (the title's xs info button) and at its
         // top, so the eye sits level with the title; it stays put while the
-        // row is put away.
-        <Flex position="absolute" top="4" right="4" zIndex="1" h="8" align="center">
+        // row is put away. The view's switch before it goes with the row.
+        <Flex position="absolute" top="4" right="4" zIndex="1" h="8" align="center" gap="2">
+          {!detailsHidden && props.viewSwitch}
           <BackgroundToggle
             isOn={showBackground}
             onToggle={() => setShowBackground(!showBackground)}
@@ -244,7 +268,9 @@ export function PlaySpace(props: Props) {
             justify="space-between"
             gap="3"
             align="start"
-            pe={withBackgroundToggle ? "8" : undefined}
+            // The eye alone, or the eye and the view's switch before it,
+            // which is at its widest on Cards with the four sizes.
+            pe={withBackgroundToggle ? (props.viewSwitch ? "60" : "8") : undefined}
           >
             {/* The scene's title is what the space is about; the region keeps
               its own name for a screen reader. Centred over the stacks, in
@@ -324,18 +350,24 @@ export function PlaySpace(props: Props) {
                     </Text>
                   }
                   items={stack.items}
-                  renderItem={(item) => (
-                    <PlayPill
-                      idStory={idStory}
-                      idStoryScene={scene.scene!.idStoryScene}
-                      item={item}
-                      onNotesChange={onNotesChange}
-                      onStatusChange={onStatusChange}
-                      readOnly={lookOnly}
-                      withHistory={withHistory}
-                      canAnnotate={canAnnotate}
-                    />
-                  )}
+                  cards={cardSize !== null}
+                  renderItem={(item) => {
+                    const pill = {
+                      idStory,
+                      idStoryScene: scene.scene!.idStoryScene,
+                      item,
+                      onNotesChange,
+                      onStatusChange,
+                      readOnly: lookOnly,
+                      withHistory,
+                      canAnnotate,
+                    };
+                    return cardSize === null ? (
+                      <PlayPill {...pill} />
+                    ) : (
+                      <PlayCard {...pill} size={cardSize} />
+                    );
+                  }}
                 />
               );
             })}

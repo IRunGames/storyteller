@@ -166,12 +166,15 @@ export function AttachmentPreviewButton({
   url,
   label,
   fogCovered = false,
+  fit = "contain",
   onOpen,
 }: {
   url: string;
   label: string;
   /** The picture is a players' copy fogged whole; see ContentProps. */
   fogCovered?: boolean;
+  /** Whole inside the frame, or cropped to fill it, as a portrait card's picture is. */
+  fit?: "contain" | "cover";
   onOpen: () => void;
 }) {
   return (
@@ -188,7 +191,7 @@ export function AttachmentPreviewButton({
       display="block"
       onClick={onOpen}
     >
-      <Image src={url} alt={label} w="full" h="full" objectFit="contain" />
+      <Image src={url} alt={label} w="full" h="full" objectFit={fit} />
       {fogCovered && <FogCoveredNote />}
     </chakra.button>
   );

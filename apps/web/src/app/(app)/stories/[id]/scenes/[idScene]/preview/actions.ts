@@ -1,6 +1,7 @@
 "use server";
 
 import { and, eq, exists, or } from "drizzle-orm";
+import { elementViewOf } from "@/lib/element-view";
 import { sessionHeadingOf } from "@/lib/stories";
 import { idSchema } from "@/lib/schemas";
 import { db, schema } from "@/db";
@@ -83,6 +84,8 @@ export async function sa_getScenePreview(idStoryScene: number): Promise<ScenePre
       title: storyScenes.sceneTitle,
       status: storyScenes.status,
       tags: storyScenes.tags,
+      elementView: storyScenes.elementView,
+      cardSize: storyScenes.cardSize,
       coverUrl: attachmentUrl("STORY_SCENE", "story_scenes", "id_story_scene"),
       description: storyScenes.sceneDescription,
       notes: storyScenes.notes,
@@ -155,6 +158,8 @@ export async function sa_getScenePreview(idStoryScene: number): Promise<ScenePre
         text: { description: row.description, notes: row.notes },
       },
       tags: row.tags,
+      // The preview draws the scene as its storyteller has it, pills or cards.
+      elementView: elementViewOf(row.elementView, row.cardSize),
       coverUrl: row.coverUrl,
       items: rows.map((item) => ({
         element: toPublicElement(

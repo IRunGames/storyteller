@@ -49,6 +49,11 @@ type Props = {
    * up for the players.
    */
   pin?: (idAttachment: number | null) => ReactNode;
+  /**
+   * How the picture fills the button that opens the preview: whole inside a
+   * pill's thumbnail, or cropped to fill a portrait card.
+   */
+  fit?: "contain" | "cover";
 };
 
 /**
@@ -75,6 +80,7 @@ export function PillPicturePreview({
   actions,
   readPictures,
   pin,
+  fit = "contain",
 }: Props) {
   const [open, setOpen] = useState(false);
   const [pictures, setPictures] = useState<PillPicture[] | null>(null);
@@ -120,6 +126,7 @@ export function PillPicturePreview({
         url={url}
         label={label}
         fogCovered={fogCovered}
+        fit={fit}
         onOpen={() => changeOpen(true)}
       />
       <AttachmentPreviewDialog

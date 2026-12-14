@@ -10,7 +10,11 @@ import { EMPTY_SCENE_TEXT } from "@/lib/scenes";
 import { SCENE_LOCKED_STATUS, SESSION_PLAYING_STATUSES, SESSION_STATUS } from "@/lib/status";
 import type { StorySession } from "@/lib/stories";
 import { sa_openRunPlaySpace } from "@/components/run/actions";
+import { CopySceneElementsPopover } from "@/components/run/copy-scene-elements-popover";
+import { useElementView } from "@/components/run/use-element-view";
 import { useWideStacks } from "@/components/run/use-wide-stacks";
+import { ElementViewSwitch } from "@/components/table-shell/element-view-switch";
+import { SCENE_ELEMENT_VIEWS } from "@/lib/element-view";
 import { SceneItemsProvider } from "@/components/table-shell/scene-items-context";
 import { useSceneItems } from "@/components/table-shell/use-scene-items";
 import { TableLibraryPanel } from "@/components/table-shell/table-library-panel";
@@ -74,7 +78,11 @@ type Props = {
 // sits beside the selector. The session's chip is a menu too: pausing or
 // ending the session from it takes the table down and goes back to the
 // story's page, which is where a paused session is resumed. The scene's
-// title stands in the play space's upper left.
+// title stands in the play space's upper left, and after it the button
+// that copies elements in from another scene (CopySceneElementsPopover).
+// At the other end of that line, the switch that draws the scene's elements
+// as pills or as portrait cards (ElementViewSwitch), which is the scene's
+// own and what the players are shown until they choose for themselves.
 //
 // Every change made here is published on the story's MQTT topic for the
 // players' table (lib/realtime/publish-scene.ts). The table listens to the
@@ -111,6 +119,9 @@ export function RunTable({
   // The stacks widened to the whole space, the scene's own, so every table
   // draws them the same (useWideStacks).
   const wideStacks = useWideStacks(idStory, scene?.idStoryScene ?? null, initialSpace.wideTags);
+  // Pills or cards, and the cards' size: the scene's own, which the players
+  // are shown too until they choose for themselves (useElementView).
+  const view = useElementView(idStory, scene?.idStoryScene ?? null, initialSpace.elementView);
   const [coverUrl, setCoverUrl] = useState<string | null>(initialSpace.coverUrl);
   // Bumped when the scene editor's Pictures change them, so the library's
   // Attachments tab reads them again; see RunLibrary's attachmentsVersion.
@@ -141,6 +152,7 @@ export function RunTable({
     setScene(space.scene);
     setTags(space.tags);
     wideStacks.load(space.wideTags);
+    view.load(space.elementView);
     setCoverUrl(space.coverUrl);
     sceneItems.load(space.inPlay);
     setPictureUpState(null);
@@ -339,38 +351,49 @@ export function RunTable({
               is nothing to title: the story's box in the lower left says
               what is being played instead. */}
           {scene !== null && (
-            <HStack
-              gap="1"
-              alignSelf="flex-start"
-              maxW="full"
-              rounded="2xl"
-              css={glass}
-              ps="1"
-              pe="1"
-              py="1"
-            >
-              {!reloading && (
-                <IconButtonWithTooltip label="Reload the scene" onClick={() => void reloadSpace()}>
-                  <RefreshCw />
-                </IconButtonWithTooltip>
-              )}
-              {/* The title is the popover's own trigger, the chevron after it. */}
-              <SceneTextPopover
-                asTitle
-                idStory={idStory}
-                idStoryScene={scene.idStoryScene}
-                title={scene.title}
-                text={scene.text ?? EMPTY_SCENE_TEXT}
-                saver="run"
-                onSaved={(text) =>
-                  setScene((current) => (current ? { ...current, text } : current))
-                }
-                readOnly={isComplete}
-                pictures={{
-                  idStory,
-                  idStoryScene: scene.idStoryScene,
-                  onCoverChange: setCoverUrl,
-                  onPicturesChange: () => setPicturesVersion((version) => version + 1),
+            // The top line: the title's strip at its start, and at its end
+            // the switch between pills and cards.
+            <HStack justify="space-between" align="flex-start" gap="3">
+              <HStack gap="1" minW="0" rounded="2xl" css={glass} ps="1" pe="1" py="1">
+                {!reloading && (
+                  <IconButtonWithTooltip
+                    label="Reload the scene"
+                    onClick={() => void reloadSpace()}
+                  >
+                    <RefreshCw />
+                  </IconButtonWithTooltip>
+                )}
+                {/* The title is the popover's own trigger, the chevron after it. */}
+                <SceneTextPopover
+                  asTitle
+                  idStory={idStory}
+                  idStoryScene={scene.idStoryScene}
+                  title={scene.title}
+                  text={scene.text ?? EMPTY_SCENE_TEXT}
+                  saver="run"
+                  onSaved={(text) =>
+                    setScene((current) => (current ? { ...current, text } : current))
+                  }
+                  readOnly={isComplete}
+                  pictures={{
+                    idStory,
+                    idStoryScene: scene.idStoryScene,
+                    onCoverChange: setCoverUrl,
+                    onPicturesChange: () => setPicturesVersion((version) => version + 1),
+                  }}
+                />
+                {/* Elements copied in from another scene of the story; not on
+                  a complete scene, which takes nothing in. */}
+                {!isComplete && (
+                  <CopySceneElementsPopover idStory={idStory} idStoryScene={scene.idStoryScene} />
+                )}
+              </HStack>
+              <ElementViewSwitch
+                views={SCENE_ELEMENT_VIEWS}
+                value={view.elementView.view}
+                size={view.elementView.size}
+                onChange={(next, size) => {
+                  if (next !== "TEXT") void view.set(next, size);
                 }}
               />
             </HStack>
@@ -387,6 +410,7 @@ export function RunTable({
               items={inPlay}
               locked={isComplete}
               wideStacks={wideStacks}
+              elementView={view.elementView}
               pictureUp={pictureUp}
               onPictureUpChange={setPictureUp}
             />

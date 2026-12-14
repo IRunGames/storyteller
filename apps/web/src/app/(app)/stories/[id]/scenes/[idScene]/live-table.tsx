@@ -9,7 +9,11 @@ import type { RunScene } from "@/lib/run";
 import type { StatusOption } from "@/lib/status";
 import { EMPTY_SCENE_TEXT, type SceneSessionOption } from "@/lib/scenes";
 import { SCENE_LOCKED_STATUS } from "@/lib/status";
+import { CopySceneElementsPopover } from "@/components/run/copy-scene-elements-popover";
+import { useElementView } from "@/components/run/use-element-view";
 import { useWideStacks } from "@/components/run/use-wide-stacks";
+import { ElementViewSwitch } from "@/components/table-shell/element-view-switch";
+import { SCENE_ELEMENT_VIEWS, type ElementView } from "@/lib/element-view";
 import { SceneItemsProvider } from "@/components/table-shell/scene-items-context";
 import { useSceneItems } from "@/components/table-shell/use-scene-items";
 import { TableLibraryPanel } from "@/components/table-shell/table-library-panel";
@@ -41,6 +45,8 @@ type Props = {
   initialInPlay: SceneItem[];
   /** The stacks widened to the whole play space (story_scenes.wide_tags). */
   initialWideTags?: string[];
+  /** How the scene's elements are drawn as the page loaded it; pills when left out. */
+  initialElementView?: ElementView;
   /** The story's sittings, for the header's session select. */
   sessions: SceneSessionOption[];
   /** The sitting the scene was played in, or null for none. */
@@ -68,8 +74,13 @@ type Props = {
 // play (the character sheet, the chat, the diagnostics) and the toggles that
 // opened them are gone, and the library is always open. The panel behind the
 // scene's title renames the scene too, and says under Notes that the
-// players write there as well. A picture dragged from the computer onto the
-// play space is uploaded to the scene and made its cover (SceneCoverDrop).
+// players write there as well. After the status chip, a button copies
+// elements in from another scene (CopySceneElementsPopover). At the end of
+// the line, before the cover's icon, the switch that draws the elements as
+// pills or as portrait cards (ElementViewSwitch): what is chosen here is the
+// scene's, so it is how the run page opens it. A picture
+// dragged from the computer onto the play space is uploaded to the scene and
+// made its cover (SceneCoverDrop).
 // There is no reload: nothing moves the scene from under this page but the
 // storyteller's own changes here. The pills' thumbnails have no tack either:
 // putting a picture up on the players' table is done at the run page's
@@ -82,6 +93,7 @@ export function LiveTable({
   initialCoverUrl,
   initialInPlay,
   initialWideTags,
+  initialElementView,
   sessions,
   idStorySession,
   sceneStatusOptions,
@@ -102,6 +114,10 @@ export function LiveTable({
   // The stacks widened to the whole space, the scene's own, so every table
   // draws them the same (useWideStacks).
   const wideStacks = useWideStacks(idStory, scene.idStoryScene, initialWideTags);
+  // Pills or cards, and the cards' size: the scene's own, so what is chosen
+  // here is how the scene opens on the run page and what the players are
+  // shown (useElementView).
+  const view = useElementView(idStory, scene.idStoryScene, initialElementView);
   // A complete scene is the record of what was played: nothing goes into it
   // or comes out of it (the actions refuse too), and the play space says so.
   const isComplete = scene.status === SCENE_LOCKED_STATUS;
@@ -253,6 +269,11 @@ export function LiveTable({
                     onChanged={(status) => setScene((current) => ({ ...current, status }))}
                   />
                 </Box>
+                {/* Elements copied in from another scene of the story; not on
+                  a complete scene, which takes nothing in. */}
+                {!isComplete && (
+                  <CopySceneElementsPopover idStory={idStory} idStoryScene={scene.idStoryScene} />
+                )}
               </HStack>
               <Text
                 rounded="2xl"
@@ -272,26 +293,39 @@ export function LiveTable({
                 takes the cover off the scene; the picture stays among the
                 scene's pictures. On the same panel colour as the title,
                 since it sits on the very picture it removes. */}
-              {coverUrl && !isComplete && (
-                <Box justifySelf="end" rounded="full" css={glass} p="0.5">
-                  <DeleteButton
-                    thing="the cover image"
-                    label="Remove cover image"
-                    verb="Remove"
-                    icon={<ImageIcon />}
-                    onDelete={() => sa_clearLiveSceneCover(idStory, scene.idStoryScene)}
-                    onDeleted={() => {
-                      setCoverUrl(null);
-                      picturesChanged();
-                    }}
-                    done="The cover image has been removed."
-                    failed="The cover image could not be removed. Try again."
-                  >
-                    The scene will show no cover until another is chosen from its pictures. The
-                    picture itself stays among them.
-                  </DeleteButton>
-                </Box>
-              )}
+              <HStack justifySelf="end" gap="2">
+                {/* Pills or cards, and the cards' size, before the cover's
+                  icon; a complete scene takes it too, since how a scene is
+                  shown is not what is in it. */}
+                <ElementViewSwitch
+                  views={SCENE_ELEMENT_VIEWS}
+                  value={view.elementView.view}
+                  size={view.elementView.size}
+                  onChange={(next, size) => {
+                    if (next !== "TEXT") void view.set(next, size);
+                  }}
+                />
+                {coverUrl && !isComplete && (
+                  <Box rounded="full" css={glass} p="0.5">
+                    <DeleteButton
+                      thing="the cover image"
+                      label="Remove cover image"
+                      verb="Remove"
+                      icon={<ImageIcon />}
+                      onDelete={() => sa_clearLiveSceneCover(idStory, scene.idStoryScene)}
+                      onDeleted={() => {
+                        setCoverUrl(null);
+                        picturesChanged();
+                      }}
+                      done="The cover image has been removed."
+                      failed="The cover image could not be removed. Try again."
+                    >
+                      The scene will show no cover until another is chosen from its pictures. The
+                      picture itself stays among them.
+                    </DeleteButton>
+                  </Box>
+                )}
+              </HStack>
             </Grid>
             <TableStacks
               idStory={idStory}
@@ -300,6 +334,7 @@ export function LiveTable({
               items={sceneItems.items}
               locked={isComplete}
               wideStacks={wideStacks}
+              elementView={view.elementView}
             />
           </TablePlaySpace>
         </SceneCoverDrop>

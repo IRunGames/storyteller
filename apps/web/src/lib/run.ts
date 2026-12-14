@@ -1,4 +1,5 @@
 import type { PictureState } from "@/lib/annotations";
+import type { ElementView } from "./element-view";
 import type { Attachment } from "@/lib/attachments";
 import {
   ELEMENT_KINDS,
@@ -64,6 +65,12 @@ export type RunPlaySpace = {
    * are, need not say; the loaders always do, and absent reads as none.
    */
   wideTags?: string[];
+  /**
+   * How the scene's elements are drawn, pills or cards of a size
+   * (story_scenes.element_view, card_size). Optional as wideTags is; absent
+   * reads as pills.
+   */
+  elementView?: ElementView;
   coverUrl: string | null;
   inPlay: SceneItem[];
 };

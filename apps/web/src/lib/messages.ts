@@ -12,6 +12,9 @@ export const NOT_THIS_STORYS_SESSION = "That session is not part of this story."
 export const NOT_THIS_STORYS_ELEMENT = "That element is not part of this story.";
 export const NOT_THIS_STORYS_PICTURE = "That attachment is not a picture in this story.";
 export const NOT_IN_THIS_SCENE = "That element is not in this scene.";
+export const NOT_THAT_SCENES_ELEMENTS =
+  "Those elements are no longer in that scene. Choose the scene again.";
+export const COPY_FROM_SAME_SCENE = "Choose another scene to copy from.";
 export const NOT_YOUR_SESSION = "That session is not one of your story's.";
 export const SCENE_NOT_YOURS = "That scene is not one of your story's.";
 export const STORY_NOT_YOURS = "That story is not yours to change.";

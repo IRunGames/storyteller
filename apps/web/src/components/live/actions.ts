@@ -133,7 +133,7 @@ export type DuplicateLiveSceneResult =
  * The Duplicate beside the header's selector: a new scene made from this
  * one, to be prepared, named with " (copy)" after the title
  * (duplicateSceneTitle) and carrying the scene's description, notes,
- * stacks and pictures, and every element in it with its link as it stands
+ * stacks, pictures and whether its elements are drawn as pills or cards, and every element in it with its link as it stands
  * in the scene: standing, stack, which field its pill shows, whether its
  * info and its picture are shown, its link, and the link's own pictures.
  * A scene is often split in two or run again with the same cast, and
@@ -178,6 +178,8 @@ export async function sa_duplicateLiveScene(
         description: source.description,
         notes: notes?.notes ?? null,
         tags: source.tags,
+        elementView: source.elementView,
+        cardSize: source.cardSize,
         userId: user.id,
       },
       tx,

@@ -115,6 +115,16 @@ const sa_setSceneStacks = mock.fn(
     tags: input.tags,
   }),
 );
+const sa_setSceneElementView = mock.fn(
+  async (
+    _story: number,
+    _scene: number,
+    input: { view: "PILL" | "CARD"; size?: "SMALL" | "MEDIUM" | "LARGE" },
+  ): Promise<
+    | { ok: true; elementView: { view: "PILL" | "CARD"; size: "SMALL" | "MEDIUM" | "LARGE" } }
+    | { ok: false; error: string }
+  > => ({ ok: true, elementView: { view: input.view, size: input.size ?? "MEDIUM" } }),
+);
 const sa_setStackWide = mock.fn(
   async (
     _story: number,
@@ -362,6 +372,7 @@ describe("RunTable", () => {
         sa_openRunPlaySpace,
         sa_setSceneStacks,
         sa_setStackWide,
+        sa_setSceneElementView,
       },
     });
     mock.module("@/components/scene-elements/actions", {
@@ -374,6 +385,9 @@ describe("RunTable", () => {
         sa_unlinkSceneElement: mock.fn(async () => ({ ok: true as const })),
         sa_updateSceneElement,
         sa_moveSceneElement: mock.fn(),
+        sa_listCopySourceScenes: mock.fn(async () => []),
+        sa_listSceneLinks: mock.fn(async () => null),
+        sa_copySceneElements: mock.fn(),
       },
     });
     // The element panel's rows load the element's stat blocks as they mount.
@@ -682,6 +696,29 @@ describe("RunTable", () => {
       within(sessions).getByRole("button", { name: "Delete 2. The Drowned Gate" }),
     ).toBeInTheDocument();
     expect(within(sessions).getAllByRole("button", { name: /^Edit / }).length).toBeGreaterThan(0);
+  });
+
+  it("offers Copy elements from another scene beside the scene's title, but not on a complete scene nor with no scene", async () => {
+    const name = "Copy elements from another scene";
+    const first = renderTable({}, kildealg, { scene, tags: ["scene"], coverUrl: null, inPlay: [] });
+    await settle();
+    const space = screen.getByRole("region", { name: "Play space" });
+    expect(within(space).getByRole("button", { name })).toBeInTheDocument();
+    first.unmount();
+
+    const done = renderTable({}, kildealg, {
+      scene: { ...scene, status: "COMPLETE" },
+      tags: ["scene"],
+      coverUrl: null,
+      inPlay: [],
+    });
+    await settle();
+    expect(screen.queryByRole("button", { name })).toBeNull();
+    done.unmount();
+
+    renderTable({}, kildealg, { scene: null, tags: [], coverUrl: null, inPlay: [] });
+    await settle();
+    expect(screen.queryByRole("button", { name })).toBeNull();
   });
 
   it("shows no story box once the table is on a scene", async () => {
@@ -1243,6 +1280,129 @@ describe("RunTable", () => {
     await u.click(await screen.findByRole("button", { name: "Remove" }));
 
     await waitFor(() => expect(within(sceneStack).queryByText("Dafydd")).not.toBeInTheDocument());
+  });
+
+  const dafyddInScene: SceneItem = {
+    key: "PERSON:5",
+    idSceneElement: 9,
+    kind: "PERSON",
+    label: "Dafydd",
+    detail: "Shell seller",
+    imageUrl: null,
+    sceneTags: ["scene"],
+    sceneStatus: "READY",
+  };
+
+  it("switches the scene between pills and cards from the play space's corner, and the cards' size", async () => {
+    const u = userEvent.setup();
+    sa_setSceneElementView.mock.resetCalls();
+    renderTable({}, kildealg, { scene, tags: ["scene"], coverUrl: null, inPlay: [dafyddInScene] });
+    const space = screen.getByRole("region", { name: "Play space" });
+    const views = within(space).getByRole("radiogroup", { name: "View" });
+
+    // Pills, as a scene starts: no card, and no sizes to choose.
+    expect(within(views).getByRole("radio", { name: "Pills" })).toBeChecked();
+    expect(within(views).queryByRole("radio", { name: "Big text" })).toBeNull();
+    expect(within(space).queryByRole("article", { name: "Dafydd" })).toBeNull();
+    expect(within(space).queryByRole("radiogroup", { name: "Card size" })).toBeNull();
+
+    await u.click(within(views).getByRole("radio", { name: "Cards" }));
+    const card = await within(space).findByRole("article", { name: "Dafydd" });
+    expect(card).toHaveAttribute("data-card-size", "MEDIUM");
+    const sizes = within(space).getByRole("radiogroup", { name: "Card size" });
+    expect(within(sizes).getByRole("radio", { name: "Medium" })).toBeChecked();
+    // Written on the scene, so it opens this way everywhere and the players
+    // are shown it; not a preference of this storyteller's.
+    expect(sa_setSceneElementView.mock.calls[0].arguments).toEqual([
+      -4,
+      scene.idStoryScene,
+      { view: "CARD", size: "MEDIUM" },
+    ]);
+
+    await u.click(within(sizes).getByRole("radio", { name: "Large" }));
+    await waitFor(() =>
+      expect(within(space).getByRole("article", { name: "Dafydd" })).toHaveAttribute(
+        "data-card-size",
+        "LARGE",
+      ),
+    );
+    expect(sa_setSceneElementView.mock.calls[1].arguments[2]).toEqual({
+      view: "CARD",
+      size: "LARGE",
+    });
+    expect(sa_setUserPreference.mock.callCount()).toBe(0);
+    await settle();
+  });
+
+  it("opens a scene that is on cards as cards, and goes back to pills when the save is refused", async () => {
+    const u = userEvent.setup();
+    sa_setSceneElementView.mock.mockImplementationOnce(async () => ({
+      ok: false as const,
+      error: "That could not be changed. Try again.",
+    }));
+    renderTable({}, kildealg, {
+      scene,
+      tags: ["scene"],
+      coverUrl: null,
+      inPlay: [dafyddInScene],
+      elementView: { view: "CARD", size: "SMALL" },
+    });
+    const space = screen.getByRole("region", { name: "Play space" });
+    expect(within(space).getByRole("article", { name: "Dafydd" })).toHaveAttribute(
+      "data-card-size",
+      "SMALL",
+    );
+
+    await u.click(within(space).getByRole("radio", { name: "Pills" }));
+    // Refused: the cards come back.
+    await waitFor(() => expect(within(space).getByRole("radio", { name: "Cards" })).toBeChecked());
+    expect(within(space).getByRole("article", { name: "Dafydd" })).toBeInTheDocument();
+    // The refusal's toast lands after the switch has gone back.
+    await settle();
+  });
+
+  it("gives a card what its pill has, with the element's panel in a popover beside it", async () => {
+    const u = userEvent.setup();
+    renderTable({}, kildealg, {
+      scene,
+      tags: ["scene"],
+      coverUrl: null,
+      inPlay: [dafyddInScene],
+      elementView: { view: "CARD", size: "MEDIUM" },
+    });
+    const card = screen.getByRole("article", { name: "Dafydd" });
+
+    expect(card).toHaveAttribute("data-scene-status", "READY");
+    expect(
+      within(card).getByRole("button", { name: /change Dafydd's status/ }),
+    ).toBeInTheDocument();
+    // Nothing opens under a card: there is no region for the panel in it.
+    await u.click(within(card).getByRole("button", { name: "About Dafydd" }));
+    const panel = await screen.findByRole("dialog", { name: "About Dafydd" });
+    expect(await within(panel).findByTestId("element-panel-scene")).toHaveTextContent("SCENE");
+    expect(within(card).queryByRole("region", { name: "About Dafydd" })).toBeNull();
+
+    // The chevron that opened it closes it.
+    await u.click(within(card).getByRole("button", { name: "About Dafydd" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "About Dafydd" })).toBeNull());
+  });
+
+  it("leaves a complete scene's card to read: no status menu, and its panel locked", async () => {
+    const u = userEvent.setup();
+    renderTable({}, kildealg, {
+      scene: { ...scene, status: "COMPLETE" },
+      tags: ["scene"],
+      coverUrl: null,
+      inPlay: [dafyddInScene],
+      elementView: { view: "CARD", size: "MEDIUM" },
+    });
+    const card = screen.getByRole("article", { name: "Dafydd" });
+
+    expect(within(card).queryByRole("button", { name: /change Dafydd's status/ })).toBeNull();
+    await u.click(within(card).getByRole("button", { name: "About Dafydd" }));
+    const panel = await screen.findByRole("dialog", { name: "About Dafydd" });
+    expect(await within(panel).findByTestId("element-panel-scene")).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "Remove from scene" })).toBeNull();
   });
 
   it("widens a stack from its expand button for every table, and shrinks it back", async () => {

@@ -1,8 +1,8 @@
 "use server";
 
-import { and, count, eq, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { idSchema } from "@/lib/schemas";
+import { idSchema, offsetSchema } from "@/lib/schemas";
 import { db, schema } from "@/db";
 import {
   annotatedForStoryteller,
@@ -23,21 +23,30 @@ import {
   linkedRowOf,
   linkHasStatBlocks,
   linkStatBlocks,
+  spaceFor,
 } from "@/db/scene-space";
 import { playerPillPicture } from "@/db/scene-items";
 import { statBlockSystems, storyTemplate } from "@/db/stat-block-systems";
 import { listStatusOptions } from "@/db/status-options";
-import { ownedScene, type OwnedScene } from "@/db/story-access";
+import { ownedScene, ownedStory, type OwnedScene } from "@/db/story-access";
 import { requireAccount } from "@/lib/authorize";
+import {
+  COPY_ELEMENTS_MAX,
+  COPY_SCENES_PAGE_SIZE,
+  copiedTags,
+  type CopySourceScene,
+} from "@/lib/copy-scene-elements";
 import { isTransitionRefusal } from "@/lib/db-errors";
 import { rollTotal } from "@/lib/dice";
 import { runElementSchema, type RunElementValues } from "@/lib/element-schemas";
 import { elementColumns } from "@/lib/elements";
 import { formErrors } from "@/lib/forms";
 import {
+  COPY_FROM_SAME_SCENE,
   NOT_A_PULSE,
   NOT_FOR_PLAYERS_YET,
   NOT_IN_THIS_SCENE,
+  NOT_THAT_SCENES_ELEMENTS,
   NOT_THIS_STORY,
   NOT_THIS_STORYS_ELEMENT,
   NOT_THIS_STORYS_PICTURE,
@@ -64,7 +73,7 @@ import {
 import { readStatBlocks } from "@/lib/stat-block-schemas";
 import { healthLevel, rollStartingBlocks } from "@/lib/stat-blocks";
 
-const { elements, sceneElements, vSceneElements } = schema;
+const { attachmentUses, elements, sceneElements, storyScenes, vSceneElements } = schema;
 
 // An element's link to a scene (scene_elements): what the storyteller's
 // table writes when it brings an element into the scene, changes how its
@@ -872,4 +881,205 @@ export async function sa_moveSceneElement(
   publishLater(() => publishSceneElement(scene.idStory, scene.idStoryScene, link.data));
 
   return { ok: true, item: linkedItem({ ...row, tags }) };
+}
+
+/**
+ * The scenes the popover beside the scene's title offers to copy from: the
+ * story's scenes but the one the table is on, the most recently touched
+ * first, COPY_SCENES_PAGE_SIZE of them from `offset`. The select reads the
+ * next page as it is scrolled to its end, so a story with a hundred scenes
+ * sends ten until more are asked for. The id breaks a tie between scenes
+ * touched together, so a page never repeats or skips one.
+ *
+ * Nothing for anyone but the story's storyteller, or for an offset that is
+ * not one.
+ */
+export async function sa_listCopySourceScenes(
+  idStory: number,
+  idStoryScene: number,
+  offset: number,
+): Promise<CopySourceScene[]> {
+  const user = await requireAccount();
+  const story = idSchema.safeParse(idStory);
+  const scene = idSchema.safeParse(idStoryScene);
+  const from = offsetSchema.safeParse(offset);
+  if (!story.success || !scene.success || !from.success) return [];
+  if ((await ownedStory(user.id, story.data)) === null) return [];
+
+  return db
+    .select({
+      idStoryScene: storyScenes.idStoryScene,
+      title: storyScenes.sceneTitle,
+      status: storyScenes.status,
+    })
+    .from(storyScenes)
+    .where(and(eq(storyScenes.idStory, story.data), ne(storyScenes.idStoryScene, scene.data)))
+    .orderBy(desc(storyScenes.updatedAt), desc(storyScenes.idStoryScene))
+    .limit(COPY_SCENES_PAGE_SIZE)
+    .offset(from.data);
+}
+
+/** A scene's stacks, in order, and everything linked to it, for the popover's checklist. */
+export type SceneLinks = { tags: string[]; items: SceneItem[] };
+
+/**
+ * What is in the scene chosen to copy from: its stacks and its items as the
+ * table would draw them (spaceFor), which the popover lists stack by stack.
+ * A complete scene is read too: copying from it changes nothing in it.
+ *
+ * Null for a scene that is not this story's or a caller who is not its
+ * storyteller.
+ */
+export async function sa_listSceneLinks(
+  idStory: number,
+  idStoryScene: number,
+): Promise<SceneLinks | null> {
+  const user = await requireAccount();
+  const story = idSchema.safeParse(idStory);
+  const scene = idSchema.safeParse(idStoryScene);
+  if (!story.success || !scene.success) return null;
+  const owned = await ownedScene(user.id, scene.data, { idStory: story.data, allowLocked: true });
+  if (!owned.ok) return null;
+
+  const space = await spaceFor(story.data, scene.data);
+  return { tags: space.tags, items: space.inPlay };
+}
+
+// The links one copy names: at least one, and no more than a request may ask for.
+const copiedLinksSchema = z.array(idSchema).min(1).max(COPY_ELEMENTS_MAX);
+
+export type CopySceneElementsResult =
+  { ok: true; items: SceneItem[] } | { ok: false; error: string };
+
+/**
+ * OK in the popover beside the scene's title: copies the links ticked in
+ * another scene of the story into this one. Each copy is the link as it
+ * stands there, as Duplicate scene copies a link (sa_duplicateLiveScene):
+ * its standing, the field its pill shows, its label, private notes and
+ * external link, whether its info is shown, its stat blocks as play left
+ * them rather than the element's baseline, and the link's own pictures in
+ * their order. Two things are this scene's to say instead. Its stack: the
+ * one of the same name as the stack it stands in there, where this scene
+ * has it, and this scene's last stack otherwise (copiedTags). And the picture pinned for the players: a scene
+ * shows one at a time, so a copy never arrives pinned.
+ *
+ * An element already in this scene is copied anyway, as the library links
+ * one twice, and keeps the label it had; a link named twice is copied once.
+ * The copies are made in the links' own order, in one transaction, so the
+ * copy is whole or not there, and the scene copied from is only read. Each
+ * new link is then sent to the players' table, as a link made from the
+ * library is.
+ *
+ * Refused when either scene is not this story's or the caller is not its
+ * storyteller, when this scene is complete (the one copied from may be),
+ * when the two are one scene, and when any link named is not the other
+ * scene's: the checklist it was ticked on is out of date, so nothing of it
+ * is copied.
+ */
+export async function sa_copySceneElements(
+  idStory: number,
+  idStoryScene: number,
+  idSourceScene: number,
+  idSceneElements: number[],
+): Promise<CopySceneElementsResult> {
+  const user = await requireAccount();
+  const writable = await writableScene(user.id, idStory, idStoryScene);
+  if (!writable.ok) return writable;
+  const { scene } = writable;
+  const from = idSchema.safeParse(idSourceScene);
+  if (!from.success) return { ok: false, error: NOT_THIS_STORY };
+  if (from.data === scene.idStoryScene) return { ok: false, error: COPY_FROM_SAME_SCENE };
+  const source = await ownedScene(user.id, from.data, {
+    idStory: scene.idStory,
+    allowLocked: true,
+  });
+  if (!source.ok) return { ok: false, error: NOT_THIS_STORY };
+  const named = copiedLinksSchema.safeParse(idSceneElements);
+  if (!named.success) return { ok: false, error: NOT_THAT_SCENES_ELEMENTS };
+  const ids = [...new Set(named.data)];
+
+  const links = await db
+    .select({
+      idSceneElement: sceneElements.idSceneElement,
+      idElement: sceneElements.idElement,
+      status: sceneElements.status,
+      tags: sceneElements.tags,
+      elementShowing: sceneElements.elementShowing,
+      showInfo: sceneElements.showInfo,
+      url: sceneElements.url,
+      urlText: sceneElements.urlText,
+      label: sceneElements.label,
+      privateNotes: sceneElements.privateNotes,
+      statBlocks: sceneElements.statBlocks,
+    })
+    .from(sceneElements)
+    // The element is held to the story as well, since nothing in the
+    // database holds a link's element to its scene's story.
+    .innerJoin(elements, eq(elements.idElement, sceneElements.idElement))
+    .where(
+      and(
+        eq(sceneElements.idStoryScene, from.data),
+        inArray(sceneElements.idSceneElement, ids),
+        eq(elements.idStory, scene.idStory),
+      ),
+    )
+    .orderBy(sceneElements.idSceneElement);
+  if (links.length !== ids.length) return { ok: false, error: NOT_THAT_SCENES_ELEMENTS };
+
+  const copied = await db.transaction(async (tx) => {
+    // Which new link stands for which old one, for the links' pictures. One
+    // insert per link, as the duplicate does: an element may be named more
+    // than once, so the element cannot say which copy is which.
+    const made = new Map<number, number>();
+    for (const { idSceneElement, tags, ...link } of links) {
+      const [row] = await tx
+        .insert(sceneElements)
+        .values({
+          ...link,
+          idStoryScene: scene.idStoryScene,
+          tags: copiedTags(tags, source.scene.tags, scene.tags),
+          showImage: false,
+          idCreatedByUser: user.id,
+          idUpdatedByUser: user.id,
+        })
+        .returning({ idSceneElement: sceneElements.idSceneElement });
+      made.set(idSceneElement, row.idSceneElement);
+    }
+
+    // The links' own pictures, each use on the copy of its link with its
+    // place among them kept. id_story is the trigger's to fill.
+    const uses = await tx
+      .select({
+        idAttachment: attachmentUses.idAttachment,
+        idExternal: attachmentUses.idExternal,
+        sortOrder: attachmentUses.sortOrder,
+        tags: attachmentUses.tags,
+      })
+      .from(attachmentUses)
+      .where(
+        and(eq(attachmentUses.kind, "SCENE_ELEMENT"), inArray(attachmentUses.idExternal, ids)),
+      );
+    if (uses.length > 0) {
+      await tx.insert(attachmentUses).values(
+        uses.map((use) => ({
+          idAttachment: use.idAttachment,
+          kind: "SCENE_ELEMENT",
+          idExternal: made.get(use.idExternal)!,
+          sortOrder: use.sortOrder,
+          tags: use.tags,
+          idCreatedByUser: user.id,
+          idUpdatedByUser: user.id,
+        })),
+      );
+    }
+    return [...made.values()];
+  });
+
+  const items: SceneItem[] = [];
+  for (const idSceneElement of copied) {
+    const row = await linkedRow(scene.idStory, scene.idStoryScene, idSceneElement);
+    if (row) items.push(linkedItem(row));
+    publishLater(() => publishSceneElement(scene.idStory, scene.idStoryScene, idSceneElement));
+  }
+  return { ok: true, items };
 }

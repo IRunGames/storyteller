@@ -9,6 +9,9 @@ import { StoryUnavailableDialog } from "@/components/play/story-unavailable-dial
 import { sa_getStorySession, sa_listStorySessions } from "@/components/stories/actions";
 import { EMPTY_PLAY_SCENE } from "@/lib/play-scene";
 import { sa_getPlayScene, sa_getPlayStory, sa_joinSession } from "@/components/play/actions";
+import { sa_getUserPreferences } from "@/components/preferences/actions";
+import { playerChoiceOf } from "@/lib/element-view";
+import { PLAY_ELEMENT_VIEW } from "@/lib/preference-keys";
 
 // The table for one story, behind the Play button on a story card and the
 // picker on /play. Outside (nav) because the table draws its own header. See
@@ -46,6 +49,15 @@ export default async function PlayTablePage({ params }: { params: Promise<{ id: 
         <StoryUnavailableDialog story={story} />
       </PlayCover>
     );
+  }
+
+  // A player whose own view of this story is Big text plays at the display
+  // table (lib/element-view.ts); its switch brings them back by changing
+  // that view first. Ahead of the waiting room, since the display table has
+  // its own.
+  const preferences = await sa_getUserPreferences();
+  if (playerChoiceOf(preferences[PLAY_ELEMENT_VIEW], story.idStory)?.view === "TEXT") {
+    redirect(`/stories/${story.idStory}/table`);
   }
 
   if (!story.hasOpenSession) redirect(`/stories/${story.idStory}/play/waiting`);

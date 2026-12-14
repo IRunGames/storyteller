@@ -91,24 +91,7 @@ export function PlayPill({
   const isTapped = item.sceneStatus === SCENE_ELEMENT_TAPPED;
   const showInfo = item.showInfo === true;
   const idElement = elementIdOf(item);
-  // The link the pill stands for, which the untap names: an element may be
-  // in the scene more than once. A pill always has one here; -1 is never sent.
-  const idSceneElement = item.idSceneElement ?? -1;
-
-  // The untap readies the card at once and puts it back tapped if the
-  // action refuses (useOptimisticAction); the table owns the item's status.
-  const [, chooseStatus] = useOptimisticAction<string>(
-    item.sceneStatus ?? SCENE_ELEMENT_TAPPED,
-    async () => {
-      const result = await sa_untapPlaySceneElement(idStory, idStoryScene, idSceneElement);
-      return result.ok ? { ok: true, value: result.status } : result;
-    },
-    {
-      onShow: (next) => onStatusChange(idSceneElement, next),
-      failed: "The card could not be untapped. Try again.",
-    },
-  );
-  const untap = () => chooseStatus(SCENE_ELEMENT_SHOWN);
+  const untap = usePlayUntap(idStory, idStoryScene, item, onStatusChange);
 
   // Tapped or switched off, the pill steps back: more see-through, so the
   // cover shows through it, and its text a shade dimmer, rather than
@@ -130,44 +113,14 @@ export function PlayPill({
       {/* Switched off: a ban leads the pill, before everything, so the
           grey italics are not mistaken for a tapped element's dimming.
           Focusable, so the keyboard reaches its tooltip too. */}
-      {isDisabled && (
-        <Tooltip.Root openDelay={200} positioning={{ placement: "top" }}>
-          <Tooltip.Trigger asChild>
-            <chakra.span
-              display="inline-flex"
-              flexShrink="0"
-              color="fg.subtle"
-              role="img"
-              aria-label="Currently disabled"
-              tabIndex={0}
-              rounded="sm"
-              _focusVisible={{ outline: "2px solid", outlineColor: "colorPalette.focusRing" }}
-            >
-              <Ban size={16} />
-            </chakra.span>
-          </Tooltip.Trigger>
-          <Portal>
-            <Tooltip.Positioner>
-              <Tooltip.Content>Currently disabled</Tooltip.Content>
-            </Tooltip.Positioner>
-          </Portal>
-        </Tooltip.Root>
-      )}
+      {isDisabled && <PlayDisabledMark />}
       {/* Tapped: the turned arrow leads the pill too. With the info showing
           it is the button that readies the card; without, a marker alone. */}
       {isTapped &&
         (showInfo && !readOnly ? (
           <PlayUntapButton label={item.label} onConfirm={untap} />
         ) : (
-          <chakra.span
-            display="inline-flex"
-            flexShrink="0"
-            color="fg.muted"
-            role="img"
-            aria-label="Tapped"
-          >
-            <RotateCw size={16} />
-          </chakra.span>
+          <PlayTappedMark />
         ))}
       {item.imageUrl && (
         <Box boxSize="12" flexShrink="0" rounded="sm" overflow="hidden">
@@ -180,7 +133,7 @@ export function PlayPill({
             // storyteller keeps that back, the pill's picture is all.
             readPictures={
               showInfo && item.idSceneElement != null
-                ? () => readPlayPillPictures(idStory, idSceneElement)
+                ? () => readPlayPillPictures(idStory, item.idSceneElement!)
                 : undefined
             }
             actions={
@@ -253,7 +206,13 @@ export function PlayPill({
  * link in a new tab. The accessible name says whose link it is; the tooltip
  * says what it is.
  */
-function PlayLinkButton({ label, link }: { label: string; link: NonNullable<SceneItem["link"]> }) {
+export function PlayLinkButton({
+  label,
+  link,
+}: {
+  label: string;
+  link: NonNullable<SceneItem["link"]>;
+}) {
   return (
     <Tooltip.Root openDelay={200} positioning={{ placement: "top" }}>
       <Tooltip.Trigger asChild>
@@ -282,7 +241,7 @@ function PlayLinkButton({ label, link }: { label: string; link: NonNullable<Scen
  * (sa_getPlayPillPictures). The players are not given the files' names, so
  * each is called by its place among them.
  */
-async function readPlayPillPictures(
+export async function readPlayPillPictures(
   idStory: number,
   idSceneElement: number,
 ): Promise<PillPicture[]> {
@@ -292,4 +251,78 @@ async function readPlayPillPictures(
     label: `Picture ${index + 1}`,
     fogActive: false,
   }));
+}
+
+/**
+ * The untap behind a tapped pill's marker, and a tapped card's: the card is
+ * readied at once and put back tapped if the action refuses
+ * (useOptimisticAction); the table owns the item's status.
+ */
+export function usePlayUntap(
+  idStory: number,
+  idStoryScene: number,
+  item: SceneItem,
+  onStatusChange: (idSceneElement: number, status: string) => void,
+): () => void {
+  // The link the pill stands for, which the untap names: an element may be
+  // in the scene more than once. A pill always has one here; -1 is never sent.
+  const idSceneElement = item.idSceneElement ?? -1;
+  const [, chooseStatus] = useOptimisticAction<string>(
+    item.sceneStatus ?? SCENE_ELEMENT_TAPPED,
+    async () => {
+      const result = await sa_untapPlaySceneElement(idStory, idStoryScene, idSceneElement);
+      return result.ok ? { ok: true, value: result.status } : result;
+    },
+    {
+      onShow: (next) => onStatusChange(idSceneElement, next),
+      failed: "The card could not be untapped. Try again.",
+    },
+  );
+  return () => chooseStatus(SCENE_ELEMENT_SHOWN);
+}
+
+/**
+ * Switched off in the scene: a ban, so the grey italics are not mistaken
+ * for a tapped element's dimming. Focusable, so the keyboard reaches its
+ * tooltip too.
+ */
+export function PlayDisabledMark() {
+  return (
+    <Tooltip.Root openDelay={200} positioning={{ placement: "top" }}>
+      <Tooltip.Trigger asChild>
+        <chakra.span
+          display="inline-flex"
+          flexShrink="0"
+          color="fg.subtle"
+          role="img"
+          aria-label="Currently disabled"
+          tabIndex={0}
+          rounded="sm"
+          _focusVisible={{ outline: "2px solid", outlineColor: "colorPalette.focusRing" }}
+        >
+          <Ban size={16} />
+        </chakra.span>
+      </Tooltip.Trigger>
+      <Portal>
+        <Tooltip.Positioner>
+          <Tooltip.Content>Currently disabled</Tooltip.Content>
+        </Tooltip.Positioner>
+      </Portal>
+    </Tooltip.Root>
+  );
+}
+
+/** Tapped, where the card cannot be readied from here: the turned arrow as a marker alone. */
+export function PlayTappedMark() {
+  return (
+    <chakra.span
+      display="inline-flex"
+      flexShrink="0"
+      color="fg.muted"
+      role="img"
+      aria-label="Tapped"
+    >
+      <RotateCw size={16} />
+    </chakra.span>
+  );
 }

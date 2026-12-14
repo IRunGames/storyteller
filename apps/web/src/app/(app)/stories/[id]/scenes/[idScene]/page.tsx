@@ -60,6 +60,7 @@ export default async function LiveScenePage({
       initialCoverUrl={space.coverUrl}
       initialInPlay={space.inPlay}
       initialWideTags={space.wideTags}
+      initialElementView={space.elementView}
       sessions={scene.sessions}
       idStorySession={scene.values.idStorySession}
       sceneStatusOptions={sceneStatusOptions}

@@ -125,6 +125,7 @@ const scene: PlayScene = {
 // Static imports are hoisted, so the module under test can only be loaded
 // after the mocks are registered — hence the dynamic import in `before`.
 let PlayTable: typeof import("./play-table").PlayTable;
+let router: ReturnType<typeof mockNavigation>;
 
 // jsdom lays nothing out, so a line never overflows on its own: the widths
 // are stubbed so that only a title longer than the pill is wider than its
@@ -224,7 +225,7 @@ describe("PlayTable", () => {
     // The chat scrolls its newest message into view on mount, and the test
     // DOM has no layout to scroll.
     Element.prototype.scrollIntoView = () => {};
-    mockNavigation({ pathname: "/stories/7/play" });
+    router = mockNavigation({ pathname: "/stories/7/play" });
     mockHeader({ sa_setUserPreference });
     mock.module("@/components/elements/actions", {
       namedExports: { sa_listElementHistory: mock.fn(async () => ({ rows: [], hasMore: false })) },
@@ -319,15 +320,144 @@ describe("PlayTable", () => {
     expect(screen.queryByRole("button", { name: "Session notes" })).not.toBeInTheDocument();
   });
 
-  it("goes to the display table from the middle of the header", async () => {
+  const VIEW_KEY = "play.elementView";
+  const onCards = (size: "SMALL" | "MEDIUM" | "LARGE"): PlayScene => ({
+    ...scene,
+    elementView: { view: "CARD", size },
+  });
+  const changed = {
+    v: 1,
+    at: "2026-10-13T10:01:00.000Z",
+    idStory: 7,
+    type: "scene.changed",
+    idStoryScene: 3,
+  };
+  const card = () => screen.queryByRole("article", { name: "A hooded figure" });
+
+  it("draws the scene as the storyteller suggests, marks that view, and follows a change to it", async () => {
+    renderTable({}, "3. Kildealg", user, onCards("SMALL"));
+    await connected();
+    const space = screen.getByRole("region", { name: "Play space" });
+
+    expect(card()).toHaveAttribute("data-card-size", "SMALL");
+    const cards = within(space).getByRole("radio", { name: "Cards" });
+    expect(cards).toBeChecked();
+    expect(cards).toHaveAttribute("data-suggested", "true");
+    expect(within(space).getByRole("radio", { name: "Small" })).toBeChecked();
+    // Three views for a player: Big text is theirs to choose.
+    expect(within(space).getByRole("radio", { name: "Big text" })).not.toBeChecked();
+    expect(screen.queryByRole("link", { name: "Display mode" })).toBeNull();
+
+    // The storyteller goes back to pills: a player who has not chosen follows.
+    sa_getPlayScene.mock.mockImplementation(async () => scene);
+    await deliver(changed);
+    await waitFor(() => expect(card()).toBeNull());
+    expect(within(space).getByRole("radio", { name: "Pills" })).toBeChecked();
+    expect(sa_setUserPreference.mock.callCount()).toBe(0);
+  });
+
+  it("keeps a player's own view whatever the storyteller suggests next", async () => {
+    renderTable(
+      { [VIEW_KEY]: { "7": { view: "CARD", size: "LARGE" } } } as never,
+      "3. Kildealg",
+      user,
+      scene,
+    );
+    await connected();
+    const space = screen.getByRole("region", { name: "Play space" });
+
+    // The scene is on pills; the player chose large cards for this story.
+    expect(card()).toHaveAttribute("data-card-size", "LARGE");
+    expect(within(space).getByRole("radio", { name: "Pills" })).toHaveAttribute(
+      "data-suggested",
+      "true",
+    );
+
+    sa_getPlayScene.mock.mockImplementation(async () => onCards("SMALL"));
+    await deliver(changed);
+    await waitFor(() =>
+      expect(within(space).getByRole("radio", { name: "Small" })).toHaveAttribute(
+        "data-suggested",
+        "true",
+      ),
+    );
+    expect(card()).toHaveAttribute("data-card-size", "LARGE");
+  });
+
+  it("keeps another story's choice out of this one", async () => {
+    renderTable(
+      { [VIEW_KEY]: { "8": { view: "CARD", size: "LARGE" } } } as never,
+      "3. Kildealg",
+      user,
+      scene,
+    );
+    await settle();
+    expect(card()).toBeNull();
+  });
+
+  it("saves the view a player picks for this story, and forgets it when they pick the storyteller's", async () => {
+    const u = userEvent.setup();
+    renderTable();
+    await settle();
+    const space = screen.getByRole("region", { name: "Play space" });
+
+    await u.click(within(space).getByRole("radio", { name: "Cards" }));
+    expect(await screen.findByRole("article", { name: "A hooded figure" })).toHaveAttribute(
+      "data-card-size",
+      "MEDIUM",
+    );
+    expect(sa_setUserPreference.mock.calls.at(-1)?.arguments[0]).toEqual({
+      key: VIEW_KEY,
+      value: { "7": { view: "CARD", size: "MEDIUM" } },
+    });
+
+    await u.click(within(space).getByRole("radio", { name: "Large" }));
+    expect(sa_setUserPreference.mock.calls.at(-1)?.arguments[0]).toEqual({
+      key: VIEW_KEY,
+      value: { "7": { view: "CARD", size: "LARGE" } },
+    });
+
+    // Pills is what the storyteller suggests: picking it follows them again.
+    await u.click(within(space).getByRole("radio", { name: "Pills" }));
+    await waitFor(() => expect(card()).toBeNull());
+    expect(sa_setUserPreference.mock.calls.at(-1)?.arguments[0]).toEqual({
+      key: VIEW_KEY,
+      value: {},
+    });
+  });
+
+  it("saves Big text as the player's view and goes to the display table", async () => {
+    const u = userEvent.setup();
+    router.push.mock.resetCalls();
     renderTable();
     await settle();
 
-    const banner = screen.getByRole("banner");
-    expect(within(banner).getByRole("link", { name: "Display mode" })).toHaveAttribute(
-      "href",
-      "/stories/7/table",
-    );
+    await u.click(screen.getByRole("radio", { name: "Big text" }));
+    expect(sa_setUserPreference.mock.calls.at(-1)?.arguments[0]).toEqual({
+      key: VIEW_KEY,
+      value: { "7": { view: "TEXT", size: "MEDIUM" } },
+    });
+    expect(router.push.mock.calls.at(-1)?.arguments).toEqual(["/stories/7/table"]);
+  });
+
+  it("keeps back on a card what the storyteller keeps back on a pill", async () => {
+    const kept: PlayScene = {
+      ...onCards("MEDIUM"),
+      items: [{ ...zed, sceneElement: { ...zed.sceneElement, showInfo: false } }],
+    };
+    const first = renderTable({}, "3. Kildealg", user, kept);
+    await settle();
+    expect(card()).toBeInTheDocument();
+    expect(within(card()!).queryByText("Harbourmaster")).toBeNull();
+    expect(within(card()!).queryByRole("button", { name: "About A hooded figure" })).toBeNull();
+    first.unmount();
+
+    renderTable({}, "3. Kildealg", user, onCards("MEDIUM"));
+    await settle();
+    expect(within(card()!).getByText("Harbourmaster")).toBeInTheDocument();
+    expect(
+      within(card()!).getByRole("button", { name: "About A hooded figure" }),
+    ).toBeInTheDocument();
   });
 
   it("shows the story's cover behind the play space while the scene has none of its own", async () => {

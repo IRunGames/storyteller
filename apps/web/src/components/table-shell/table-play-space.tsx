@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { Box, Flex, Heading, Stack } from "@chakra-ui/react";
 import { CoverBackdrop } from "@/components/covers/cover-backdrop";
+import type { ElementView } from "@/lib/element-view";
 import { playStacks, type PictureUp, type SceneItem } from "@/lib/scene-elements";
 import type { useWideStacks } from "@/components/run/use-wide-stacks";
 import { RunPlayStack } from "@/components/run/run-play-stack";
@@ -54,6 +55,8 @@ type StacksProps = {
   /** The run table's tack and pin: which picture is up on the players' table, and the press. */
   pictureUp?: PictureUp | null;
   onPictureUpChange?: (key: string, up: PictureUp | null) => void;
+  /** How the scene's elements are drawn, pills or cards of a size (useElementView). */
+  elementView?: ElementView;
 };
 
 /**
@@ -70,6 +73,7 @@ export function TableStacks({
   wideStacks,
   pictureUp,
   onPictureUpChange,
+  elementView,
 }: StacksProps) {
   return (
     <Flex gap="3" wrap="wrap" align="flex-start" justify="space-between">
@@ -85,6 +89,7 @@ export function TableStacks({
           locked={locked}
           wide={wideStacks.isWide(stack.tag)}
           onWideChange={(wide) => void wideStacks.setWide(stack.tag, wide)}
+          elementView={elementView}
         />
       ))}
     </Flex>

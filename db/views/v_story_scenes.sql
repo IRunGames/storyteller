@@ -66,6 +66,8 @@ WITH workflow AS (SELECT s.s_status_id, s.status_key, s.description
                        sc.tags,
                        sc.notes,
                        sc.wide_tags,
+                       sc.element_view,
+                       sc.card_size,
                        (to_jsonb(sc) ->> (lower(sc.status) || '_at'))::timestamptz AS status_at,
                        (to_jsonb(sc) ->>
                         (lower((SELECT status_key FROM final_status)) || '_at'))::timestamptz
@@ -91,6 +93,8 @@ SELECT s.id_story_scene,
        s.tags,
        s.notes,
        s.wide_tags,
+       s.element_view,
+       s.card_size,
        s.status_at,
        s.completed_at,
        -- Ascending puts the unfinished ones last, so the finished scenes take

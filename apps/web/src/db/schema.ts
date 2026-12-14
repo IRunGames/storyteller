@@ -554,6 +554,12 @@ export const storyScenes = pgTable("story_scenes", {
     .array()
     .notNull()
     .default(sql`'{}'`),
+  // How the scene's elements are drawn in the play space, PILL or CARD, and
+  // how large the cards are, SMALL, MEDIUM, LARGE or XLARGE, each held by a CHECK
+  // (lib/element-view.ts). The storyteller's choice for the scene, which a
+  // player is shown until they choose a view of their own.
+  elementView: varchar("element_view").notNull().default("PILL"),
+  cardSize: varchar("card_size").notNull().default("MEDIUM"),
   activityLog: jsonb("activity_log")
     .default(sql`'[]'::jsonb`)
     .notNull(),

@@ -1268,6 +1268,286 @@ describeWithDb(
         for (const fn of Object.values(published)) expect(fn.mock.calls).toHaveLength(0);
       });
     });
+
+    describe("copying elements from another scene", () => {
+      let picture = 0;
+      // The scene copied from, made afresh for each test with two links: Zed
+      // as play left him, and the abbey under a stack only this scene has.
+      let source = 0;
+      let zedLink = 0;
+      let abbeyLink = 0;
+
+      before(async () => {
+        [{ id: picture }] = await db
+          .insert(tables.attachments)
+          .values({
+            idStory: mine,
+            url: "https://x.test/zed.png",
+            idCreatedByUser: suite.testUser,
+          })
+          .returning({ id: tables.attachments.idAttachment });
+      });
+
+      beforeEach(async () => {
+        for (const fn of Object.values(published)) fn.mock.resetCalls();
+        source = await sceneIn("ACTIVE", "Fixture scene to copy from");
+        await setTags(source, ["scene", "foes", "vault"]);
+        [{ id: zedLink }, { id: abbeyLink }] = await db
+          .insert(tables.sceneElements)
+          .values([
+            {
+              idStoryScene: source,
+              idElement: zed,
+              status: "INVISIBLE",
+              tags: ["foes"],
+              label: "Zed the Second",
+              elementShowing: "label",
+              privateNotes: "Lies about the tide.",
+              url: "https://x.test/zed",
+              urlText: "Zed's sheet",
+              showInfo: false,
+              showImage: true,
+              statBlocks: { fixture: { hp: 3 } },
+              idCreatedByUser: suite.testUser,
+            },
+            {
+              idStoryScene: source,
+              idElement: abbey,
+              tags: ["vault"],
+              idCreatedByUser: suite.testUser,
+            },
+          ])
+          .returning({ id: tables.sceneElements.idSceneElement });
+        await db.insert(tables.attachmentUses).values({
+          idAttachment: picture,
+          kind: "SCENE_ELEMENT",
+          idExternal: zedLink,
+          tags: ["cover"],
+          idCreatedByUser: suite.testUser,
+        });
+      });
+
+      const setTags = (idStoryScene: number, tags: string[]) =>
+        db
+          .update(tables.storyScenes)
+          .set({ tags })
+          .where(eq(tables.storyScenes.idStoryScene, idStoryScene));
+
+      /** A scene to copy into, with the stacks given. */
+      async function targetWith(tags: string[], status = "ACTIVE") {
+        const target = await sceneIn("ACTIVE", "Fixture scene to copy into");
+        await setTags(target, tags);
+        if (status !== "ACTIVE") {
+          await db
+            .update(tables.storyScenes)
+            .set({ status })
+            .where(eq(tables.storyScenes.idStoryScene, target));
+        }
+        return target;
+      }
+
+      const rowsOf = (idStoryScene: number) =>
+        db
+          .select()
+          .from(tables.sceneElements)
+          .where(eq(tables.sceneElements.idStoryScene, idStoryScene))
+          .orderBy(tables.sceneElements.idSceneElement);
+
+      it("lists the story's other scenes a page at a time, the most recently touched first", async () => {
+        // Made last, so they head the list whatever the other tests have
+        // made; and made in one statement, so they share a timestamp and
+        // the id orders them, the newest first.
+        const made = await db
+          .insert(tables.storyScenes)
+          .values(
+            Array.from({ length: 12 }, (_, index) => ({
+              idStory: mine,
+              sceneTitle: `Fixture listed scene ${index}`,
+              status: "PENDING",
+              idCreatedByUser: suite.testUser,
+            })),
+          )
+          .returning({ id: tables.storyScenes.idStoryScene });
+        const expected = made.map((row) => row.id).reverse();
+        const current = expected[0];
+
+        const first = await actions.sa_listCopySourceScenes(mine, current, 0);
+        expect(first.map((row) => row.idStoryScene)).toEqual(expected.slice(1, 11));
+        expect(first[0]).toEqual({
+          idStoryScene: expected[1],
+          title: expect.stringContaining("Fixture listed scene"),
+          status: "PENDING",
+        });
+
+        const second = await actions.sa_listCopySourceScenes(mine, current, 10);
+        expect(second[0].idStoryScene).toBe(expected[11]);
+        expect(second.map((row) => row.idStoryScene)).not.toContain(current);
+
+        expect(await actions.sa_listCopySourceScenes(theirs, theirScene, 0)).toEqual([]);
+        expect(await actions.sa_listCopySourceScenes(mine, current, -1)).toEqual([]);
+
+        await db.delete(tables.storyScenes).where(
+          inArray(
+            tables.storyScenes.idStoryScene,
+            made.map((row) => row.id),
+          ),
+        );
+      });
+
+      it("reads a scene's stacks and what is in them, a complete scene's too", async () => {
+        const links = await actions.sa_listSceneLinks(mine, source);
+        expect(links?.tags).toEqual(["scene", "foes", "vault"]);
+        expect(links?.items.map((item) => item.idSceneElement).sort()).toEqual(
+          [zedLink, abbeyLink].sort(),
+        );
+
+        await db
+          .update(tables.storyScenes)
+          .set({ status: "COMPLETE" })
+          .where(eq(tables.storyScenes.idStoryScene, source));
+        expect((await actions.sa_listSceneLinks(mine, source))?.items).toHaveLength(2);
+
+        expect(await actions.sa_listSceneLinks(theirs, source)).toBeNull();
+        expect(await actions.sa_listSceneLinks(mine, theirScene)).toBeNull();
+      });
+
+      it("copies a link as it stands, but never pinned for the players", async () => {
+        const target = await targetWith(["scene", "foes"]);
+
+        const result = await actions.sa_copySceneElements(mine, target, source, [zedLink]);
+
+        if (!result.ok) throw new Error(`refused: ${result.error}`);
+        const [copy] = await rowsOf(target);
+        expect(copy).toMatchObject({
+          idElement: zed,
+          status: "INVISIBLE",
+          tags: ["foes"],
+          label: "Zed the Second",
+          elementShowing: "label",
+          privateNotes: "Lies about the tide.",
+          url: "https://x.test/zed",
+          urlText: "Zed's sheet",
+          showInfo: false,
+          showImage: false,
+          statBlocks: { fixture: { hp: 3 } },
+          idCreatedByUser: suite.testUser,
+        });
+        expect(result.items).toHaveLength(1);
+        expect(result.items[0]).toMatchObject({
+          idSceneElement: copy.idSceneElement,
+          sceneTags: ["foes"],
+          sceneStatus: "INVISIBLE",
+        });
+        // The scene copied from is as it was.
+        expect((await rowsOf(source)).map((row) => row.idSceneElement)).toEqual([
+          zedLink,
+          abbeyLink,
+        ]);
+        expect(published.publishSceneElement.mock.calls.map((call) => call.arguments)).toEqual([
+          [mine, target, copy.idSceneElement],
+        ]);
+      });
+
+      it("files a copy in the last stack when the scene lacks its own, and in none when the scene has none", async () => {
+        const target = await targetWith(["scene", "foes"]);
+        await actions.sa_copySceneElements(mine, target, source, [abbeyLink, zedLink]);
+        expect(await linksOf(target)).toEqual([
+          { idElement: zed, tags: ["foes"] },
+          { idElement: abbey, tags: ["foes"] },
+        ]);
+
+        const bare = await targetWith([]);
+        // The standard-tags trigger may give an empty scene the story's tags,
+        // so the scene is read back for what it carries.
+        const [{ tags }] = await db
+          .select({ tags: tables.storyScenes.tags })
+          .from(tables.storyScenes)
+          .where(eq(tables.storyScenes.idStoryScene, bare));
+        await actions.sa_copySceneElements(mine, bare, source, [abbeyLink]);
+        expect(await linksOf(bare)).toEqual([{ idElement: abbey, tags: tags.slice(-1) }]);
+      });
+
+      it("brings the link's own pictures, in their order", async () => {
+        const target = await targetWith(["foes"]);
+        const result = await actions.sa_copySceneElements(mine, target, source, [zedLink]);
+        if (!result.ok) throw new Error(`refused: ${result.error}`);
+        const idCopy = result.items[0].idSceneElement!;
+
+        const uses = await db
+          .select({
+            idExternal: tables.attachmentUses.idExternal,
+            sortOrder: tables.attachmentUses.sortOrder,
+            tags: tables.attachmentUses.tags,
+          })
+          .from(tables.attachmentUses)
+          .where(
+            and(
+              eq(tables.attachmentUses.idAttachment, picture),
+              eq(tables.attachmentUses.kind, "SCENE_ELEMENT"),
+            ),
+          )
+          .orderBy(tables.attachmentUses.idAttachmentUse);
+        const original = uses.find((use) => use.idExternal === zedLink)!;
+        expect(uses.find((use) => use.idExternal === idCopy)).toEqual({
+          idExternal: idCopy,
+          sortOrder: original.sortOrder,
+          tags: ["cover"],
+        });
+      });
+
+      it("copies an element the scene already has as a second pill, and a link named twice once", async () => {
+        const target = await targetWith(["foes"]);
+        await actions.sa_linkSceneElement(mine, target, zed);
+
+        const result = await actions.sa_copySceneElements(mine, target, source, [zedLink, zedLink]);
+
+        expect(result.ok && result.items).toHaveLength(1);
+        expect((await linksOf(target)).map((link) => link.idElement)).toEqual([zed, zed]);
+      });
+
+      it("refuses, writing and sending nothing", async () => {
+        const target = await targetWith(["foes"]);
+        const done = await targetWith(["foes"], "COMPLETE");
+        const [{ id: elsewhere }] = await db
+          .insert(tables.sceneElements)
+          .values({ idStoryScene: scene, idElement: abbey, idCreatedByUser: suite.testUser })
+          .returning({ id: tables.sceneElements.idSceneElement });
+
+        expect(await actions.sa_copySceneElements(mine, done, source, [zedLink])).toEqual({
+          ok: false,
+          error: "That scene is complete, so nothing in it can change.",
+        });
+        expect(await actions.sa_copySceneElements(mine, target, theirScene, [zedLink])).toEqual({
+          ok: false,
+          error: "That scene is not part of this story.",
+        });
+        expect(await actions.sa_copySceneElements(theirs, theirScene, source, [zedLink])).toEqual({
+          ok: false,
+          error: "That scene is not part of this story.",
+        });
+        const same = await actions.sa_copySceneElements(mine, source, source, [zedLink]);
+        expect(same.ok).toBe(false);
+        // One link of another scene among the scene's own refuses them all.
+        const stray = await actions.sa_copySceneElements(mine, target, source, [
+          zedLink,
+          elsewhere,
+        ]);
+        expect(stray.ok).toBe(false);
+        expect((await actions.sa_copySceneElements(mine, target, source, [])).ok).toBe(false);
+        expect(
+          (await actions.sa_copySceneElements(mine, target, source, [1.5] as number[])).ok,
+        ).toBe(false);
+
+        expect(await rowsOf(target)).toEqual([]);
+        expect(await rowsOf(done)).toEqual([]);
+        expect(await rowsOf(source)).toHaveLength(2);
+        for (const fn of Object.values(published)) expect(fn.mock.calls).toHaveLength(0);
+
+        await db
+          .delete(tables.sceneElements)
+          .where(eq(tables.sceneElements.idSceneElement, elsewhere));
+      });
+    });
   },
 );
 const linksOf = (...args: Parameters<SceneFixture["linksOf"]>) => fx.linksOf(...args);

@@ -25,6 +25,14 @@ export const ADMIN_SYSTEMS_SHOW_EMPTY = "admin.systems.showEmpty";
  */
 export const ADMIN_DECKS_VIEW = "admin.decks.view";
 
+/**
+ * A player's own view of each story's table (lib/element-view.ts): a map
+ * from the story's id to Big text, Pills or Cards with a size. A story with
+ * no entry is shown as its storyteller suggests. One key rather than one per
+ * story, as the map is small and a player sits at few tables.
+ */
+export const PLAY_ELEMENT_VIEW = "play.elementView";
+
 /** The Store's Icon view or List view, kept as the user's preference as the Stories page's is. */
 export const STORE_VIEW_KEY = "store.view";
 

@@ -1,6 +1,7 @@
 "use server";
 
 import { and, eq, exists, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { elementViewOf } from "@/lib/element-view";
 import { headers } from "next/headers";
 import { idSchema } from "@/lib/schemas";
 import { db, schema } from "@/db";
@@ -362,6 +363,8 @@ export async function sa_getPlayScene(idStory: number): Promise<PlayScene | null
       status: storyScenes.status,
       tags: storyScenes.tags,
       wideTags: storyScenes.wideTags,
+      elementView: storyScenes.elementView,
+      cardSize: storyScenes.cardSize,
       coverUrl: attachmentUrl("STORY_SCENE", "story_scenes", "id_story_scene"),
       description: storyScenes.sceneDescription,
       notes: storyScenes.notes,
@@ -388,6 +391,7 @@ export async function sa_getPlayScene(idStory: number): Promise<PlayScene | null
     },
     tags: scene.tags,
     wideTags: scene.wideTags,
+    elementView: elementViewOf(scene.elementView, scene.cardSize),
     coverUrl: scene.coverUrl,
     items: rows.map((row) => ({
       element: toPublicElement(row.element, row.imageUrl, row.link.showInfo, row.fogCovered),

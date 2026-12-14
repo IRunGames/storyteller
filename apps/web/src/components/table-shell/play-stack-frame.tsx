@@ -27,8 +27,14 @@ type Props = {
   /** What an empty stack says; nothing when left out, as on the display table. */
   empty?: ReactNode;
   items: SceneItem[];
-  /** One pill, drawn as the table draws it. */
+  /** One pill, or one card, drawn as the table draws it. */
   renderItem: (item: SceneItem) => ReactNode;
+  /**
+   * The items are portrait cards rather than pills (lib/element-view.ts):
+   * they are laid left to right and wrap, and the stack is as wide as its
+   * cards need, up to the whole space, rather than a pill's width.
+   */
+  cards?: boolean;
 };
 
 /**
@@ -38,7 +44,8 @@ type Props = {
  * line, then the pills as a list. The stack has no background of its own,
  * so the cover shows through around it. Widened, the pills fill the width
  * in columns of about twice the stack's size, so each pill widens; only a
- * very wide play space has two side by side.
+ * very wide play space has two side by side. Cards keep their own size
+ * whatever the stack's width, in a row that wraps.
  */
 export function PlayStackFrame({
   title,
@@ -49,6 +56,7 @@ export function PlayStackFrame({
   empty,
   items,
   renderItem,
+  cards = false,
 }: Props) {
   const headingId = useId();
   const atTable = size === "table";
@@ -77,8 +85,18 @@ export function PlayStackFrame({
       as="section"
       aria-labelledby={headingId}
       gap={atTable ? "2" : "3"}
-      w={fullWidth || wide ? "full" : { base: "full", md: atTable ? "22rem" : "30rem" }}
-      flexShrink="0"
+      w={
+        fullWidth || wide
+          ? "full"
+          : cards
+            ? "fit-content"
+            : { base: "full", md: atTable ? "22rem" : "30rem" }
+      }
+      // Cards: never wider than the space, so they wrap inside it, and
+      // never narrower than its heading and controls need.
+      maxW={cards ? "full" : undefined}
+      minW={cards && !fullWidth && !wide ? "12rem" : undefined}
+      flexShrink={cards ? "1" : "0"}
       data-wide={wide ? "true" : undefined}
     >
       {atTable ? (
@@ -96,8 +114,10 @@ export function PlayStackFrame({
         <List.Root
           listStyleType="none"
           gap={atTable ? "2" : "3"}
-          display={wide ? "grid" : undefined}
-          gridTemplateColumns={wide ? "repeat(auto-fill, minmax(40rem, 1fr))" : undefined}
+          display={cards ? "flex" : wide ? "grid" : undefined}
+          flexDirection={cards ? "row" : undefined}
+          flexWrap={cards ? "wrap" : undefined}
+          gridTemplateColumns={wide && !cards ? "repeat(auto-fill, minmax(40rem, 1fr))" : undefined}
         >
           {items.map((item) => (
             <List.Item key={item.key}>{renderItem(item)}</List.Item>

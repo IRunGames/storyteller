@@ -7,6 +7,8 @@ import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-too
 import { PlayStackFrame } from "@/components/table-shell/play-stack-frame";
 import { useSceneItemsContext } from "@/components/table-shell/scene-items-context";
 import { RunNewElementPopover } from "./run-new-element-popover";
+import type { ElementView } from "@/lib/element-view";
+import { RunPlayCard } from "./run-play-card";
 import { RunPlayPill } from "./run-play-pill";
 
 type Props = {
@@ -38,13 +40,19 @@ type Props = {
    * Left out, as on the scene's edit page, there is no button.
    */
   onWideChange?: (wide: boolean) => void;
+  /**
+   * How the scene's elements are drawn (useElementView): pills unless it
+   * says cards, and then at its size.
+   */
+  elementView?: ElementView;
 };
 
 /**
  * One stack of the storyteller's play space: a scene tag, the + that makes
  * a new element filed under it, and the items it holds (playStacks says
  * which), in the frame every table draws its stacks in (PlayStackFrame).
- * Each item is a pill (RunPlayPill) on the panel colour, 45% see-through.
+ * Each item is a pill (RunPlayPill) on the panel colour, 45% see-through,
+ * or, where the scene is on cards, a portrait card (RunPlayCard).
  * The pill blurs what is behind it, so the cover shows through as colour
  * without its detail fighting the text. The button before the + widens the
  * stack to the whole play space, its pills widened with it, side by side
@@ -64,8 +72,10 @@ export function RunPlayStack({
   fullWidth = false,
   wide = false,
   onWideChange,
+  elementView,
 }: Props) {
   const { put } = useSceneItemsContext();
+  const cardSize = elementView?.view === "CARD" ? elementView.size : null;
 
   return (
     <PlayStackFrame
@@ -102,18 +112,24 @@ export function RunPlayStack({
         </Text>
       }
       items={stack.items}
-      renderItem={(item) => (
-        <RunPlayPill
-          idStory={idStory}
-          idStoryScene={idStoryScene}
-          item={item}
-          stackTag={stack.tag}
-          sceneStacks={sceneTags}
-          pictureUp={pictureUp?.key === item.key ? pictureUp : null}
-          onPictureUpChange={onPictureUpChange}
-          locked={locked}
-        />
-      )}
+      cards={cardSize !== null}
+      renderItem={(item) => {
+        const pill = {
+          idStory,
+          idStoryScene,
+          item,
+          stackTag: stack.tag,
+          sceneStacks: sceneTags,
+          pictureUp: pictureUp?.key === item.key ? pictureUp : null,
+          onPictureUpChange,
+          locked,
+        };
+        return cardSize === null ? (
+          <RunPlayPill {...pill} />
+        ) : (
+          <RunPlayCard {...pill} size={cardSize} />
+        );
+      }}
     />
   );
 }

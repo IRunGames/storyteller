@@ -117,6 +117,7 @@ describeWithDb("run table actions", { email: "run-actions@example.test" }, (suit
         },
         tags: DEFAULT_TAGS,
         wideTags: [],
+        elementView: { view: "PILL", size: "MEDIUM" },
         coverUrl: null,
         inPlay: [],
       },
@@ -222,6 +223,7 @@ describeWithDb("run table actions", { email: "run-actions@example.test" }, (suit
       },
       tags: DEFAULT_TAGS,
       wideTags: [],
+      elementView: { view: "PILL", size: "MEDIUM" },
       coverUrl: null,
       inPlay: [],
     });
@@ -628,6 +630,71 @@ describeWithDb("run table actions", { email: "run-actions@example.test" }, (suit
 
     await actions.sa_setSceneStacks(mine, target, { tags: ["elements"], saveForStory: false });
     expect(await wideTags()).toEqual([""]);
+  });
+
+  it("sets how the scene's elements are drawn, pills or cards of a size, for every table", async () => {
+    const target = await sceneIn("ACTIVE", "Fixture scene for the element view");
+    const columns = async () =>
+      (
+        await db
+          .select({
+            view: tables.storyScenes.elementView,
+            size: tables.storyScenes.cardSize,
+          })
+          .from(tables.storyScenes)
+          .where(eq(tables.storyScenes.idStoryScene, target))
+      )[0];
+    mocks.published.publishSceneChanged.mock.resetCalls();
+    // A scene starts on pills, with Medium waiting for the first cards.
+    expect(await columns()).toEqual({ view: "PILL", size: "MEDIUM" });
+
+    expect(await actions.sa_setSceneElementView(mine, target, { view: "CARD" })).toEqual({
+      ok: true,
+      elementView: { view: "CARD", size: "MEDIUM" },
+    });
+    expect(
+      await actions.sa_setSceneElementView(mine, target, { view: "CARD", size: "LARGE" }),
+    ).toEqual({ ok: true, elementView: { view: "CARD", size: "LARGE" } });
+    // Back to pills and then to cards: the size last used is still there.
+    await actions.sa_setSceneElementView(mine, target, { view: "PILL" });
+    expect(await columns()).toEqual({ view: "PILL", size: "LARGE" });
+    expect(await actions.sa_setSceneElementView(mine, target, { view: "CARD" })).toEqual({
+      ok: true,
+      elementView: { view: "CARD", size: "LARGE" },
+    });
+    // Every table hears the scene changed and reads it afresh.
+    expect(mocks.published.publishSceneChanged.mock.callCount()).toBe(4);
+    expect((await actions.sa_getScenePlaySpace(mine, target))?.elementView).toEqual({
+      view: "CARD",
+      size: "LARGE",
+    });
+
+    // The largest size is one the column takes.
+    expect(
+      await actions.sa_setSceneElementView(mine, target, { view: "CARD", size: "XLARGE" }),
+    ).toEqual({ ok: true, elementView: { view: "CARD", size: "XLARGE" } });
+    await actions.sa_setSceneElementView(mine, target, { view: "CARD", size: "LARGE" });
+
+    // Big text is a player's view, never a scene's.
+    expect(await actions.sa_setSceneElementView(mine, target, { view: "TEXT" })).toEqual({
+      ok: false,
+      error: "That could not be changed. Try again.",
+    });
+    expect(
+      await actions.sa_setSceneElementView(mine, target, { view: "CARD", size: "HUGE" }),
+    ).toEqual({ ok: false, error: "That could not be changed. Try again." });
+    expect(await actions.sa_setSceneElementView(theirs, theirScene, { view: "CARD" })).toEqual({
+      ok: false,
+      error: "That scene is not part of this story.",
+    });
+    expect(await columns()).toEqual({ view: "CARD", size: "LARGE" });
+  });
+
+  it("sets the view of a complete scene: how it is shown is not what is in it", async () => {
+    const done = await sceneIn("COMPLETE", "Fixture complete scene for the element view");
+    expect(
+      await actions.sa_setSceneElementView(mine, done, { view: "CARD", size: "SMALL" }),
+    ).toEqual({ ok: true, elementView: { view: "CARD", size: "SMALL" } });
   });
 
   it("widens a stack of a complete scene: how it is shown is not what is in it", async () => {

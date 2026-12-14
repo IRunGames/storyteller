@@ -179,6 +179,9 @@ export type OwnedScene = {
   tags: string[];
   /** The stacks widened to the whole play space (lib/scene-elements.ts stackKey). */
   wideTags: string[];
+  /** How the scene's elements are drawn, as its columns hold it (lib/element-view.ts). */
+  elementView: string;
+  cardSize: string;
   idStorySession: number | null;
 };
 
@@ -225,6 +228,8 @@ export async function ownedScene(
       status: storyScenes.status,
       tags: storyScenes.tags,
       wideTags: storyScenes.wideTags,
+      elementView: storyScenes.elementView,
+      cardSize: storyScenes.cardSize,
       idStorySession: storyScenes.idStorySession,
     })
     .from(storyScenes)
@@ -476,6 +481,8 @@ export async function writableScene(
       status: storyScenes.status,
       tags: storyScenes.tags,
       wideTags: storyScenes.wideTags,
+      elementView: storyScenes.elementView,
+      cardSize: storyScenes.cardSize,
       idStorySession: storyScenes.idStorySession,
     })
     .from(storyScenes)

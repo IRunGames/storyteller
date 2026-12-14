@@ -8,6 +8,7 @@ import { spaceFor } from "@/db/scene-space";
 import { createScene } from "@/db/scenes";
 import { ownedScene, ownedStory, playingSession, shownSession } from "@/db/story-access";
 import { requireAccount } from "@/lib/authorize";
+import { elementViewOf, sceneElementViewSchema, type ElementView } from "@/lib/element-view";
 import { sceneEntryText } from "@/lib/chat";
 import { formErrors } from "@/lib/forms";
 import {
@@ -506,4 +507,46 @@ export async function sa_setStackWide(
     .where(and(eq(storyScenes.idStoryScene, scene.data), eq(storyScenes.idStory, story.data)));
   publishLater(() => publishSceneChanged(story.data));
   return { ok: true, wideTags };
+}
+
+export type SetSceneElementViewResult =
+  { ok: true; elementView: ElementView } | { ok: false; error: string };
+
+/**
+ * The switch in the corner of the storyteller's play space: the scene's
+ * elements are drawn as pills or as portrait cards, and the cards at one of
+ * four sizes. It is the scene's (story_scenes.element_view, card_size), so
+ * the scene opens the same way on the scene builder and the run page
+ * whenever it is opened, and it is what the players' table draws for a
+ * player who has not chosen a view of their own. A size left out keeps the
+ * one the scene has: going back to cards finds the size last used, and
+ * Medium the first time. A complete scene takes it, as it takes a widened
+ * stack: how it is shown is not what is in it. The players' table hears the
+ * scene changed and reads it afresh.
+ */
+export async function sa_setSceneElementView(
+  idStory: number,
+  idStoryScene: number,
+  input: unknown,
+): Promise<SetSceneElementViewResult> {
+  const user = await requireAccount();
+  const story = idSchema.safeParse(idStory);
+  const scene = idSchema.safeParse(idStoryScene);
+  if (!story.success || !scene.success) return { ok: false, error: NOT_THIS_STORY };
+  const parsed = sceneElementViewSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: CHANGE_FAILED };
+  const owned = await ownedScene(user.id, scene.data, { idStory: story.data, allowLocked: true });
+  if (!owned.ok) return { ok: false, error: NOT_THIS_STORY };
+
+  const elementView = elementViewOf(parsed.data.view, parsed.data.size ?? owned.scene.cardSize);
+  await db
+    .update(storyScenes)
+    .set({
+      elementView: elementView.view,
+      cardSize: elementView.size,
+      idUpdatedByUser: user.id,
+    })
+    .where(and(eq(storyScenes.idStoryScene, scene.data), eq(storyScenes.idStory, story.data)));
+  publishLater(() => publishSceneChanged(story.data));
+  return { ok: true, elementView };
 }

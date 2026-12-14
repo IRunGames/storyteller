@@ -683,6 +683,21 @@ describeWithDb("play table actions", { email: TEST_USER_EMAIL }, (suite) => {
         .update(tables.storyScenes)
         .set({ wideTags: [] })
         .where(eq(tables.storyScenes.idStoryScene, docks));
+      // And how the storyteller has its elements drawn, pills until they
+      // choose cards, which a player is shown unless they chose for themselves.
+      expect(scene?.elementView).toEqual({ view: "PILL", size: "MEDIUM" });
+      await db
+        .update(tables.storyScenes)
+        .set({ elementView: "CARD", cardSize: "SMALL" })
+        .where(eq(tables.storyScenes.idStoryScene, docks));
+      expect((await actions.sa_getPlayScene(playsIn))?.elementView).toEqual({
+        view: "CARD",
+        size: "SMALL",
+      });
+      await db
+        .update(tables.storyScenes)
+        .set({ elementView: "PILL", cardSize: "MEDIUM" })
+        .where(eq(tables.storyScenes.idStoryScene, docks));
       expect(scene!.items.map((item) => item.element.name)).toEqual(["Play fixture Zed"]);
       expect(scene!.items[0].element.notes).toBe("The villain");
       expect(scene!.items[0].sceneElement).toMatchObject({ idStoryScene: docks, tags: ["scene"] });

@@ -10,7 +10,7 @@ import { settle } from "@/test/act";
 import { UserProvider } from "@/components/auth/user-provider";
 import type { CurrentUser } from "@/lib/current-user";
 import type { PlayScene } from "@/lib/play-scene";
-import { currentUser } from "@/test/mocks";
+import { currentUser, mockNavigation } from "@/test/mocks";
 
 const member = currentUser({ name: "Harry", email: "harry@example.test" });
 const guest: CurrentUser = {
@@ -116,6 +116,7 @@ const sa_setUserPreference = mock.fn(async (_input: { key: string; value: unknow
   ok: true as const,
 }));
 
+let router: ReturnType<typeof mockNavigation>;
 let PassiveTable: typeof import("./passive-table").PassiveTable;
 type PreferencesModule = typeof import("@/components/preferences/user-preferences-provider");
 let UserPreferencesProvider: PreferencesModule["UserPreferencesProvider"];
@@ -143,6 +144,7 @@ function renderTable(
 
 describe("PassiveTable", () => {
   before(async () => {
+    router = mockNavigation({ pathname: "/stories/7/table" });
     mock.module("@/components/preferences/actions", {
       namedExports: { sa_setUserPreference },
     });
@@ -312,14 +314,52 @@ describe("PassiveTable", () => {
     expect(screen.queryByRole("button", { name: "Show background" })).toBeNull();
   });
 
-  it("takes a player back to the players' table", async () => {
-    renderTable(member);
+  it("gives a player the view switch on Big text, which saves another view and goes to their table", async () => {
+    const u = userEvent.setup();
+    sa_setUserPreference.mock.resetCalls();
+    router.push.mock.resetCalls();
+    renderTable(member, false, {
+      "play.elementView": { "7": { view: "TEXT", size: "MEDIUM" } },
+    } as never);
     await settle();
 
-    expect(screen.getByRole("link", { name: "Back to the play table" })).toHaveAttribute(
-      "href",
-      "/stories/7/play",
-    );
+    expect(screen.getByRole("radio", { name: "Big text" })).toBeChecked();
+    // The switch is the way back: a link to the players' table would only
+    // be sent here again while the player's view is Big text.
+    expect(screen.queryByRole("link", { name: "Back to the play table" })).toBeNull();
+
+    await u.click(screen.getByRole("radio", { name: "Cards" }));
+    expect(sa_setUserPreference.mock.calls.at(-1)?.arguments[0]).toEqual({
+      key: "play.elementView",
+      value: { "7": { view: "CARD", size: "MEDIUM" } },
+    });
+    expect(router.push.mock.calls.at(-1)?.arguments).toEqual(["/stories/7/play"]);
+  });
+
+  it("forgets the player's view when they go back by the one the storyteller suggests", async () => {
+    const u = userEvent.setup();
+    sa_setUserPreference.mock.resetCalls();
+    renderTable(member, false, {
+      "play.elementView": { "7": { view: "TEXT", size: "MEDIUM" } },
+    } as never);
+    await settle();
+
+    await u.click(screen.getByRole("radio", { name: "Pills" }));
+    expect(sa_setUserPreference.mock.calls.at(-1)?.arguments[0]).toEqual({
+      key: "play.elementView",
+      value: {},
+    });
+  });
+
+  it("gives a guest and the storyteller no view switch", async () => {
+    const first = renderTable(guest);
+    await settle();
+    expect(screen.queryByRole("radiogroup", { name: "View" })).toBeNull();
+    first.unmount();
+
+    renderTable(member, true);
+    await settle();
+    expect(screen.queryByRole("radiogroup", { name: "View" })).toBeNull();
   });
 
   it("takes the storyteller back to their own table", async () => {

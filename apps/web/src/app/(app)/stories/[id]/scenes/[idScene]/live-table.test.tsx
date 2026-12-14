@@ -98,6 +98,17 @@ const sa_setRowStatus = mock.fn(async (_table: string, _id: number, status: stri
   status,
 }));
 
+const sa_setSceneElementView = mock.fn(
+  async (
+    _story: number,
+    _scene: number,
+    input: { view: "PILL" | "CARD"; size?: "SMALL" | "MEDIUM" | "LARGE" },
+  ) => ({
+    ok: true as const,
+    elementView: { view: input.view, size: input.size ?? ("MEDIUM" as const) },
+  }),
+);
+
 let LiveTable: typeof import("./live-table").LiveTable;
 type PreferencesModule = typeof import("@/components/preferences/user-preferences-provider");
 let UserPreferencesProvider: PreferencesModule["UserPreferencesProvider"];
@@ -167,6 +178,9 @@ describe("LiveTable", () => {
         sa_unlinkSceneElement: mock.fn(),
         sa_updateSceneElement: mock.fn(),
         sa_moveSceneElement: mock.fn(),
+        sa_listCopySourceScenes: mock.fn(async () => []),
+        sa_listSceneLinks: mock.fn(async () => null),
+        sa_copySceneElements: mock.fn(),
       },
     });
     mock.module("@/components/run/actions", {
@@ -174,6 +188,7 @@ describe("LiveTable", () => {
         sa_createRunScene: mock.fn(),
         sa_setSceneStacks: mock.fn(),
         sa_setStackWide: mock.fn(),
+        sa_setSceneElementView,
       },
     });
     mock.module("@/components/play/actions", { namedExports: { sa_setPlaySceneText: mock.fn() } });
@@ -392,6 +407,45 @@ describe("LiveTable", () => {
     );
     expect(within(space).queryByRole("button", { name: "Remove cover image" })).toBeNull();
     expect(await screen.findByText("The cover image has been removed.")).toBeInTheDocument();
+  });
+
+  it("offers Copy elements from another scene beside the scene's title, but not on a complete scene", async () => {
+    const name = "Copy elements from another scene";
+    const first = renderTable();
+    await settle();
+    const space = screen.getByRole("region", { name: "Play space" });
+    expect(within(space).getByRole("button", { name })).toBeInTheDocument();
+    first.unmount();
+
+    renderTable({ ...scene, status: "COMPLETE" });
+    await settle();
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  });
+
+  it("switches the scene between pills and cards at the end of the title line, which is how it then opens", async () => {
+    const u = userEvent.setup();
+    sa_setSceneElementView.mock.resetCalls();
+    renderTable();
+    await settle();
+    const space = screen.getByRole("region", { name: "Play space" });
+
+    expect(within(space).getByRole("radio", { name: "Pills" })).toBeChecked();
+    await u.click(within(space).getByRole("radio", { name: "Cards" }));
+    expect(await within(space).findByRole("article", { name: dafydd.label })).toHaveAttribute(
+      "data-card-size",
+      "MEDIUM",
+    );
+    expect(sa_setSceneElementView.mock.calls[0].arguments).toEqual([
+      -4,
+      scene.idStoryScene,
+      { view: "CARD", size: "MEDIUM" },
+    ]);
+
+    await u.click(within(space).getByRole("radio", { name: "Small" }));
+    expect(sa_setSceneElementView.mock.calls[1].arguments[2]).toEqual({
+      view: "CARD",
+      size: "SMALL",
+    });
   });
 
   it("has no cover icon on a complete scene, whose pictures are locked", async () => {

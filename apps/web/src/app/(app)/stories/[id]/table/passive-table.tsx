@@ -1,5 +1,9 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import { ElementViewSwitch } from "@/components/table-shell/element-view-switch";
+import { usePlayerView } from "@/components/play/use-player-view";
+import { DEFAULT_ELEMENT_VIEW, PLAYER_VIEWS } from "@/lib/element-view";
 import { useEffect, useState } from "react";
 import NextLink from "next/link";
 import {
@@ -72,8 +76,11 @@ async function leaveIfSignedOut() {
  *
  * There is no header bar, so the scene's cover fills the window. Over it at
  * the top: the Storyteller logo, the scene's title with the story and session
- * under it, and one button, back to the storyteller's or the player's own
- * table, or, for a guest, to log in or sign up, which keeps their seat
+ * under it, and one control: for the storyteller a button back to their own
+ * table; for a player the switch between Big text, pills and cards
+ * (ElementViewSwitch), Big text being this table, where choosing either of
+ * the others saves it as their view and goes to the players' table; or, for
+ * a guest, a button to log in or sign up, which keeps their seat
  * (lib/auth.ts) and brings them back here. A guest also has Leave
  * (GuestLeaveButton), is taken out of the story shortly after closing the
  * page (useGuestDeparture), and is sent out when the storyteller ends the
@@ -122,6 +129,13 @@ export function PassiveTable({
   });
 
   useGuestDeparture(idStory, user.isAnonymous);
+
+  // A player with an account, rather than a guest or the storyteller
+  // putting the table up on a screen: they have the view switch.
+  const isPlayer = !user.isAnonymous && !isOwner;
+  const router = useRouter();
+  const suggested = scene.elementView ?? DEFAULT_ELEMENT_VIEW;
+  const player = usePlayerView(idStory, suggested);
 
   const items = scene.items.map(toPlayItem);
   const coverUrl = scene.coverUrl ?? storyCoverUrl;
@@ -211,7 +225,25 @@ export function PassiveTable({
                 />
               )}
               {user.isAnonymous && <GuestLeaveButton idStory={idStory} title={title} />}
-              <TableButton idStory={idStory} isOwner={isOwner} isGuest={user.isAnonymous} />
+              {isPlayer ? (
+                // A player is here because Big text is their view: the
+                // switch is their way to the players' table, by choosing
+                // pills or cards, which is saved before they go. A plain
+                // link there would only be sent back here.
+                <ElementViewSwitch
+                  views={PLAYER_VIEWS}
+                  value="TEXT"
+                  size={player.size}
+                  suggested={suggested}
+                  onChange={(view, size) => {
+                    if (view === "TEXT") return;
+                    player.choose(view, size);
+                    router.push(`/stories/${idStory}/play`);
+                  }}
+                />
+              ) : (
+                <TableButton idStory={idStory} isOwner={isOwner} isGuest={user.isAnonymous} />
+              )}
             </HStack>
           </Box>
         </Grid>

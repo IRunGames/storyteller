@@ -1,4 +1,5 @@
 import { and, asc, eq, sql } from "drizzle-orm";
+import { elementViewOf } from "@/lib/element-view";
 import { db } from "./index";
 import {
   annotatedForStoryteller,
@@ -315,6 +316,8 @@ export async function spaceFor(idStory: number, idStoryScene: number): Promise<R
       status: storyScenes.status,
       tags: storyScenes.tags,
       wideTags: storyScenes.wideTags,
+      elementView: storyScenes.elementView,
+      cardSize: storyScenes.cardSize,
       coverUrl: attachmentUrl("STORY_SCENE", "story_scenes", "id_story_scene"),
       description: storyScenes.sceneDescription,
       notes: storyScenes.notes,
@@ -354,6 +357,7 @@ export async function spaceFor(idStory: number, idStoryScene: number): Promise<R
     },
     tags: scene.tags,
     wideTags: scene.wideTags,
+    elementView: elementViewOf(scene.elementView, scene.cardSize),
     coverUrl: scene.coverUrl,
     inPlay: linked,
   };
