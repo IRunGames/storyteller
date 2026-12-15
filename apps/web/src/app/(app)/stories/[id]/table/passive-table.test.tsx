@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { before, beforeEach, describe, it, mock } from "node:test";
+import { afterEach, before, beforeEach, describe, it, mock } from "node:test";
 import { expect } from "expect";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -11,6 +11,8 @@ import { UserProvider } from "@/components/auth/user-provider";
 import type { CurrentUser } from "@/lib/current-user";
 import type { PlayScene } from "@/lib/play-scene";
 import { currentUser, mockNavigation } from "@/test/mocks";
+import type { PublicAudio } from "@/lib/audio";
+import { installFakeAudio, type InstalledFakeAudio } from "@/test/fake-audio";
 
 const member = currentUser({ name: "Harry", email: "harry@example.test" });
 const guest: CurrentUser = {
@@ -101,6 +103,7 @@ const scene: PlayScene = {
     link(5, "Zed", "https://example.test/zed.webp", "Harbourmaster"),
     link(6, "Abbot", null, null),
   ],
+  hiddenAudio: [],
 };
 
 const sa_setPlayElementNotes = mock.fn(
@@ -491,5 +494,102 @@ describe("PassiveTable", () => {
       client.emit("message", "story/7/chat", new TextEncoder().encode(JSON.stringify(said)));
     });
     expect(await screen.findByText("The box is ticking.")).toBeInTheDocument();
+  });
+
+  describe("sound", () => {
+    let audio: InstalledFakeAudio;
+
+    beforeEach(() => {
+      audio = installFakeAudio();
+    });
+
+    afterEach(() => {
+      audio.restore();
+      window.localStorage.clear();
+      window.sessionStorage.clear();
+    });
+
+    const RAIN_URL = "https://blob.test/rain.mp3";
+    const rain: PublicAudio = {
+      url: RAIN_URL,
+      mode: "BACKGROUND",
+      startedAt: new Date().toISOString(),
+      position: 0,
+      loop: true,
+      volume: 80,
+    };
+    const [zed] = scene.items;
+    const rainLink = {
+      element: { ...zed.element, idElement: 121, kind: "AUDIO", name: "Rain", imageUrl: null },
+      sceneElement: { ...zed.sceneElement, idSceneElement: 21, idElement: 121, audio: rain },
+    };
+    const withRain: PlayScene = { ...scene, items: [...scene.items, rainLink] };
+
+    function renderWith(who: CurrentUser, initialScene: PlayScene) {
+      return renderWithProviders(
+        <UserProvider user={who}>
+          <UserPreferencesProvider preferences={{}}>
+            <PassiveTable
+              idStory={7}
+              title="Psychoneira"
+              session="3. Kildealg"
+              initialScene={initialScene}
+              storyCoverUrl={null}
+              isOwner={false}
+            />
+          </UserPreferencesProvider>
+        </UserProvider>,
+      );
+    }
+
+    it("gives a guest the speaker, whose first press is the unlocking click and then mutes the device", async () => {
+      const u = userEvent.setup();
+      renderWith(guest, withRain);
+      await settle();
+
+      await u.click(screen.getByRole("button", { name: "Turn sound on" }));
+      expect(audio.context?.resumeCount).toBe(1);
+      act(() => audio.loadMetadata(120));
+      expect(audio.element(RAIN_URL).paused).toBe(false);
+
+      const speaker = screen.getByRole("button", { name: "Mute this device" });
+      expect(speaker).toHaveAttribute("aria-pressed", "false");
+      await u.click(speaker);
+      expect(speaker).toHaveAttribute("aria-pressed", "true");
+      expect(audio.gain(RAIN_URL)).toBe(0);
+      expect(screen.queryByRole("button", { name: "Mute hidden sound" })).toBeNull();
+    });
+
+    // The speaker is this device's only audio control, so it stays in reach
+    // when the eye has put the rest away to show the cover.
+    it("keeps the speaker beside the eye when the eye puts everything away", async () => {
+      const u = userEvent.setup();
+      renderWith(member, withRain);
+      await settle();
+
+      await u.click(screen.getByRole("button", { name: "Show background" }));
+      expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+      await u.click(screen.getByRole("button", { name: "Turn sound on" }));
+      expect(audio.context?.resumeCount).toBe(1);
+      expect(screen.getByRole("button", { name: "Mute this device" })).toBeInTheDocument();
+    });
+
+    it("has no speaker while the scene has no sound", async () => {
+      renderWith(member, scene);
+      await settle();
+      expect(screen.queryByRole("button", { name: /sound|device/i })).toBeNull();
+    });
+
+    it("draws an audio element's progress as a bar and nothing to press", async () => {
+      renderWith(guest, withRain);
+      await settle();
+
+      const stack = screen.getByRole("region", { name: "scene" });
+      expect(within(stack).getByText("Rain")).toBeInTheDocument();
+      expect(within(stack).getByRole("progressbar")).toBeInTheDocument();
+      expect(within(stack).queryAllByRole("button")).toEqual([]);
+      // Another kind of element has no bar.
+      expect(within(stack).getAllByRole("progressbar")).toHaveLength(1);
+    });
   });
 });

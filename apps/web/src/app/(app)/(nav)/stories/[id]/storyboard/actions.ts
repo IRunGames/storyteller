@@ -362,5 +362,7 @@ export async function sa_getStoryboardScene(idStoryScene: number): Promise<PlayS
       // in it, so it gives no health drop.
       sceneElement: toPublicSceneElement(item.link, null),
     })),
+    // The board is read, not played, so it sounds nothing.
+    hiddenAudio: [],
   };
 }

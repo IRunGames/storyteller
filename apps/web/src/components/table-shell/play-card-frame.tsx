@@ -19,6 +19,8 @@ type Props = {
   title: ReactNode;
   /** Under the name: the element's title line. */
   subtitle?: ReactNode;
+  /** Under the title, on the same bar: an Audio element's controls. */
+  audio?: ReactNode;
   /** The element's health drop, in the upper left corner, on the name's line. */
   health?: ReactNode;
   /** In the lower left: everything the pill has to press, in the pill's order. */
@@ -71,6 +73,7 @@ export function PlayCardFrame({
   corner,
   title,
   subtitle,
+  audio,
   health,
   buttons,
   status,
@@ -168,6 +171,13 @@ export function PlayCardFrame({
             </Box>
           </HStack>
           {subtitle}
+          {/* The bar's own width, read from the start: the controls are a
+              row to use, not a line of the name. */}
+          {audio && (
+            <Box w="full" textAlign="start">
+              {audio}
+            </Box>
+          )}
         </Stack>
         {/* Under the bar: what marks the picture at the left, and the
             card's expand button at the right. */}

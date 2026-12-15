@@ -3,7 +3,12 @@
 import { useState } from "react";
 import { Grid, Heading, HStack, Stack, Text } from "@chakra-ui/react";
 import { Plus } from "lucide-react";
-import { ATTACH_HOLDER_NOUNS, type AttachHolderKind, type Attachment } from "@/lib/attachments";
+import {
+  ATTACH_HOLDER_NOUNS,
+  isAudio,
+  type AttachHolderKind,
+  type Attachment,
+} from "@/lib/attachments";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
 import { CollapsibleCard } from "@/components/page-cards/collapsible-card";
 import { toaster } from "@/components/ui/toaster";
@@ -190,8 +195,11 @@ function Areas({
   /** The card's trashcan: the picture leaves the holder. */
   onDetach: (row: Attachment) => void;
 }) {
-  const cover = view.rows.find((row) => row.isCover);
-  const others = view.rows.filter((row) => !row.isCover);
+  // An Audio element's sound is among its uses, and is no picture: its
+  // audio field shows it.
+  const pictures = view.rows.filter((row) => !isAudio(row));
+  const cover = pictures.find((row) => row.isCover);
+  const others = pictures.filter((row) => !row.isCover);
 
   function card(row: Attachment) {
     return (

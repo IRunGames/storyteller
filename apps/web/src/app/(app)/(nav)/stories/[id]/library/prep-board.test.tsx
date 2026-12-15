@@ -158,6 +158,7 @@ const elements: Record<ElementKind, StoryElement[]> = {
   THING: [],
   OTHER: [],
   EPHEMERA: [],
+  AUDIO: [],
 };
 
 // The element columns search the database too; this answers the way
@@ -191,6 +192,7 @@ const COLUMNS = [
   "Things",
   "Other",
   "Ephemera",
+  "Audio",
 ];
 
 // The board refreshes the page's counts once its dialog has created something.
@@ -390,6 +392,7 @@ describe("PrepBoard", () => {
       ["Things", "thing"],
       ["Other", "element"],
       ["Ephemera", "ephemera"],
+      ["Audio", "audio"],
     ]) {
       expect(
         within(column(title)).getByRole("button", { name: `New ${singular}` }),

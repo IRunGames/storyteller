@@ -27,6 +27,12 @@ type Props = {
   /** What follows the session on the left; the storyteller's table puts the session's status chip here. */
   afterSession?: ReactNode;
   /**
+   * What leads the right-hand group, before the user's buttons: the players'
+   * table puts its speaker here (AudioSymbol). It stays in the header below
+   * sm, beside the hamburger, rather than folding into the drawer.
+   */
+  end?: ReactNode;
+  /**
    * Below sm, move the middle into the hamburger's drawer as well, its
    * buttons drawn with their names. For the tables, whose toggles a phone has
    * no room for beside the title. The user's buttons fold into the drawer
@@ -61,6 +67,7 @@ export function PlayHeader({
   sessionContent,
   center,
   afterSession,
+  end,
   centerInMenu = false,
 }: Props) {
   return (
@@ -146,9 +153,10 @@ export function PlayHeader({
       {/* Placed in the last column by name: below sm the middle is hidden,
           and a hidden item leaves the grid, so this would otherwise flow
           into the middle column and sit beside the title. */}
-      <Box gridColumn="3" justifySelf="end">
+      <HStack gridColumn="3" justifySelf="end" gap="1">
+        {end}
         <NavActions foldBelow="sm" menu={centerInMenu ? center : undefined} />
-      </Box>
+      </HStack>
     </Grid>
   );
 }

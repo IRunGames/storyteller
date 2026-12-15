@@ -1,6 +1,6 @@
 import { afterEach, before, beforeEach, describe, it, mock } from "node:test";
 import { expect } from "expect";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
@@ -11,6 +11,7 @@ import type { SceneItem } from "@/lib/scene-elements";
 import type { RunScene } from "@/lib/run";
 import type { StatusOption } from "@/lib/status";
 import { currentUser, mockHeader, mockNavigation, mockRouter } from "@/test/mocks";
+import { installFakeAudio } from "@/test/fake-audio";
 
 const user = currentUser();
 
@@ -109,6 +110,9 @@ const sa_setSceneElementView = mock.fn(
   }),
 );
 
+// What an Audio element's controls would send if this page reached the table; it never does.
+const sa_setSceneElementAudio = mock.fn();
+
 let LiveTable: typeof import("./live-table").LiveTable;
 type PreferencesModule = typeof import("@/components/preferences/user-preferences-provider");
 let UserPreferencesProvider: PreferencesModule["UserPreferencesProvider"];
@@ -117,6 +121,7 @@ function renderTable(
   start: RunScene = scene,
   idStorySession: number | null = -30,
   coverUrl: string | null = null,
+  inPlay: SceneItem[] = [dafydd],
 ) {
   return renderWithProviders(
     <UserProvider user={user}>
@@ -127,7 +132,7 @@ function renderTable(
           scene={start}
           initialTags={["scene"]}
           initialCoverUrl={coverUrl}
-          initialInPlay={[dafydd]}
+          initialInPlay={inPlay}
           sessions={sessions}
           idStorySession={idStorySession}
           sceneStatusOptions={sceneStatusOptions}
@@ -175,6 +180,7 @@ describe("LiveTable", () => {
         sa_setSceneElementStatus: mock.fn(),
         sa_setSceneElementShowInfo: mock.fn(),
         sa_pulseSceneElement: mock.fn(),
+        sa_setSceneElementAudio,
         sa_unlinkSceneElement: mock.fn(),
         sa_updateSceneElement: mock.fn(),
         sa_moveSceneElement: mock.fn(),
@@ -446,6 +452,45 @@ describe("LiveTable", () => {
       view: "CARD",
       size: "SMALL",
     });
+  });
+
+  it("auditions an Audio element on this page alone, offering nothing for the players", async () => {
+    const fakes = installFakeAudio();
+    try {
+      const u = userEvent.setup();
+      const url = "https://blob.test/rain.mp3";
+      const rain: SceneItem = {
+        key: "AUDIO:8:11",
+        idSceneElement: 11,
+        kind: "AUDIO",
+        label: "Rain",
+        detail: null,
+        imageUrl: null,
+        sceneTags: ["scene"],
+        sceneStatus: "READY",
+        // Playing at the table: this page still starts it at rest.
+        audio: {
+          url,
+          mode: "BACKGROUND",
+          startedAt: new Date().toISOString(),
+          position: 0,
+          loop: false,
+          volume: 100,
+          forPlayers: true,
+        },
+      };
+      renderTable(scene, -30, null, [rain]);
+      const space = screen.getByRole("region", { name: "Play space" });
+      await u.click(within(space).getByRole("button", { name: "Play" }));
+      act(() => fakes.loadMetadata(60));
+      expect(fakes.element(url).paused).toBe(false);
+      expect(sa_setSceneElementAudio.mock.callCount()).toBe(0);
+      await u.click(within(space).getByRole("button", { name: "Volume" }));
+      const panel = await screen.findByRole("dialog", { name: "Volume" });
+      expect(within(panel).queryByRole("switch", { name: "Play for players" })).toBeNull();
+    } finally {
+      fakes.restore();
+    }
   });
 
   it("has no cover icon on a complete scene, whose pictures are locked", async () => {

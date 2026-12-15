@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { ElementViewSwitch } from "@/components/table-shell/element-view-switch";
 import { usePlayerView } from "@/components/play/use-player-view";
 import { DEFAULT_ELEMENT_VIEW, PLAYER_VIEWS } from "@/lib/element-view";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import NextLink from "next/link";
 import {
   Badge,
@@ -26,7 +26,11 @@ import { useUserPreferences } from "@/components/preferences/user-preferences-pr
 import { TABLE_SHOW_CHAT_BOX } from "@/lib/preference-keys";
 import { PlayChatOverlay } from "@/components/play/play-chat-overlay";
 import { SceneStateOverlay } from "@/components/table-shell/scene-state-overlay";
-import { usePlayScene } from "@/components/play/use-play-scene";
+import { AudioPlayerProvider } from "@/components/audio/audio-player";
+import { AudioSymbol } from "@/components/audio/audio-symbol";
+import { PlayAudioProvider } from "@/components/play/play-audio-controls";
+import { usePlayAudio } from "@/components/play/use-play-audio";
+import { usePlayScene, type ScenePulseEvent } from "@/components/play/use-play-scene";
 import { useStoryChat } from "@/components/play/use-story-chat";
 import { HALO } from "@/components/table-shell/halo";
 import { PlayStackFrame } from "@/components/table-shell/play-stack-frame";
@@ -70,9 +74,19 @@ async function leaveIfSignedOut() {
 /**
  * The display table: the scene being played, put up to be read at a
  * distance, on a screen the table shares or by a guest who came in by the
- * join link. Nothing on it is pressed; the storyteller runs it from their
- * own table, and it follows over the story's MQTT topic as the players'
- * table does (usePlayScene).
+ * join link. Almost nothing on it is pressed: the storyteller runs it from
+ * their own table, and it follows over the story's MQTT topic as the
+ * players' table does (usePlayScene).
+ *
+ * It sounds what the players' table does (usePlayAudio, in an
+ * AudioPlayerProvider): Audio elements, the hidden audio and the effects
+ * the storyteller pulses. Its one audio control is the speaker in the upper
+ * right corner, beside the eye (AudioSymbol), shown to a guest too whenever
+ * the scene has any sound: the click the browser waits on, then a mute for
+ * this device, kept in this browser alone. An Audio element's pill shows
+ * only where its track is (PassivePill). The speaker sits outside the
+ * header, with the eye, so it stays in reach when the eye has put
+ * everything else away.
  *
  * There is no header bar, so the scene's cover fills the window. Over it at
  * the top: the Storyteller logo, the scene's title with the story and session
@@ -122,11 +136,27 @@ export function PassiveTable({
   const [showBackground, setShowBackground] = useState(false);
   const detailsHidden = !user.isAnonymous && showBackground;
   const chat = useStoryChat(idStory, true);
-  const { scene, channel, setElementNotes } = usePlayScene(idStory, initialScene, picture.onPulse, {
+  // The sound's pulse handler comes from usePlayAudio, which needs the scene
+  // usePlayScene returns, so the scene's handler reaches it through a ref
+  // set once the table has rendered, as on the players' table.
+  const onAudioPulse = useRef<((event: ScenePulseEvent) => void) | null>(null);
+  const { onPulse: onPicturePulse } = picture;
+  const onPulse = useCallback(
+    (event: ScenePulseEvent) => {
+      onPicturePulse(event);
+      onAudioPulse.current?.(event);
+    },
+    [onPicturePulse],
+  );
+  const { scene, channel, setElementNotes } = usePlayScene(idStory, initialScene, onPulse, {
     onChat: chat.receive,
     onConnect: () => void chat.refresh(),
     onReloadFailed: user.isAnonymous ? leaveIfSignedOut : undefined,
   });
+  const audio = usePlayAudio(scene);
+  useEffect(() => {
+    onAudioPulse.current = audio.onPulse;
+  }, [audio.onPulse]);
 
   useGuestDeparture(idStory, user.isAnonymous);
 
@@ -140,181 +170,204 @@ export function PassiveTable({
   const items = scene.items.map(toPlayItem);
   const coverUrl = scene.coverUrl ?? storyCoverUrl;
   const note = STATUS_NOTES[channel.status];
+  const hasSound = audio.tracks.length > 0;
+  // Room after the header's buttons for what sits over the corner beside
+  // them: the speaker's 36px, the eye's 24px, and the row's 8px gap after
+  // each that is there.
+  const cornerRoom = hasSound
+    ? user.isAnonymous
+      ? "11"
+      : "20"
+    : user.isAnonymous
+      ? undefined
+      : "8";
 
   return (
-    <Box position="relative" h="100vh" overflow="hidden" bg="bg">
-      {coverUrl && (
-        <CoverBackdrop
-          url={coverUrl}
-          scrim={detailsHidden ? "none" : "flat"}
-          testId="table-cover"
-        />
-      )}
+    <AudioPlayerProvider tracks={audio.tracks}>
+      <PlayAudioProvider tracks={audio.tracks}>
+        <Box position="relative" h="100vh" overflow="hidden" bg="bg">
+          {coverUrl && (
+            <CoverBackdrop
+              url={coverUrl}
+              scrim={detailsHidden ? "none" : "flat"}
+              testId="table-cover"
+            />
+          )}
 
-      {!user.isAnonymous && (
-        // As tall as the header's buttons (size sm) and at their top, so the
-        // eye sits in line with them at the end of their row, the gap after
-        // them being the header's pe below. Outside the header so it stays
-        // put while the header is put away.
-        <Flex
-          position="absolute"
-          top="4"
-          right={{ base: "4", md: "6" }}
-          zIndex="1"
-          h="9"
-          align="center"
-        >
-          <BackgroundToggle
-            isOn={showBackground}
-            onToggle={() => setShowBackground(!showBackground)}
-            controls="table-details"
-          />
-        </Flex>
-      )}
-
-      {/* Put away with display rather than taken out, so an open info
-          popover or half-written notes are there when it comes back. */}
-      <Flex
-        id="table-details"
-        position="relative"
-        direction="column"
-        h="full"
-        display={detailsHidden ? "none" : undefined}
-      >
-        {/* The same three columns as PlayHeader, with equal outer ones so
-            the scene's title stays centred on the window. */}
-        <Grid
-          as="header"
-          templateColumns="minmax(0, 1fr) auto minmax(0, 1fr)"
-          alignItems="start"
-          gap="4"
-          px={{ base: "4", md: "6" }}
-          pt="4"
-        >
-          <HStack gap="3" textShadow={HALO} justifySelf="start">
-            <LogoMark size="10" />
-            <Text fontSize="2xl" fontWeight="bold" letterSpacing="-0.01em" whiteSpace="nowrap">
-              Storyteller
-            </Text>
-          </HStack>
-
-          <Stack gap="0" align="center" minW="0" textAlign="center">
-            <Heading
-              as="h1"
-              textStyle={{ base: "3xl", md: "5xl" }}
-              fontVariant="small-caps"
-              letterSpacing="wide"
-              textShadow={HALO}
-              maxW="full"
-              truncate
+          {(hasSound || !user.isAnonymous) && (
+            // As tall as the header's buttons (size sm) and at their top, so the
+            // speaker and the eye sit in line with them at the end of their
+            // row, the gap after them being the header's pe below. Outside the
+            // header so they stay put, and in reach, while the header is put
+            // away: the speaker is this device's only audio control.
+            <Flex
+              position="absolute"
+              top="4"
+              right={{ base: "4", md: "6" }}
+              zIndex="1"
+              h="9"
+              align="center"
+              gap="2"
             >
-              {scene.scene?.title ?? title}
-            </Heading>
-            <Text textStyle={{ base: "md", md: "xl" }} textShadow={HALO} maxW="full" truncate>
-              {scene.scene ? `${title} — ${session ?? "No session"}` : (session ?? "No session")}
-            </Text>
-          </Stack>
-
-          {/* Room after the buttons for the eye: its 24px and the row's gap. */}
-          <Box justifySelf="end" pe={user.isAnonymous ? undefined : "8"}>
-            <HStack gap="2">
+              {/* For a guest too, who has no eye: this table has no pills to
+                  turn a sound down. */}
+              {hasSound && <AudioSymbol always mutes="device" look="toolbar" />}
               {!user.isAnonymous && (
-                <ChatBoxToggle
-                  isOn={showChatBox}
-                  onToggle={() => preferences.set(TABLE_SHOW_CHAT_BOX, !showChatBox)}
+                <BackgroundToggle
+                  isOn={showBackground}
+                  onToggle={() => setShowBackground(!showBackground)}
+                  controls="table-details"
                 />
               )}
-              {user.isAnonymous && <GuestLeaveButton idStory={idStory} title={title} />}
-              {isPlayer ? (
-                // A player is here because Big text is their view: the
-                // switch is their way to the players' table, by choosing
-                // pills or cards, which is saved before they go. A plain
-                // link there would only be sent back here.
-                <ElementViewSwitch
-                  views={PLAYER_VIEWS}
-                  value="TEXT"
-                  size={player.size}
-                  suggested={suggested}
-                  onChange={(view, size) => {
-                    if (view === "TEXT") return;
-                    player.choose(view, size);
-                    router.push(`/stories/${idStory}/play`);
-                  }}
-                />
-              ) : (
-                <TableButton idStory={idStory} isOwner={isOwner} isGuest={user.isAnonymous} />
-              )}
-            </HStack>
-          </Box>
-        </Grid>
-
-        <Box flex="1" minH="0" overflowY="auto" px={{ base: "4", md: "8" }} py="6">
-          {scene.idStorySession === null ? (
-            <Text textStyle="2xl" textShadow={HALO} textAlign="center">
-              No session is being played.
-            </Text>
-          ) : scene.scene === null ? (
-            <Text textStyle="2xl" textShadow={HALO} textAlign="center">
-              The storyteller has not chosen a scene yet.
-            </Text>
-          ) : (
-            <Flex gap="6" wrap="wrap" align="flex-start" justify="space-between">
-              {/* A stack the storyteller has widened takes the whole width
-                  here too, its pills in columns as on their table, so the
-                  room sees what they see. */}
-              {playStacks(scene.tags, items).map((stack) => (
-                <PlayStackFrame
-                  key={stack.title}
-                  title={stack.title}
-                  size="display"
-                  wide={isStackWide(scene.wideTags, stack.tag)}
-                  items={stack.items}
-                  renderItem={(item) => (
-                    <PassivePill
-                      idStory={idStory}
-                      item={item}
-                      onPreview={
-                        user.isAnonymous
-                          ? undefined
-                          : () => picture.open(item.idSceneElement ?? null)
-                      }
-                      onNotesChange={user.isAnonymous ? undefined : setElementNotes}
-                    />
-                  )}
-                />
-              ))}
             </Flex>
           )}
-        </Box>
 
-        {note && (
-          <Badge position="absolute" bottom="4" left="4" variant="subtle" colorPalette="orange">
-            {note}
-          </Badge>
-        )}
-      </Flex>
+          {/* Put away with display rather than taken out, so an open info
+          popover or half-written notes are there when it comes back. */}
+          <Flex
+            id="table-details"
+            position="relative"
+            direction="column"
+            h="full"
+            display={detailsHidden ? "none" : undefined}
+          >
+            {/* The same three columns as PlayHeader, with equal outer ones so
+            the scene's title stays centred on the window. */}
+            <Grid
+              as="header"
+              templateColumns="minmax(0, 1fr) auto minmax(0, 1fr)"
+              alignItems="start"
+              gap="4"
+              px={{ base: "4", md: "6" }}
+              pt="4"
+            >
+              <HStack gap="3" textShadow={HALO} justifySelf="start">
+                <LogoMark size="10" />
+                <Text fontSize="2xl" fontWeight="bold" letterSpacing="-0.01em" whiteSpace="nowrap">
+                  Storyteller
+                </Text>
+              </HStack>
 
-      {!detailsHidden && <SceneStateOverlay status={scene.scene?.status} />}
+              <Stack gap="0" align="center" minW="0" textAlign="center">
+                <Heading
+                  as="h1"
+                  textStyle={{ base: "3xl", md: "5xl" }}
+                  fontVariant="small-caps"
+                  letterSpacing="wide"
+                  textShadow={HALO}
+                  maxW="full"
+                  truncate
+                >
+                  {scene.scene?.title ?? title}
+                </Heading>
+                <Text textStyle={{ base: "md", md: "xl" }} textShadow={HALO} maxW="full" truncate>
+                  {scene.scene
+                    ? `${title} — ${session ?? "No session"}`
+                    : (session ?? "No session")}
+                </Text>
+              </Stack>
 
-      <PulsedPicture
-        items={items}
-        idSceneElement={picture.idSceneElement}
-        picture={picture.picture}
-        onClose={picture.close}
-      />
+              <Box justifySelf="end" pe={cornerRoom}>
+                <HStack gap="2">
+                  {!user.isAnonymous && (
+                    <ChatBoxToggle
+                      isOn={showChatBox}
+                      onToggle={() => preferences.set(TABLE_SHOW_CHAT_BOX, !showChatBox)}
+                    />
+                  )}
+                  {user.isAnonymous && <GuestLeaveButton idStory={idStory} title={title} />}
+                  {isPlayer ? (
+                    // A player is here because Big text is their view: the
+                    // switch is their way to the players' table, by choosing
+                    // pills or cards, which is saved before they go. A plain
+                    // link there would only be sent back here.
+                    <ElementViewSwitch
+                      views={PLAYER_VIEWS}
+                      value="TEXT"
+                      size={player.size}
+                      suggested={suggested}
+                      onChange={(view, size) => {
+                        if (view === "TEXT") return;
+                        player.choose(view, size);
+                        router.push(`/stories/${idStory}/play`);
+                      }}
+                    />
+                  ) : (
+                    <TableButton idStory={idStory} isOwner={isOwner} isGuest={user.isAnonymous} />
+                  )}
+                </HStack>
+              </Box>
+            </Grid>
 
-      {/* Taken out while the background shows, lines and box both; back,
+            <Box flex="1" minH="0" overflowY="auto" px={{ base: "4", md: "8" }} py="6">
+              {scene.idStorySession === null ? (
+                <Text textStyle="2xl" textShadow={HALO} textAlign="center">
+                  No session is being played.
+                </Text>
+              ) : scene.scene === null ? (
+                <Text textStyle="2xl" textShadow={HALO} textAlign="center">
+                  The storyteller has not chosen a scene yet.
+                </Text>
+              ) : (
+                <Flex gap="6" wrap="wrap" align="flex-start" justify="space-between">
+                  {/* A stack the storyteller has widened takes the whole width
+                  here too, its pills in columns as on their table, so the
+                  room sees what they see. */}
+                  {playStacks(scene.tags, items).map((stack) => (
+                    <PlayStackFrame
+                      key={stack.title}
+                      title={stack.title}
+                      size="display"
+                      wide={isStackWide(scene.wideTags, stack.tag)}
+                      items={stack.items}
+                      renderItem={(item) => (
+                        <PassivePill
+                          idStory={idStory}
+                          item={item}
+                          onPreview={
+                            user.isAnonymous
+                              ? undefined
+                              : () => picture.open(item.idSceneElement ?? null)
+                          }
+                          onNotesChange={user.isAnonymous ? undefined : setElementNotes}
+                        />
+                      )}
+                    />
+                  ))}
+                </Flex>
+              )}
+            </Box>
+
+            {note && (
+              <Badge position="absolute" bottom="4" left="4" variant="subtle" colorPalette="orange">
+                {note}
+              </Badge>
+            )}
+          </Flex>
+
+          {!detailsHidden && <SceneStateOverlay status={scene.scene?.status} />}
+
+          <PulsedPicture
+            items={items}
+            idSceneElement={picture.idSceneElement}
+            picture={picture.picture}
+            onClose={picture.close}
+          />
+
+          {/* Taken out while the background shows, lines and box both; back,
           it shows only lines said after it returns (PlayChatOverlay). */}
-      {!detailsHidden && (
-        <PlayChatOverlay
-          id={CHAT_ID}
-          idStory={idStory}
-          chat={chat}
-          canPost={showChatBox}
-          showLayoutPicker={false}
-        />
-      )}
-    </Box>
+          {!detailsHidden && (
+            <PlayChatOverlay
+              id={CHAT_ID}
+              idStory={idStory}
+              chat={chat}
+              canPost={showChatBox}
+              showLayoutPicker={false}
+            />
+          )}
+        </Box>
+      </PlayAudioProvider>
+    </AudioPlayerProvider>
   );
 }
 

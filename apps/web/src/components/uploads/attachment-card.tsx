@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { Badge, Box, Button, chakra, HStack, Image, Link, Spacer, Text } from "@chakra-ui/react";
-import { FileText, Link as LinkIcon } from "lucide-react";
+import { FileText, Link as LinkIcon, Music } from "lucide-react";
 import type { PictureState } from "@/lib/annotations";
-import { isPdf, type Attachment } from "@/lib/attachments";
+import { isAudio, isPdf, type Attachment } from "@/lib/attachments";
 import { AnnotationControls } from "@/components/annotations/annotation-controls";
 import { AttachmentCoverButton } from "./attachment-cover-button";
 import { AttachmentFileNamePopover } from "./attachment-file-name-popover";
@@ -62,8 +62,11 @@ function shortAddress(url: string): string {
  *
  * A PDF is drawn as its first page (previewUrl), and pressing it opens the
  * PDF in a new tab rather than the picture's preview; it is never a cover,
- * and has no drawing on it, so it has neither button. Every finished file
- * carries the story resource boxes, where the card is given their handler.
+ * and has no drawing on it, so it has neither button. An audio file is drawn
+ * as a music mark in the same place, opening the file in a new tab, where
+ * the browser plays it; it is never a cover and never drawn on, so it has
+ * neither button. Every finished file carries the story resource boxes,
+ * where the card is given their handler.
  */
 export function AttachmentCard({
   row,
@@ -82,8 +85,10 @@ export function AttachmentCard({
 }: Props) {
   const isReady = row.status === "READY";
   const pdf = isPdf(row);
-  const canAnnotate = onAnnotatedChange !== undefined && isReady && row.isUploaded && !pdf;
-  const canCover = isReady && canTag && !pdf;
+  const audio = isAudio(row);
+  const canAnnotate =
+    onAnnotatedChange !== undefined && isReady && row.isUploaded && !pdf && !audio;
+  const canCover = isReady && canTag && !pdf && !audio;
   // The address of a finished upload whose name may be changed: as with
   // tags, only once a holder has claimed it, since a create form's row has
   // no story to say who may.
@@ -138,6 +143,22 @@ export function AttachmentCard({
             <Badge position="absolute" bottom="2" right="2" variant="solid" colorPalette="gray">
               PDF
             </Badge>
+          </chakra.a>
+        ) : audio && row.url ? (
+          // An audio file has no picture to show: its frame says what it is,
+          // and pressing it opens the file in a new tab to listen to.
+          <chakra.a
+            href={row.url}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`Open ${label}`}
+            h="full"
+            display="flex"
+            alignItems="center"
+            justifyContent="center"
+            color="fg.muted"
+          >
+            <Music size={40} aria-hidden />
           </chakra.a>
         ) : row.url ? (
           // Shown whole at the largest size that fits (contain, not cover: a

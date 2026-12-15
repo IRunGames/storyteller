@@ -7,6 +7,7 @@ import { idSchema, titleSchema } from "@/lib/schemas";
 import { db, schema } from "@/db";
 import { appendActivityLog } from "@/db/activity-log";
 import { hasOpenSession } from "@/db/open-session";
+import { pauseStoryAudio } from "@/db/scene-audio";
 import { presentCount, waitingCount } from "@/db/session-player-counts";
 import { ownedSession, playingSession } from "@/db/story-access";
 import { requireAccount } from "@/lib/authorize";
@@ -175,6 +176,14 @@ export type SuspendInactiveSessionResult =
  * suspended for inactivity and whether the storyteller answered. The
  * players' table is then told, as for any session status change.
  *
+ * The story's sound stops with it: every playing background track of the
+ * story is written as paused where it stands (pauseStoryAudio) in the same
+ * transaction, so nothing starts by itself when the scene is next on the
+ * table. Nothing more is sent for the tracks: the session suspended is the
+ * one the story was playing, so no scene is current afterwards, and the
+ * players' tables hear the scene changed. A run tab simply closed leaves
+ * its track playing until this check catches it.
+ *
  * Only the story's current session, and only while it is being played: the
  * WHERE repeats both, so a session suspended or ended meanwhile (from another
  * window, say) matches nothing and is refused rather than moved again.
@@ -221,6 +230,7 @@ export async function sa_suspendInactiveSession(
       },
       tx,
     );
+    await pauseStoryAudio(tx, story.data);
     return row;
   });
   if (!moved) return { ok: false, error: SESSION_NOT_BEING_PLAYED };
@@ -347,6 +357,10 @@ export type StartPlayingResult = { ok: false; error: string };
  * Any other session still open is left as it was: moving the pointer does
  * not close it, and it stays in the picker until it is marked DONE. Every
  * table of the story is told the scene changed.
+ *
+ * Unless the session is the sitting the story is playing already, opened
+ * again, the story's sound is paused in the same transaction
+ * (pauseStoryAudio), so the table starts from silence.
  */
 export async function sa_startPlaying(
   idStory: number,
@@ -362,7 +376,7 @@ export async function sa_startPlaying(
 
   const result = await db.transaction(async (tx): Promise<StartPlayingResult | null> => {
     const [owned] = await tx
-      .select({ idStory: stories.idStory })
+      .select({ idStory: stories.idStory, idStorySession: stories.idStorySession })
       .from(stories)
       .where(
         and(
@@ -375,6 +389,10 @@ export async function sa_startPlaying(
     if (!owned) {
       return { ok: false, error: "Only the storyteller can open this story's table." };
     }
+    // Whether the session asked for is the sitting the story is playing
+    // already, which is only being opened again: nothing at the table
+    // changes, so its sound plays on.
+    let carriesOn = false;
 
     let id: number;
     if (session.data === null) {
@@ -410,6 +428,8 @@ export async function sa_startPlaying(
           .set({ status: SESSION_STATUS.RESUMED, idUpdatedByUser: user.id })
           .where(eq(storySessions.idStorySession, session.data));
       }
+      carriesOn =
+        owned.idStorySession === session.data && SESSION_PLAYING_STATUSES.includes(existing.status);
       id = session.data;
     }
 
@@ -417,6 +437,10 @@ export async function sa_startPlaying(
       .update(stories)
       .set({ idStorySession: id, idUpdatedByUser: user.id })
       .where(eq(stories.idStory, story.data));
+    // A session starting or resumed starts the table from silence: a track
+    // stored as playing while nothing was being played would otherwise start
+    // by itself at every players' table as they read the scene.
+    if (!carriesOn) await pauseStoryAudio(tx, story.data);
     return null;
   });
   if (result) return result;

@@ -1,10 +1,16 @@
-import { before, beforeEach, describe, it, mock } from "node:test";
+import { after, before, beforeEach, describe, it, mock } from "node:test";
 import { expect } from "expect";
-import { fireEvent, screen, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
+import { settle } from "@/test/act";
+import { installFakeAudio, type InstalledFakeAudio } from "@/test/fake-audio";
+import type { AudioTrack } from "@/lib/audio-engine";
 import type { SceneItem } from "@/lib/scene-elements";
+import { AudioPlayerProvider } from "@/components/audio/audio-player";
+import { PlayAudioProvider } from "./play-audio-controls";
 
 // The pill's actions, none of which these tests press.
 const sa_untapPlaySceneElement = mock.fn(async () => ({ ok: true }));
@@ -57,6 +63,38 @@ const pill = (item: SceneItem) => (
     onStatusChange={() => {}}
   />
 );
+
+// A slider's thumb is hidden until the browser has measured its track, which
+// jsdom never does, so it is found by its label (audio-controls.test.tsx).
+function slider(name: string): HTMLElement | null {
+  const label = screen.queryByText(name, { selector: "label" });
+  if (!label) return null;
+  return document.querySelector(`[role="slider"][aria-labelledby="${CSS.escape(label.id)}"]`);
+}
+
+// Background audio the storyteller has paused 30 seconds in, looping, at 70.
+const rainTrack: AudioTrack = {
+  key: "21",
+  hidden: false,
+  audio: {
+    url: "https://blob.test/rain.mp3",
+    mode: "BACKGROUND",
+    startedAt: null,
+    position: 30,
+    loop: true,
+    volume: 70,
+  },
+};
+const rain = goblin({ key: "AUDIO:8:21", kind: "AUDIO", label: "Rain", idSceneElement: 21 });
+
+/** The players' table round a pill: its player and the tracks it has. */
+function atTable(ui: ReactNode, tracks: AudioTrack[] = [rainTrack]) {
+  return (
+    <AudioPlayerProvider tracks={tracks}>
+      <PlayAudioProvider tracks={tracks}>{ui}</PlayAudioProvider>
+    </AudioPlayerProvider>
+  );
+}
 
 describe("PlayPill", () => {
   before(async () => {
@@ -194,5 +232,89 @@ describe("PlayPill", () => {
     await user.click(screen.getByRole("button", { name: "Preview Goblin 1" }));
     await screen.findByRole("dialog", { name: "Goblin 1" });
     expect(screen.queryByText("FOG OF WAR ACTIVE")).not.toBeInTheDocument();
+  });
+
+  describe("an Audio element", () => {
+    let audio: InstalledFakeAudio;
+    let PlayCard: typeof import("./play-card").PlayCard;
+
+    before(async () => {
+      audio = installFakeAudio();
+      // After the suite's own before, which mocked the actions the card's
+      // play-pill.tsx imports.
+      ({ PlayCard } = await import("./play-card"));
+    });
+
+    after(() => audio.restore());
+
+    it("gives an Audio element's pill the player's own volume, and nothing that plays, seeks or loops", async () => {
+      const user = userEvent.setup();
+      renderWithProviders(atTable(pill(rain)));
+      await settle();
+      expect(screen.queryByRole("button", { name: "Play" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
+      // Whether it comes round again, said and not pressable.
+      const loop = screen.getByRole("button", { name: "Loop" });
+      expect(loop).toHaveAttribute("aria-pressed", "true");
+      expect(loop).toHaveAttribute("aria-disabled", "true");
+      // The bar follows the track, and goes nowhere from here.
+      act(() => audio.loadMetadata(120));
+      const position = slider("Position")!;
+      expect(position).toHaveAttribute("aria-valuenow", "30");
+      position.focus();
+      await user.keyboard("{ArrowRight}");
+      expect(position).toHaveAttribute("aria-valuenow", "30");
+
+      // The player's own level, which starts full whatever the storyteller's
+      // is, and moves on this device alone.
+      await user.click(screen.getByRole("button", { name: "Volume" }));
+      await screen.findByRole("dialog", { name: "Volume" });
+      const volume = slider("Volume")!;
+      expect(volume).toHaveAttribute("aria-valuenow", "100");
+      volume.focus();
+      await user.keyboard("{ArrowLeft}");
+      expect(volume).toHaveAttribute("aria-valuenow", "99");
+      expect(sa_untapPlaySceneElement.mock.callCount()).toBe(0);
+    });
+
+    it("draws no controls for an element the table has no track for, nor away from the table", async () => {
+      // Another link's track: this pill has none.
+      const { unmount } = renderWithProviders(atTable(pill(rain), [{ ...rainTrack, key: "22" }]));
+      await settle();
+      expect(screen.queryByRole("button", { name: "Volume" })).not.toBeInTheDocument();
+      unmount();
+
+      // A hidden link's track is never a pill's, though the key is the same.
+      const hidden = renderWithProviders(atTable(pill(rain), [{ ...rainTrack, hidden: true }]));
+      await settle();
+      expect(screen.queryByRole("button", { name: "Volume" })).not.toBeInTheDocument();
+      hidden.unmount();
+
+      // A scene's preview or the Storyboard: no player round the pill at all.
+      renderWithProviders(pill(rain));
+      await settle();
+      expect(screen.getByText("Rain")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Volume" })).not.toBeInTheDocument();
+    });
+
+    it("gives an Audio element's card the player's volume in place, and no play button", async () => {
+      renderWithProviders(
+        atTable(
+          <PlayCard
+            idStory={1}
+            idStoryScene={2}
+            item={rain}
+            size="MEDIUM"
+            onNotesChange={() => {}}
+            onStatusChange={() => {}}
+          />,
+        ),
+      );
+      await settle();
+      expect(slider("Volume")).toHaveAttribute("aria-valuenow", "100");
+      expect(slider("Position")).not.toBeNull();
+      expect(screen.queryByRole("button", { name: "Play" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Loop" })).toHaveAttribute("aria-disabled", "true");
+    });
   });
 });

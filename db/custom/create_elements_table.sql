@@ -21,7 +21,10 @@ CREATE TABLE IF NOT EXISTS elements (
     name         text    NOT NULL,
     title        text,
     description  text,
-    notes        text
+    notes        text,
+    -- How an AUDIO element plays, EFFECT or BACKGROUND; NULL for every other
+    -- kind. The CHECK is below, once `kind` exists.
+    audio_mode   varchar
 );
 
 -- The whole _tables setup in one call: registration, the needs_* flags, the
@@ -35,8 +38,24 @@ CALL _p_set_and_update_table_features('elements',
     p_activity_log        := TRUE,
     p_tags                := TRUE,
     p_status_workflow_ids := ARRAY[-4],
-    p_kind_values         := ARRAY['PERSON', 'PLACE', 'THING', 'OTHER', 'EPHEMERA']);
+    p_kind_values         := ARRAY['PERSON', 'PLACE', 'THING', 'OTHER', 'EPHEMERA', 'AUDIO']);
 
 -- _p_update_tables_kinds() adds the column nullable, as it must for a table
 -- that might already hold rows. Every element has a kind from the start.
 ALTER TABLE elements ALTER COLUMN kind SET NOT NULL;
+
+-- An AUDIO element has a mode and no other kind does.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'elements'::regclass
+          AND conname = 'elements_audio_mode_check'
+    ) THEN
+        ALTER TABLE elements
+            ADD CONSTRAINT elements_audio_mode_check
+            CHECK ((kind = 'AUDIO') = (audio_mode IS NOT NULL)
+                   AND (audio_mode IS NULL OR audio_mode IN ('EFFECT', 'BACKGROUND')));
+    END IF;
+END
+$$;

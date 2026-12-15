@@ -3,6 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { vAttachmentUses } from "./schema";
 import type { PictureState } from "@/lib/annotations";
 import type { AttachmentKind } from "@/lib/attachments";
+import { ALLOWED_AUDIO_TYPES } from "@/lib/audio";
 
 /**
  * The file a pill shows for an element in a scene, as sceneElementImageUrl
@@ -181,9 +182,22 @@ export function sceneElementFogActive(linkSource: string, elementSource: string)
 }
 
 /**
+ * A use in v_attachment_uses (aliased vu) whose file is a picture: a typed
+ * link or an image, not a PDF or an audio file, as attachmentIsPicture says
+ * of an attachment. For the counts below.
+ */
+const vuIsPicture = sql`(vu.content_type is null or (
+  vu.content_type <> 'application/pdf'
+  and vu.content_type not in (${sql.join(
+    ALLOWED_AUDIO_TYPES.map((type) => sql`${type}`),
+    sql`, `,
+  )})
+))`;
+
+/**
  * How many finished pictures a holder uses, for the count on the
  * storyteller's pill: each picture where it is used, as the pill's
- * full-size preview lists them, PDFs left out.
+ * full-size preview lists them, PDFs and audio files left out.
  */
 function pictureCount(kind: "SCENE_ELEMENT" | "ELEMENT", idExternal: SQL) {
   return sql<number>`(
@@ -193,7 +207,7 @@ function pictureCount(kind: "SCENE_ELEMENT" | "ELEMENT", idExternal: SQL) {
       and vu.external_id = ${idExternal}
       and vu.status = 'READY'
       and vu.url is not null
-      and (vu.content_type is null or vu.content_type <> 'application/pdf')
+      and ${vuIsPicture}
   )`;
 }
 
@@ -358,6 +372,7 @@ export function elementOtherPictures(elementSource: string) {
       and vu.external_id = ${sql.identifier(elementSource)}.${sql.identifier("id_element")}
       and vu.status = 'READY'
       and not vu.is_cover
+      and ${vuIsPicture}
   )`;
 }
 

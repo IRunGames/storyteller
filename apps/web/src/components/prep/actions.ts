@@ -12,11 +12,14 @@ import {
   elementPictureFogCovered,
   elementPictureUrl,
 } from "@/db/attachment-url";
+import { listedAudioUrl, newElementAudio, setElementAudio } from "@/db/element-audio";
 import { elementOrderBy } from "@/db/element-order";
 import { createScene } from "@/db/scenes";
 import { ownedElement, ownedScene, ownedStory, storyAccess } from "@/db/story-access";
-import { currentScene, sceneItems, type SceneItemRow } from "@/db/scene-items";
+import { soundStopOnEdit, stopSound } from "@/db/scene-audio";
+import { currentScene, sceneItems, sceneLinksOf, type SceneItemRow } from "@/db/scene-items";
 import { requireAccount } from "@/lib/authorize";
+import type { AudioMode } from "@/lib/audio";
 import {
   ELEMENT_KINDS,
   ELEMENT_SORT_KEYS,
@@ -44,7 +47,12 @@ import {
   SCENE_ELEMENT_HIDDEN,
 } from "@/lib/scene-elements";
 import { publishLater } from "@/lib/realtime/publish";
-import { publishElementChanged, publishSceneChanged } from "@/lib/realtime/publish-scene";
+import {
+  publishElementAudioGone,
+  publishElementChanged,
+  publishSceneChanged,
+  publishSceneElementRemoved,
+} from "@/lib/realtime/publish-scene";
 import { statBlockSystems } from "@/db/stat-block-systems";
 import { readStatBlocks, statBlocksSchema } from "@/lib/stat-block-schemas";
 import type { StatBlocks, StatBlockSystem } from "@/lib/stat-blocks";
@@ -266,7 +274,8 @@ export async function sa_countStoryScenes(idStory: number): Promise<number> {
  * database builds from the element's status, names, title, description,
  * notes and tags, so a storyteller finds an element by words the card does
  * not show. Each comes with its cover as the storyteller is shown it and how
- * many other pictures it holds, for the board's pills.
+ * many other pictures it holds, for the board's pills, and an Audio element
+ * with its mode and its file's address, for the run screen's library.
  */
 export async function sa_listStoryElements(
   idStory: number,
@@ -299,6 +308,10 @@ export async function sa_listStoryElements(
       coverFogCovered: elementPictureFogCovered("elements"),
       coverFogActive: elementPictureFogActive("elements"),
       otherPictures: elementOtherPictures("elements"),
+      // An Audio element's file and mode, for the run screen's library to
+      // audition it from the row.
+      audioMode: elements.audioMode,
+      audioUrl: listedAudioUrl("elements", ofKind),
     })
     .from(elements)
     .where(
@@ -728,6 +741,13 @@ async function parseStatBlocks(
  * board's New element dialog. The status is left to the column default, the
  * workflow's first. Field errors come back for the form; ok means the dialog
  * can close and the element's kind column load it.
+ *
+ * An `idAudioAttachment` beside the fields is the audio file the form's
+ * audio field uploaded into the story's pool, or chose from it, before the
+ * element existed: the new element's audio (setElementAudio), in the same
+ * transaction as the insert, so an element is never made without the file
+ * it was given. Only an Audio element takes one, and only one of the
+ * story's finished audio files (newElementAudio).
  */
 export async function sa_createElement(idStory: number, input: unknown): Promise<CreateResult> {
   const user = await requireAccount();
@@ -741,13 +761,23 @@ export async function sa_createElement(idStory: number, input: unknown): Promise
   const values = parsed.data;
   const statBlocks = await parseStatBlocks(id.data, values.statBlocks);
   if ("ok" in statBlocks) return statBlocks;
+  const audio = await newElementAudio(id.data, values.kind, input);
+  if (!audio.ok) return { ok: false, errors: { root: audio.error } };
 
-  await db.insert(elements).values({
-    idStory: id.data,
-    ...elementColumns(values),
-    statBlocks: statBlocks.blocks ?? {},
-    idCreatedByUser: user.id,
-    idUpdatedByUser: user.id,
+  await db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(elements)
+      .values({
+        idStory: id.data,
+        ...elementColumns(values),
+        statBlocks: statBlocks.blocks ?? {},
+        idCreatedByUser: user.id,
+        idUpdatedByUser: user.id,
+      })
+      .returning({ idElement: elements.idElement });
+    if (audio.idAttachment !== null) {
+      await setElementAudio(tx, created.idElement, audio.idAttachment, user.id);
+    }
   });
 
   return { ok: true };
@@ -771,6 +801,8 @@ export async function sa_getElementForEdit(idElement: number): Promise<{
     privateNotes: string;
     url: string;
     urlText: string;
+    /** How an Audio element plays; null for every other kind. */
+    audioMode: AudioMode | null;
     /** As stored; the form reads each stat against its definition (lib/stat-blocks.ts). */
     statBlocks: StatBlocks;
   };
@@ -792,6 +824,7 @@ export async function sa_getElementForEdit(idElement: number): Promise<{
       privateNotes: elements.privateNotes,
       url: elements.url,
       urlText: elements.urlText,
+      audioMode: elements.audioMode,
       statBlocks: elements.statBlocks,
       owner: stories.idCreatedByUser,
     })
@@ -814,6 +847,7 @@ export async function sa_getElementForEdit(idElement: number): Promise<{
       privateNotes: row.privateNotes ?? "",
       url: row.url ?? "",
       urlText: row.urlText ?? "",
+      audioMode: row.audioMode,
       statBlocks: readStatBlocks(row.statBlocks),
     },
   };
@@ -831,6 +865,12 @@ export type DeleteElementResult = { ok: true; idStory: number } | { ok: false; e
  *
  * Refused for an element that is not there or is on someone else's story,
  * alike, as sa_getElementForEdit answers both with null.
+ *
+ * An Audio element's sound stops at the players' tables: its links in the
+ * scene being played are read before the delete takes them, and each is
+ * then said to be gone (publishSceneElementRemoved), which stops a shown
+ * track with its pill and, its element gone, says the link has no sound, so
+ * a hidden track stops too.
  */
 export async function sa_deleteElement(idElement: number): Promise<DeleteElementResult> {
   const user = await requireAccount();
@@ -839,19 +879,41 @@ export async function sa_deleteElement(idElement: number): Promise<DeleteElement
   const row = await ownedElement(user.id, id.data);
   if (!row) return { ok: false, error: ELEMENT_NOT_YOURS };
 
+  const played = row.kind === "AUDIO" ? await currentScene(row.idStory) : null;
+  const idStoryScene = played?.idStoryScene ?? null;
+  const sounding =
+    idStoryScene === null
+      ? []
+      : (await sceneLinksOf(idStoryScene, id.data)).map((idSceneElement) => ({
+          idStoryScene,
+          idSceneElement,
+        }));
+
   await db.delete(elements).where(eq(elements.idElement, id.data));
   // With the row gone, the players' table is told it is not in the current
   // scene, which is what publishElementChanged says of an element it cannot
   // find there.
   publishLater(() => publishElementChanged(row.idStory, id.data));
+  for (const link of sounding) {
+    publishLater(() =>
+      publishSceneElementRemoved(row.idStory, link.idStoryScene, id.data, link.idSceneElement),
+    );
+  }
   return { ok: true, idStory: row.idStory };
 }
 
 /**
  * Validates and saves the edit form over an element on a story the caller
  * created, then goes back to the story's Prep Work board. The kind may
- * change, which moves the element to that kind's column. An element that is
+ * change, which moves the element to that kind's column; an element that
+ * stops being Audio loses its mode with it (elementColumns), and keeps its
+ * audio file's use, so a change back plays the same file. An element that is
  * not the caller's comes back as `root`. Every table is sent the element.
+ * One that stops being Audio stops playing too: its links are written as
+ * paused where they stand in the same transaction; one changed between
+ * Effect and Background stops as well, its links back at the start
+ * (soundStopOnEdit, stopSound). Either way the players' tables are told its
+ * sound is gone (publishElementAudioGone).
  */
 export async function sa_updateElement(
   idElement: number,
@@ -882,21 +944,27 @@ export async function sa_updateElement(
     (values.removedSystems ?? []).map((idSystem) => sql`${String(idSystem)}`),
     sql`, `,
   );
-  await db
-    .update(elements)
-    .set({
-      ...elementColumns(values),
-      ...(statBlocks.blocks !== undefined
-        ? {
-            statBlocks: sql`(${elements.statBlocks} - ARRAY[${removed}]::text[]) || ${JSON.stringify(statBlocks.blocks)}::jsonb`,
-          }
-        : {}),
-      idUpdatedByUser: user.id,
-    })
-    .where(eq(elements.idElement, id.data));
+  const columns = elementColumns(values);
+  const stop = soundStopOnEdit(row, columns);
+  await db.transaction(async (tx) => {
+    await tx
+      .update(elements)
+      .set({
+        ...columns,
+        ...(statBlocks.blocks !== undefined
+          ? {
+              statBlocks: sql`(${elements.statBlocks} - ARRAY[${removed}]::text[]) || ${JSON.stringify(statBlocks.blocks)}::jsonb`,
+            }
+          : {}),
+        idUpdatedByUser: user.id,
+      })
+      .where(eq(elements.idElement, id.data));
+    await stopSound(tx, id.data, stop);
+  });
   // The element may be in the scene being played; every table is sent it
   // as it now is, as the run table's edit sends it.
   publishLater(() => publishElementChanged(row.idStory, id.data));
+  if (stop !== null) publishLater(() => publishElementAudioGone(row.idStory, id.data));
 
   redirect(`/stories/${row.idStory}/library`);
 }

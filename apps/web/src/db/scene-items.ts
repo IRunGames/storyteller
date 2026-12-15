@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, ne, notInArray, or, sql } from "drizzle-orm";
 
 import { db } from "./index";
 import {
@@ -8,8 +8,10 @@ import {
   sceneElementFogActive,
   sceneElementFogCovered,
 } from "./attachment-url";
+import { elementAudioUrl } from "./element-audio";
 import { elements, sceneElements, stories, storySessions, vAttachmentUses } from "./schema";
 import { PDF_CONTENT_TYPE } from "@/lib/attachments";
+import { ALLOWED_AUDIO_TYPES } from "@/lib/audio";
 import type { PillPictureSource } from "@/lib/scene-elements";
 import { ELEMENT_KINDS } from "@/lib/elements";
 import { SESSION_PLAYING_STATUSES } from "@/lib/status";
@@ -55,6 +57,12 @@ export type SceneItemRow = {
   element: typeof elements.$inferSelect;
   link: typeof sceneElements.$inferSelect;
   imageUrl: string | null;
+  /**
+   * The address of the element's audio file (elementAudioUrl), whatever its
+   * kind; what the players are given of it is toPlayerAudio's to decide,
+   * which checks the kind, since an element changed from Audio keeps its file.
+   */
+  audioUrl: string | null;
   /** Whether that picture is a players' copy covered in fog (sceneElementFogCovered). */
   fogCovered: boolean;
   /**
@@ -80,6 +88,7 @@ export async function sceneLink(
       element: elements,
       link: sceneElements,
       imageUrl: playerSceneElementImageUrl("scene_elements", "elements"),
+      audioUrl: elementAudioUrl("elements"),
       fogCovered: sceneElementFogCovered("scene_elements", "elements"),
     })
     .from(sceneElements)
@@ -149,6 +158,7 @@ export async function sceneItems(
       element: elements,
       link: sceneElements,
       imageUrl: playerSceneElementImageUrl("scene_elements", "elements"),
+      audioUrl: elementAudioUrl("elements"),
       fogCovered: sceneElementFogCovered("scene_elements", "elements"),
       fogActive: fogActive
         ? sceneElementFogActive("scene_elements", "elements")
@@ -252,7 +262,10 @@ async function playerPicturesOf(
         isNotNull(vAttachmentUses.url),
         or(
           sql`${vAttachmentUses.contentType} is null`,
-          ne(vAttachmentUses.contentType, PDF_CONTENT_TYPE),
+          and(
+            ne(vAttachmentUses.contentType, PDF_CONTENT_TYPE),
+            notInArray(vAttachmentUses.contentType, [...ALLOWED_AUDIO_TYPES]),
+          ),
         ),
       ),
     )

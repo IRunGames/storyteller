@@ -17,6 +17,9 @@ import { ElementViewSwitch } from "@/components/table-shell/element-view-switch"
 import { SCENE_ELEMENT_VIEWS } from "@/lib/element-view";
 import { SceneItemsProvider } from "@/components/table-shell/scene-items-context";
 import { useSceneItems } from "@/components/table-shell/use-scene-items";
+import { AudioPlayerProvider } from "@/components/audio/audio-player";
+import { RunAudioProvider } from "@/components/run/run-audio-context";
+import { useRunAudio } from "@/components/run/use-run-audio";
 import { TableLibraryPanel } from "@/components/table-shell/table-library-panel";
 import { TablePlaySpace, TableStacks } from "@/components/table-shell/table-play-space";
 import { TableShell } from "@/components/table-shell/table-shell";
@@ -84,6 +87,11 @@ type Props = {
 // as pills or as portrait cards (ElementViewSwitch), which is the scene's
 // own and what the players are shown until they choose for themselves.
 //
+// An Audio element's pill, card and library row carry its controls, which
+// play it here and, unless its Play for players is off, at every table
+// (useRunAudio), through the one player mounted around the whole table
+// (AudioPlayerProvider); the header's speaker mutes this device alone.
+//
 // Every change made here is published on the story's MQTT topic for the
 // players' table (lib/realtime/publish-scene.ts). The table listens to the
 // story's topics too, for the chat (useTableChat), whose lines come in
@@ -142,6 +150,31 @@ export function RunTable({
   // A complete scene is the record of what was played: nothing goes into it
   // or comes out of it (the actions refuse too), and the play space says so.
   const isComplete = scene?.status === SCENE_LOCKED_STATUS;
+  // The table's audio, held for every pill, card and library row and played
+  // by the one player mounted around the whole table, so a sound goes on
+  // when its pill unmounts. A complete scene, or none, reaches no one, and
+  // nor does a story whose session is not being played (none, or one
+  // suspended): its controls audition here alone (useRunAudio). A track
+  // stored as playing while no session is would otherwise start by itself
+  // at every players' table once one is; the server pauses the story's
+  // sound as a session starts or resumes too (pauseStoryAudio).
+  const sessionPlaying = sessionStatus !== null && SESSION_PLAYING_STATUSES.includes(sessionStatus);
+  const audio = useRunAudio({
+    idStory,
+    idStoryScene: scene?.idStoryScene ?? null,
+    local: isComplete || scene === null || !sessionPlaying,
+    items: inPlay,
+  });
+  // The session's status as its chip or the inactivity check moved it. The
+  // server pauses the story's sound when its session is suspended or ended
+  // (pauseStoryAudio), so this screen stops what it plays too, there and
+  // then: stopAll holds every track paused, and the status leaving the
+  // playing ones makes the screen local, whose auditions start paused.
+  // Nothing starts again until the storyteller presses play.
+  const changeSessionStatus = (status: string) => {
+    setSessionStatus(status);
+    if (status === SESSION_STATUS.SUSPENDED || status === SESSION_STATUS.DONE) audio.stopAll();
+  };
   // What is behind the play space: the scene's cover, or the story's when
   // there is no scene or the scene has none, so the space is never bare
   // while the story has a picture. coverUrl stays the scene's alone, since
@@ -234,7 +267,7 @@ export function RunTable({
       title={title}
       session={session}
       sessionStatus={sessionStatus}
-      onSessionStatusChange={setSessionStatus}
+      onSessionStatusChange={changeSessionStatus}
       scene={scene}
       onSceneStatusChange={(status) =>
         setScene((current) => (current ? { ...current, status } : current))
@@ -278,145 +311,152 @@ export function RunTable({
 
   return (
     <SceneItemsProvider value={sceneItems}>
-      <TableShell
-        before={
-          // Asks after a long quiet whether play goes on, and suspends the
-          // session if not; the chip and the overlay then follow the status.
-          session && (
-            <InactivityCheck
-              idStory={idStory}
-              idStorySession={session.idStorySession}
-              isPlaying={sessionStatus !== null && SESSION_PLAYING_STATUSES.includes(sessionStatus)}
-              onSuspended={setSessionStatus}
-            />
-          )
-        }
-        header={header}
-        left={
-          <>
-            {showLibrary && (
-              <TableLibraryPanel
-                id={LIBRARY_ID}
-                width="sm"
-                idStory={idStory}
-                scene={scene}
-                tags={tags}
-                onTagsChange={setTags}
-                locked={isComplete}
-                onCoverChange={setCoverUrl}
-                attachmentsVersion={picturesVersion}
-              />
-            )}
-            {/* The scene's stat blocks, every element's at once, beside the
+      <AudioPlayerProvider tracks={audio.tracks}>
+        <RunAudioProvider value={audio}>
+          <TableShell
+            before={
+              // Asks after a long quiet whether play goes on, and suspends the
+              // session if not; the chip and the overlay then follow the status.
+              session && (
+                <InactivityCheck
+                  idStory={idStory}
+                  idStorySession={session.idStorySession}
+                  isPlaying={sessionPlaying}
+                  onSuspended={changeSessionStatus}
+                />
+              )
+            }
+            header={header}
+            left={
+              <>
+                {showLibrary && (
+                  <TableLibraryPanel
+                    id={LIBRARY_ID}
+                    width="sm"
+                    idStory={idStory}
+                    scene={scene}
+                    tags={tags}
+                    onTagsChange={setTags}
+                    locked={isComplete}
+                    onCoverChange={setCoverUrl}
+                    attachmentsVersion={picturesVersion}
+                  />
+                )}
+                {/* The scene's stat blocks, every element's at once, beside the
                 library and before the play space. */}
-            {showStats && (
-              <RunStatsPane
-                id={STATS_ID}
-                idStory={idStory}
-                idStoryScene={scene?.idStoryScene ?? null}
-                items={inPlay}
-                locked={isComplete}
-                version={spaceVersion}
-                onStatusChange={sceneItems.setStatus}
-              />
-            )}
-          </>
-        }
-        below={panels.characterPanel}
-        right={panels.rightPanel(channel)}
-        overlay={panels.chatOverlay}
-      >
-        <TablePlaySpace
-          coverUrl={shownCoverUrl}
-          overlay={overlay}
-          // After the overlays, so it stays above a SUSPENDED one and its
-          // chevron, pencils and trashcans keep working.
-          after={
-            scene === null && (
-              <StoryPlayingBox
-                idStory={idStory}
-                title={title}
-                sessions={sessions}
-                sessionStatusOptions={sessionStatusOptions}
-                canManage
-              />
-            )
-          }
-        >
-          {/* With a scene loaded, the scene is what the space is about:
+                {showStats && (
+                  <RunStatsPane
+                    id={STATS_ID}
+                    idStory={idStory}
+                    idStoryScene={scene?.idStoryScene ?? null}
+                    items={inPlay}
+                    locked={isComplete}
+                    version={spaceVersion}
+                    onStatusChange={sceneItems.setStatus}
+                  />
+                )}
+              </>
+            }
+            below={panels.characterPanel}
+            right={panels.rightPanel(channel)}
+            overlay={panels.chatOverlay}
+          >
+            <TablePlaySpace
+              coverUrl={shownCoverUrl}
+              overlay={overlay}
+              // After the overlays, so it stays above a SUSPENDED one and its
+              // chevron, pencils and trashcans keep working.
+              after={
+                scene === null && (
+                  <StoryPlayingBox
+                    idStory={idStory}
+                    title={title}
+                    sessions={sessions}
+                    sessionStatusOptions={sessionStatusOptions}
+                    canManage
+                  />
+                )
+              }
+            >
+              {/* With a scene loaded, the scene is what the space is about:
               its title stands in the upper left, on the panel colour,
               part see-through, as the pills are, so it reads over the
               cover, with the reload before it and the chevron that
               opens its description and notes after. With no scene there
               is nothing to title: the story's box in the lower left says
               what is being played instead. */}
-          {scene !== null && (
-            // The top line: the title's strip at its start, and at its end
-            // the switch between pills and cards.
-            <HStack justify="space-between" align="flex-start" gap="3">
-              <HStack gap="1" minW="0" rounded="2xl" css={glass} ps="1" pe="1" py="1">
-                {!reloading && (
-                  <IconButtonWithTooltip
-                    label="Reload the scene"
-                    onClick={() => void reloadSpace()}
-                  >
-                    <RefreshCw />
-                  </IconButtonWithTooltip>
-                )}
-                {/* The title is the popover's own trigger, the chevron after it. */}
-                <SceneTextPopover
-                  asTitle
-                  idStory={idStory}
-                  idStoryScene={scene.idStoryScene}
-                  title={scene.title}
-                  text={scene.text ?? EMPTY_SCENE_TEXT}
-                  saver="run"
-                  onSaved={(text) =>
-                    setScene((current) => (current ? { ...current, text } : current))
-                  }
-                  readOnly={isComplete}
-                  pictures={{
-                    idStory,
-                    idStoryScene: scene.idStoryScene,
-                    onCoverChange: setCoverUrl,
-                    onPicturesChange: () => setPicturesVersion((version) => version + 1),
-                  }}
-                />
-                {/* Elements copied in from another scene of the story; not on
+              {scene !== null && (
+                // The top line: the title's strip at its start, and at its end
+                // the switch between pills and cards.
+                <HStack justify="space-between" align="flex-start" gap="3">
+                  <HStack gap="1" minW="0" rounded="2xl" css={glass} ps="1" pe="1" py="1">
+                    {!reloading && (
+                      <IconButtonWithTooltip
+                        label="Reload the scene"
+                        onClick={() => void reloadSpace()}
+                      >
+                        <RefreshCw />
+                      </IconButtonWithTooltip>
+                    )}
+                    {/* The title is the popover's own trigger, the chevron after it. */}
+                    <SceneTextPopover
+                      asTitle
+                      idStory={idStory}
+                      idStoryScene={scene.idStoryScene}
+                      title={scene.title}
+                      text={scene.text ?? EMPTY_SCENE_TEXT}
+                      saver="run"
+                      onSaved={(text) =>
+                        setScene((current) => (current ? { ...current, text } : current))
+                      }
+                      readOnly={isComplete}
+                      pictures={{
+                        idStory,
+                        idStoryScene: scene.idStoryScene,
+                        onCoverChange: setCoverUrl,
+                        onPicturesChange: () => setPicturesVersion((version) => version + 1),
+                      }}
+                    />
+                    {/* Elements copied in from another scene of the story; not on
                   a complete scene, which takes nothing in. */}
-                {!isComplete && (
-                  <CopySceneElementsPopover idStory={idStory} idStoryScene={scene.idStoryScene} />
-                )}
-              </HStack>
-              <ElementViewSwitch
-                views={SCENE_ELEMENT_VIEWS}
-                value={view.elementView.view}
-                size={view.elementView.size}
-                onChange={(next, size) => {
-                  if (next !== "TEXT") void view.set(next, size);
-                }}
-              />
-            </HStack>
-          )}
-          {/* With no scene and nothing brought in, an empty Default stack
+                    {!isComplete && (
+                      <CopySceneElementsPopover
+                        idStory={idStory}
+                        idStoryScene={scene.idStoryScene}
+                      />
+                    )}
+                  </HStack>
+                  <ElementViewSwitch
+                    views={SCENE_ELEMENT_VIEWS}
+                    value={view.elementView.view}
+                    size={view.elementView.size}
+                    onChange={(next, size) => {
+                      if (next !== "TEXT") void view.set(next, size);
+                    }}
+                  />
+                </HStack>
+              )}
+              {/* With no scene and nothing brought in, an empty Default stack
               would only say "Nothing here yet", so the space is left to the
               cover and the story's box. Something the library adds with no
               scene still shows, in its stack. */}
-          {(scene !== null || inPlay.length > 0) && (
-            <TableStacks
-              idStory={idStory}
-              idStoryScene={scene?.idStoryScene ?? null}
-              tags={tags}
-              items={inPlay}
-              locked={isComplete}
-              wideStacks={wideStacks}
-              elementView={view.elementView}
-              pictureUp={pictureUp}
-              onPictureUpChange={setPictureUp}
-            />
-          )}
-        </TablePlaySpace>
-      </TableShell>
+              {(scene !== null || inPlay.length > 0) && (
+                <TableStacks
+                  idStory={idStory}
+                  idStoryScene={scene?.idStoryScene ?? null}
+                  tags={tags}
+                  items={inPlay}
+                  locked={isComplete}
+                  wideStacks={wideStacks}
+                  elementView={view.elementView}
+                  pictureUp={pictureUp}
+                  onPictureUpChange={setPictureUp}
+                />
+              )}
+            </TablePlaySpace>
+          </TableShell>
+        </RunAudioProvider>
+      </AudioPlayerProvider>
     </SceneItemsProvider>
   );
 }

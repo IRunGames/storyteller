@@ -73,3 +73,8 @@ CREATE INDEX IF NOT EXISTS attachment_uses_kind_external_id_idx
 CREATE UNIQUE INDEX IF NOT EXISTS attachment_uses_one_cover_idx
     ON attachment_uses (kind, external_id)
     WHERE tags @> ARRAY['cover'];
+
+-- At most one audio file per holder, as with the cover.
+CREATE UNIQUE INDEX IF NOT EXISTS attachment_uses_one_audio_idx
+    ON attachment_uses (kind, external_id)
+    WHERE tags @> ARRAY['audio'];

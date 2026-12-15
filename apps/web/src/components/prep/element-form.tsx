@@ -1,9 +1,11 @@
 "use client";
 
+import { useId, useState, type FormEvent } from "react";
 import NextLink from "next/link";
-import { useForm, type Resolver } from "react-hook-form";
+import { Controller, useForm, useWatch, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Button, chakra, Field, HStack, Input, Stack, Textarea } from "@chakra-ui/react";
+import { Button, chakra, Field, HStack, Input, Stack, Text, Textarea } from "@chakra-ui/react";
+import { DEFAULT_AUDIO_MODE } from "@/lib/audio";
 import {
   elementSchema,
   elementFormSchema,
@@ -22,6 +24,9 @@ import { StatBlockFields } from "@/components/stat-blocks/stat-block-fields";
 import { FormError } from "@/components/forms/form-error";
 import { CollapsibleCard } from "@/components/page-cards/collapsible-card";
 import { PageCell } from "@/components/page-cards/page-columns";
+import { ElementAudioField } from "@/components/uploads/element-audio-field";
+import type { ElementAudioFile } from "@/components/uploads/actions";
+import { AudioModeChoice } from "./audio-mode-choice";
 import { DeleteElementButton } from "./delete-element-button";
 import { ElementKindSelect } from "./element-kind-select";
 
@@ -114,10 +119,28 @@ export function ElementForm({
         url: "",
         urlText: "",
       }),
+      // What the choice starts on, should the kind be or become Audio; the
+      // schema puts any other kind's back to none.
+      audioMode: element?.values.audioMode ?? DEFAULT_AUDIO_MODE,
       statBlocks: initialBlocks(statBlockSystems, element),
       removedSystems: [],
     },
   });
+  const kindShown = useWatch({ control, name: "kind" });
+  // A new Audio element's file, uploaded or chosen before it exists, sent
+  // for the create action to give it. Held here rather than in the field,
+  // which is drawn only while the kind reads Audio.
+  const [newAudio, setNewAudio] = useState<ElementAudioFile | null>(null);
+  // While that file is still going up the form is held: made then, the
+  // element would be made without it. The field says when it is going up.
+  const [audioUploading, setAudioUploading] = useState(false);
+  const held = !element && audioUploading;
+  const heldId = useId();
+  const submit = handleSubmit(onSubmit);
+  const onFormSubmit = (event: FormEvent<HTMLFormElement>) => {
+    if (held) event.preventDefault();
+    else void submit(event);
+  };
 
   async function onSubmit(values: ElementValues) {
     // Without the section, the blocks are not the form's to post: the
@@ -127,7 +150,14 @@ export function ElementForm({
       : { ...values, statBlocks: undefined, removedSystems: undefined };
     const result = element
       ? await sa_updateElement(element.idElement, posted)
-      : await sa_createElement(idStory, posted);
+      : await sa_createElement(
+          idStory,
+          // The file goes with an Audio element alone; any other kind's
+          // request is as it was before there were any.
+          values.kind === "AUDIO"
+            ? { ...posted, idAudioAttachment: newAudio?.idAttachment ?? null }
+            : posted,
+        );
     if (result.ok) {
       onCreated?.(values.kind);
       return;
@@ -154,6 +184,49 @@ export function ElementForm({
         <ElementKindSelect {...register("kind")} />
         <Field.ErrorText>{errors.kind?.message}</Field.ErrorText>
       </Field.Root>
+
+      {/* Only an Audio element plays, so only it is asked how, and given a
+          file. An element saved as another kind is given its file once it
+          is saved as Audio: the server gives a file to an Audio element
+          alone. */}
+      {kindShown === "AUDIO" && (
+        <>
+          <Field.Root invalid={!!errors.audioMode}>
+            <Field.Label>Plays as</Field.Label>
+            <Controller
+              control={control}
+              name="audioMode"
+              render={({ field }) => (
+                <AudioModeChoice
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                />
+              )}
+            />
+            <Field.ErrorText>{errors.audioMode?.message}</Field.ErrorText>
+          </Field.Root>
+          <Field.Root>
+            <Field.Label>Audio file (optional)</Field.Label>
+            {!element ? (
+              <ElementAudioField
+                idElement={null}
+                idStory={idStory}
+                value={newAudio}
+                onChange={setNewAudio}
+                onUploading={setAudioUploading}
+                audition
+              />
+            ) : element.values.kind === "AUDIO" ? (
+              <ElementAudioField idElement={element.idElement} idStory={idStory} audition />
+            ) : (
+              <Text fontSize="sm" color="fg.muted">
+                Save the element as Audio to give it a file.
+              </Text>
+            )}
+          </Field.Root>
+        </>
+      )}
 
       <Field.Root required invalid={!!errors.name}>
         <Field.Label>Name</Field.Label>
@@ -223,9 +296,22 @@ export function ElementForm({
           Cancel
         </Button>
       )}
-      <Button type="submit" loading={isSubmitting || isSubmitSuccessful}>
+      {/* aria-disabled rather than disabled while held, so it stays in
+          reach and says why (docs/standards.md, UI); the form's submit
+          refuses meanwhile. The field shows the file going up. */}
+      <Button
+        type="submit"
+        loading={isSubmitting || isSubmitSuccessful}
+        aria-disabled={held || undefined}
+        aria-describedby={held ? heldId : undefined}
+      >
         {element ? "Save changes" : "Create element"}
       </Button>
+      {held && (
+        <Text id={heldId} srOnly>
+          Wait for the audio file to finish uploading.
+        </Text>
+      )}
     </HStack>
   );
 
@@ -279,7 +365,7 @@ export function ElementForm({
     <Stack gap="6">
       <FormError message={errors.root?.message} />
 
-      <form onSubmit={handleSubmit(onSubmit)} noValidate>
+      <form onSubmit={onFormSubmit} noValidate>
         <Stack gap="4">
           {details}
           {statBlockProps && <StatBlockFields {...statBlockProps} />}

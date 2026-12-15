@@ -13,6 +13,8 @@ import {
   setCover,
   useIsCover,
 } from "@/db/covers";
+import { clearElementAudio, isUploadedAudio, setElementAudio } from "@/db/element-audio";
+import { stopElementAudio } from "@/db/scene-audio";
 import {
   ownedDeckCard,
   ownedElement,
@@ -26,7 +28,12 @@ import {
 } from "@/db/story-access";
 import { requireAccount, requireUser } from "@/lib/authorize";
 import { attachmentLabel } from "@/lib/run";
-import { DRAWING_WOULD_BE_LOST, SCENE_COMPLETE } from "@/lib/messages";
+import {
+  AUDIO_ONLY_ON_AUDIO_ELEMENTS,
+  DRAWING_WOULD_BE_LOST,
+  NOT_THIS_STORYS_AUDIO,
+  SCENE_COMPLETE,
+} from "@/lib/messages";
 import { likeContains } from "@/lib/filter-text";
 import { isOwnUploadedBlobUrl, isUploadedBlobUrl } from "@/lib/image-uploads";
 import {
@@ -43,6 +50,7 @@ import {
 } from "@/lib/attachment-schemas";
 import {
   ATTACH_HOLDER_NOUNS,
+  isAudio,
   isPdf,
   PDF_CONTENT_TYPE,
   type AttachHolderKind,
@@ -50,17 +58,37 @@ import {
   type AttachmentKind,
   type StoryResource,
 } from "@/lib/attachments";
+import { AUDIO_TAG, isAudioType } from "@/lib/audio";
 import { publishLater } from "@/lib/realtime/publish";
 import {
+  publishElementAudioGone,
   publishElementChanged,
   publishResourcesChanged,
   publishSceneChanged,
   publishSceneElementPictures,
 } from "@/lib/realtime/publish-scene";
 
-const { attachmentAnnotations, attachments, attachmentUses, vAttachmentUses, stories } = schema;
+const { attachmentAnnotations, attachments, attachmentUses, elements, vAttachmentUses, stories } =
+  schema;
 
 const NO_ACCESS = "You do not have access to that story.";
+
+/**
+ * Whether the element is one of the audio kind, the only kind that plays a
+ * file; read through the caller's transaction when it is in one, so the
+ * answer is the one the write that follows sees.
+ */
+async function isAudioElement(
+  idElement: number,
+  executor: Pick<typeof db, "select"> = db,
+): Promise<boolean> {
+  const [row] = await executor
+    .select({ kind: elements.kind })
+    .from(elements)
+    .where(eq(elements.idElement, idElement))
+    .limit(1);
+  return row?.kind === "AUDIO";
+}
 
 /** A holder found to be the caller's, with its story; or why it was refused. */
 type HolderAccess = { idStory: number; refused: null } | { idStory: null; refused: SceneRefusal };
@@ -152,10 +180,14 @@ async function ownedAttachmentStory(userId: string, attachmentId: number): Promi
  * other than the story itself gets its use of it as well, so the picture is
  * in the scene's or session's list it was added from. Added to the story's
  * own list it is the story's and nothing more: the story shows a file only
- * as its cover, which is sa_setAttachmentCover's to make. A typed link that
- * is an element's first picture is its cover too (coverFirstPicture); an
- * upload is not a picture until it is READY, so sa_markAttachmentReady
- * decides it for one.
+ * as its cover, which is sa_setAttachmentCover's to make. An audio file is
+ * the story's or an audio element's alone, and given to an element it is that
+ * element's audio (setElementAudio), never a cover or one of its pictures;
+ * an upload becomes it only once READY, in sa_markAttachmentReady. An audio
+ * file is always an upload: one with a typed url is refused. A typed
+ * link that is an element's first picture is its cover too
+ * (coverFirstPicture); an upload is not a picture until it is READY, so
+ * sa_markAttachmentReady decides it for one.
  *
  * A create form's first upload has no holder yet -- idExternal is null and
  * there is nothing to own, so the row has no story until a use claims it.
@@ -182,11 +214,23 @@ export async function sa_createAttachment(input: {
   // card holds pictures, which become covers, pills and faces.
   const pdf = file.contentType === PDF_CONTENT_TYPE;
   if (pdf && kind !== "STORY") throw new Error("Only a picture can be added here.");
+  // An audio file is the story's, or an audio element's sound.
+  const audio = isAudioType(file.contentType);
+  if (audio && kind !== "STORY" && kind !== "ELEMENT") {
+    throw new Error("Only a picture can be added here.");
+  }
+  // And it is uploaded, never typed: a typed address is one of the caller's
+  // choosing, which every players' table would fetch once an element plays
+  // it. The design leaves links to audio on other sites out.
+  if (audio && input.url) throw new Error("An audio file is uploaded, not linked.");
 
   let idStory: number | null = null;
   if (idExternal !== null) {
     const holder = await holderStory(user.id, kind, idExternal);
     if (holder.refused !== null) throw new Error(refusal(holder));
+    if (audio && kind === "ELEMENT" && !(await isAudioElement(idExternal))) {
+      throw new Error(AUDIO_ONLY_ON_AUDIO_ELEMENTS);
+    }
     idStory = holder.idStory;
   }
 
@@ -214,6 +258,11 @@ export async function sa_createAttachment(input: {
       })
       .returning({ idAttachment: attachments.idAttachment, status: attachments.status });
     if (idExternal === null || kind === "STORY") return { ...row, isCover: false };
+    // Anything else gets a plain use of the holder. An audio upload's is not
+    // tagged yet: the element goes on playing its old file until this one has
+    // landed (sa_markAttachmentReady), so an upload that fails or is left
+    // takes nothing from it. The use is how the finished upload finds its
+    // element again.
     await tx.insert(attachmentUses).values({
       idAttachment: row.idAttachment,
       kind,
@@ -221,6 +270,7 @@ export async function sa_createAttachment(input: {
       idCreatedByUser: user.id,
       idUpdatedByUser: user.id,
     });
+    if (audio) return { ...row, isCover: false };
     const isCover =
       isLink && (await coverFirstPicture({ kind, idExternal }, [row.idAttachment], user.id, tx));
     return { ...row, isCover };
@@ -249,7 +299,12 @@ export async function sa_createAttachment(input: {
  * A picture uploaded to an element that has none finished yet is its cover
  * (coverFirstPicture), in the same transaction as it becomes READY, and the
  * players' table is told; whether it became one comes back, for the field
- * to show it as the cover.
+ * to show it as the cover. An audio file uploaded to an Audio element
+ * becomes the sound it plays here, in place of the one it had
+ * (setElementAudio, which stops the element's links at the start of it),
+ * and the players' table is told too (tellPlayersSoundChanged): not as the
+ * upload starts, so the old sound plays on until the new one has landed. An
+ * audio file is only marked ready where it landed in our store.
  */
 export async function sa_markAttachmentReady(
   id: number,
@@ -272,7 +327,7 @@ export async function sa_markAttachmentReady(
     throw new Error("That preview does not belong to you.");
   }
 
-  const covered = await db.transaction(async (tx) => {
+  const told = await db.transaction(async (tx) => {
     const [ready] = await tx
       .update(attachments)
       .set({
@@ -285,7 +340,15 @@ export async function sa_markAttachmentReady(
         and(eq(attachments.idAttachment, attachmentId), eq(attachments.idCreatedByUser, user.id)),
       )
       .returning({ contentType: attachments.contentType });
-    if (!ready || isPdf(ready)) return [];
+    const none = { covered: [], sounding: [] };
+    if (!ready || isPdf(ready)) return none;
+    const audio = isAudio(ready);
+    // An audio file is played from where it landed by every players' table,
+    // so it must have landed in our store, as an upload does: thrown, the
+    // row stays as it was and no element plays it.
+    if (audio && !isUploadedBlobUrl(readyUrl)) {
+      throw new Error("An audio file is uploaded, not linked.");
+    }
     // The element it was uploaded to, whose use sa_createAttachment made.
     const uses = await tx
       .select({ idExternal: attachmentUses.idExternal })
@@ -293,19 +356,31 @@ export async function sa_markAttachmentReady(
       .where(
         and(eq(attachmentUses.idAttachment, attachmentId), eq(attachmentUses.kind, "ELEMENT")),
       );
-    const shown: { idStory: number; idExternal: number }[] = [];
+    const covered: { idStory: number; idExternal: number }[] = [];
+    const sounding: { idStory: number; idExternal: number }[] = [];
     for (const { idExternal } of uses) {
       const access = await holderStory(user.id, "ELEMENT", idExternal);
       if (access.refused !== null) continue;
+      if (audio) {
+        // An element that stopped being Audio while the file went up keeps
+        // the bare use, and plays nothing new. One that is still Audio plays
+        // it, its links stopped at the start of it (setElementAudio).
+        if (!(await isAudioElement(idExternal, tx))) continue;
+        if (await setElementAudio(tx, idExternal, attachmentId, user.id)) {
+          sounding.push({ idStory: access.idStory, idExternal });
+        }
+        continue;
+      }
       const holder = { kind: "ELEMENT" as const, idExternal };
       if (await coverFirstPicture(holder, [attachmentId], user.id, tx)) {
-        shown.push({ idStory: access.idStory, idExternal });
+        covered.push({ idStory: access.idStory, idExternal });
       }
     }
-    return shown;
+    return { covered, sounding };
   });
-  for (const { idStory, idExternal } of covered) tellPlayers(idStory, "ELEMENT", idExternal);
-  return { isCover: covered.length > 0 };
+  for (const { idStory, idExternal } of told.covered) tellPlayers(idStory, "ELEMENT", idExternal);
+  for (const { idStory, idExternal } of told.sounding) tellPlayersSoundChanged(idStory, idExternal);
+  return { isCover: told.covered.length > 0 };
 }
 
 /** Moves an upload from UPLOADING to ERROR when Blob reports a failure. */
@@ -383,13 +458,26 @@ export async function sa_deleteAttachment(
   // confirmed that (`dropDrawing`). The file's row is locked first, which
   // holds back a drawing being made on it meanwhile, so none is deleted
   // unconfirmed. The elements and links showing it are read before their
-  // uses go with it, to be sent again once it is gone.
-  const drawn = await db.transaction(async (tx) => {
+  // uses go with it, to be sent again once it is gone. So are the Audio
+  // elements playing it, whose links are stopped at the start of the file
+  // they lose, as taking it off an element does (clearElementAudio).
+  const { drawn, silenced } = await db.transaction(async (tx) => {
     await tx
       .select({ idAttachment: attachments.idAttachment })
       .from(attachments)
       .where(eq(attachments.idAttachment, attachmentId))
       .for("update");
+    const playedBy = await tx
+      .select({ idExternal: attachmentUses.idExternal })
+      .from(attachmentUses)
+      .where(
+        and(
+          eq(attachmentUses.idAttachment, attachmentId),
+          eq(attachmentUses.kind, "ELEMENT"),
+          sql`${attachmentUses.tags} @> array[${AUDIO_TAG}]::text[]`,
+        ),
+      );
+    for (const { idExternal } of playedBy) await stopElementAudio(tx, idExternal);
     const [drawing] = await tx
       .select({ playerUrl: attachmentAnnotations.playerUrl })
       .from(attachmentAnnotations)
@@ -412,7 +500,10 @@ export async function sa_deleteAttachment(
       .where(
         and(eq(attachments.idAttachment, attachmentId), eq(attachments.idCreatedByUser, user.id)),
       );
-    return drawing ? { playerUrl: drawing.playerUrl, shownBy } : null;
+    return {
+      drawn: drawing ? { playerUrl: drawing.playerUrl, shownBy } : null,
+      silenced: playedBy.map((use) => use.idExternal),
+    };
   });
 
   if (row.isUploaded && row.url && isOwnUploadedBlobUrl(row.url, user.id)) {
@@ -437,6 +528,9 @@ export async function sa_deleteAttachment(
         tellPlayers(row.idStory, use.kind as AttachmentKind, use.idExternal);
       }
     }
+  }
+  if (row.idStory !== null) {
+    for (const idElement of silenced) tellPlayersSoundChanged(row.idStory, idElement);
   }
 }
 
@@ -478,6 +572,7 @@ export async function sa_setAttachmentCover(
     throw new Error("Only a finished attachment can be the cover");
   }
   if (isCover && isPdf(row)) throw new Error("A PDF cannot be a cover");
+  if (isCover && isAudio(row)) throw new Error("An audio file cannot be a cover");
 
   const holder = { kind: parsedKind, idExternal: parsedIdExternal };
   await db.transaction(async (tx) => {
@@ -547,7 +642,6 @@ export async function sa_setAttachmentResource(
   const parsed = attachmentResourceSchema.parse(resource);
 
   const idStory = await ownedAttachmentStory(user.id, attachmentId);
-
   await db
     .update(attachments)
     .set({
@@ -590,7 +684,8 @@ function playersUrlOf(source: string) {
  * Anyone else, a reader of a public story included, is given none.
  *
  * Each comes with a picture to preview it by: a PDF's first page, drawn as
- * it was uploaded, or a picture itself.
+ * it was uploaded, or a picture itself. An audio file has none, and is
+ * marked as audio for the menu to play.
  */
 export async function sa_listStoryResources(idStory: number): Promise<StoryResource[]> {
   const user = await requireUser();
@@ -627,12 +722,15 @@ export async function sa_listStoryResources(idStory: number): Promise<StoryResou
     const url = asPlayer ? row.playersUrl : row.url;
     if (!url) continue;
     const pdf = isPdf(row);
+    const audio = isAudio(row);
     resources.push({
       idAttachment: row.idAttachment,
       name: attachmentLabel(row),
       url,
-      previewUrl: pdf ? row.previewUrl : url,
+      // An audio file has no picture: the menu plays it instead.
+      previewUrl: pdf ? row.previewUrl : audio ? null : url,
       isPdf: pdf,
+      isAudio: audio,
       sharedWithPlayers: row.sharedWithPlayers,
     });
   }
@@ -901,6 +999,21 @@ function tellPlayers(idStory: number, kind: AttachmentKind, idExternal: number):
 }
 
 /**
+ * An Audio element whose file changed or went, its links already stopped at
+ * the start in the write: the element as it now is, which carries the new
+ * file stopped to a link the players see, and then word that the sound its
+ * links had is gone (publishElementAudioGone), which stops an effect a
+ * players' table holds by pulse for a link it cannot see. One after the
+ * other in one publish, since after() runs separate ones side by side.
+ */
+function tellPlayersSoundChanged(idStory: number, idElement: number): void {
+  publishLater(async () => {
+    await publishElementChanged(idStory, idElement);
+    await publishElementAudioGone(idStory, idElement);
+  });
+}
+
+/**
  * Gives a holder some of its story's pictures: the story attachment picker's
  * Add button and the arrow beside a story picture in the run page's
  * library. The holder is a session (its edit panel's cover), a scene, or an
@@ -1071,4 +1184,109 @@ export async function sa_attachAsCover(
   });
   if (result.ok) tellPlayers(idStory, holderKind, holderId);
   return result;
+}
+
+/** The file an Audio element plays, by name, as its audio field shows it. */
+export type ElementAudioFile = {
+  idAttachment: number;
+  fileName: string | null;
+  url: string | null;
+};
+
+/**
+ * The file an element plays, for its audio field: its finished ELEMENT use
+ * tagged audio, or null when it has none. Null too for an element that is
+ * not the caller's, or an id no element can have, as a read answers.
+ */
+export async function sa_getElementAudio(idElement: number): Promise<ElementAudioFile | null> {
+  const user = await requireAccount();
+  const id = idExternalSchema.safeParse(idElement);
+  if (!id.success) return null;
+  const access = await holderStory(user.id, "ELEMENT", id.data);
+  if (access.refused !== null) return null;
+
+  const [row] = await db
+    .select({
+      idAttachment: vAttachmentUses.idAttachment,
+      fileName: vAttachmentUses.fileName,
+      url: vAttachmentUses.url,
+    })
+    .from(vAttachmentUses)
+    .where(
+      and(
+        eq(vAttachmentUses.kind, "ELEMENT"),
+        eq(vAttachmentUses.idExternal, id.data),
+        eq(vAttachmentUses.status, "READY"),
+        sql`${vAttachmentUses.tags} @> array[${AUDIO_TAG}]::text[]`,
+      ),
+    )
+    .limit(1);
+  // The view's columns are all nullable to Drizzle; a use always has its file.
+  return row ? { ...row, idAttachment: row.idAttachment! } : null;
+}
+
+/**
+ * Gives an audio element its sound, or takes it away with null: the file's
+ * use of the element tagged audio, taking the tag off the file it had
+ * (setElementAudio). Only the element's storyteller (holderStory), only an
+ * audio element, and only a READY audio file of that story that was
+ * uploaded to our store (isUploadedAudio); a picture, a typed link, or
+ * another story's file, is refused in words the panel can show.
+ *
+ * A change of file stops the element's links at the start, in the same
+ * transaction (setElementAudio, clearElementAudio), since what they saved
+ * was of the old file, and the players' tables are told
+ * (tellPlayersSoundChanged). The file the element has already changes
+ * nothing, and nothing is said.
+ */
+export async function sa_setElementAudio(
+  idElement: number,
+  idAttachment: number | null,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const user = await requireAccount();
+  const asked = z
+    .object({ idElement: idExternalSchema, idAttachment: idAttachmentSchema.nullable() })
+    .safeParse({ idElement, idAttachment });
+  if (!asked.success) return { ok: false, error: NO_ACCESS };
+
+  const access = await holderStory(user.id, "ELEMENT", asked.data.idElement);
+  if (access.refused !== null) return { ok: false, error: refusal(access) };
+  const idStory = access.idStory;
+  if (!(await isAudioElement(asked.data.idElement))) {
+    return { ok: false, error: AUDIO_ONLY_ON_AUDIO_ELEMENTS };
+  }
+
+  const result = await db.transaction(async (tx) => {
+    if (asked.data.idAttachment === null) {
+      return { ok: true as const, changed: await clearElementAudio(tx, asked.data.idElement) };
+    }
+    const [file] = await tx
+      .select({
+        contentType: attachments.contentType,
+        url: attachments.url,
+        isUploaded: attachments.isUploaded,
+      })
+      .from(attachments)
+      .where(
+        and(
+          eq(attachments.idAttachment, asked.data.idAttachment),
+          eq(attachments.idStory, idStory),
+          eq(attachments.status, "READY"),
+        ),
+      )
+      .limit(1);
+    if (!file || !isAudio(file) || !isUploadedAudio(file)) {
+      return { ok: false as const, error: NOT_THIS_STORYS_AUDIO };
+    }
+    const changed = await setElementAudio(
+      tx,
+      asked.data.idElement,
+      asked.data.idAttachment,
+      user.id,
+    );
+    return { ok: true as const, changed };
+  });
+  if (!result.ok) return result;
+  if (result.changed) tellPlayersSoundChanged(idStory, asked.data.idElement);
+  return { ok: true };
 }

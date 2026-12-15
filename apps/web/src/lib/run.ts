@@ -1,6 +1,7 @@
 import type { PictureState } from "@/lib/annotations";
 import type { ElementView } from "./element-view";
 import type { Attachment } from "@/lib/attachments";
+import type { AudioMode } from "@/lib/audio";
 import {
   ELEMENT_KINDS,
   ELEMENT_SORT_KEYS,
@@ -86,6 +87,7 @@ const KIND_TITLES: Record<ElementKind, string> = {
   THING: "Things",
   OTHER: "Other",
   EPHEMERA: "Ephemera",
+  AUDIO: "Audio",
 };
 
 /** The library panel's tabs, left to right: attachments, then every kind of element. */
@@ -168,6 +170,14 @@ export type ElementDetail = {
    * server always says; absent reads as none, as in a test's fixture.
    */
   picture?: PictureState | null;
+  /** How an Audio element plays; null for every other kind. Absent reads as none, as above. */
+  audioMode?: AudioMode | null;
+  /**
+   * An Audio element's file's address, null with no file and for every other
+   * kind, so the run table's pills follow an edit that made the element Audio
+   * or changed its file. Absent where not read, which says nothing of it.
+   */
+  audioUrl?: string | null;
 };
 
 /** An element's link to a scene (scene_elements): how it stands there. */

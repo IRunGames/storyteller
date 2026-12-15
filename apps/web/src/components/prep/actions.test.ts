@@ -8,9 +8,15 @@
 // positive and left to the database, so they cannot collide with the seed's
 // negative ones. No status is written here by name: the scenes take the
 // column default and any move is found in the workflow (src/test/workflow.ts).
-import { after, before, describe, it, mock } from "node:test";
+import { after, before, beforeEach, describe, it, mock } from "node:test";
 import { expect } from "expect";
-import { ELEMENT_NOT_YOURS, SCENE_NOT_YOURS, STORY_NOT_YOURS } from "@/lib/messages";
+import {
+  AUDIO_ONLY_ON_AUDIO_ELEMENTS,
+  ELEMENT_NOT_YOURS,
+  NOT_THIS_STORYS_AUDIO,
+  SCENE_NOT_YOURS,
+  STORY_NOT_YOURS,
+} from "@/lib/messages";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { SCENES_PAGE_SIZE } from "@/lib/scenes";
@@ -53,6 +59,8 @@ async function redirectOf(promise: Promise<unknown>): Promise<string | null> {
 const published = {
   publishElementChanged: mock.fn(async (..._args: unknown[]) => {}),
   publishSceneChanged: mock.fn(async (..._args: unknown[]) => {}),
+  publishSceneElementRemoved: mock.fn(async (..._args: unknown[]) => {}),
+  publishElementAudioGone: mock.fn(async (..._args: unknown[]) => {}),
 };
 
 describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
@@ -341,6 +349,7 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
       THING: 0,
       OTHER: 0,
       EPHEMERA: 0,
+      AUDIO: 0,
     });
   });
 
@@ -352,6 +361,7 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
       THING: 0,
       OTHER: 0,
       EPHEMERA: 0,
+      AUDIO: 0,
     });
   });
 
@@ -1175,6 +1185,7 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
           name: NAME,
           title: "Under the dun",
           privateNotes: "The vault is under it.",
+          audioMode: null,
           // Read against the systems' definitions by the form; none yet.
           statBlocks: {},
         },
@@ -1209,6 +1220,245 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
       expect(
         await actions.sa_updateElement(theirs.id, { ...blank, kind: "PERSON", name: NAME }),
       ).toEqual({ ok: false, errors: { root: ELEMENT_NOT_YOURS } });
+    });
+
+    describe("audio elements", () => {
+      const AUDIO = "Fixture written audio";
+      const REFUSED = "Fixture refused audio";
+      const store = "https://abc123.public.blob.vercel-storage.com";
+      const files: number[] = [];
+
+      const audioRows = (name = AUDIO) =>
+        db
+          .select({
+            id: tables.elements.idElement,
+            kind: tables.elements.kind,
+            audioMode: tables.elements.audioMode,
+          })
+          .from(tables.elements)
+          .where(eq(tables.elements.name, name));
+      const audioUses = (idElement: number) =>
+        db
+          .select({
+            idAttachment: tables.attachmentUses.idAttachment,
+            tags: tables.attachmentUses.tags,
+          })
+          .from(tables.attachmentUses)
+          .where(
+            and(
+              eq(tables.attachmentUses.kind, "ELEMENT"),
+              eq(tables.attachmentUses.idExternal, idElement),
+            ),
+          );
+      async function fileOf(values: Partial<Tables["attachments"]["$inferInsert"]>) {
+        const fileName = values.fileName ?? "rain.mp3";
+        const [row] = await db
+          .insert(tables.attachments)
+          .values({
+            idStory: myStory,
+            status: "READY",
+            url: `${store}/uploads/${testUser}/${fileName}`,
+            isUploaded: true,
+            fileName,
+            contentType: "audio/mpeg",
+            idCreatedByUser: testUser,
+            ...values,
+          })
+          .returning({ id: tables.attachments.idAttachment });
+        files.push(row.id);
+        return row.id;
+      }
+
+      after(async () => {
+        await db.delete(tables.elements).where(inArray(tables.elements.name, [AUDIO, REFUSED]));
+        await db.delete(tables.attachments).where(inArray(tables.attachments.idAttachment, files));
+      });
+
+      it("creates an audio element as background, and loads it for editing so", async () => {
+        expect(
+          await actions.sa_createElement(myStory, {
+            ...blank,
+            kind: "AUDIO",
+            name: AUDIO,
+            audioMode: "BACKGROUND",
+          }),
+        ).toEqual({ ok: true });
+        const [row] = await audioRows();
+        expect(row).toMatchObject({ kind: "AUDIO", audioMode: "BACKGROUND" });
+        expect((await actions.sa_getElementForEdit(row.id))?.values.audioMode).toBe("BACKGROUND");
+      });
+
+      it("takes the mode away when the element stops being audio", async () => {
+        const [{ id }] = await audioRows();
+        await redirectOf(
+          actions.sa_updateElement(id, {
+            ...blank,
+            kind: "THING",
+            name: AUDIO,
+            audioMode: "BACKGROUND",
+          }),
+        );
+        expect((await audioRows())[0]).toMatchObject({ kind: "THING", audioMode: null });
+        await db.delete(tables.elements).where(eq(tables.elements.idElement, id));
+      });
+
+      it("gives a new audio element the story's audio file its form uploaded", async () => {
+        const sound = await fileOf({ fileName: "storm.mp3" });
+        expect(
+          await actions.sa_createElement(myStory, {
+            ...blank,
+            kind: "AUDIO",
+            name: AUDIO,
+            audioMode: "EFFECT",
+            idAudioAttachment: sound,
+          }),
+        ).toEqual({ ok: true });
+        const [row] = await audioRows();
+        expect(row.audioMode).toBe("EFFECT");
+        expect(await audioUses(row.id)).toEqual([{ idAttachment: sound, tags: ["audio"] }]);
+        // Its card on the board counts no picture for its sound.
+        const listed = await actions.sa_listStoryElements(myStory, "AUDIO", 0);
+        expect(listed.find((element) => element.idElement === row.id)).toMatchObject({
+          coverUrl: null,
+          otherPictures: 0,
+        });
+      });
+
+      it("refuses a file that is not the story's finished audio, or audio for another kind, and makes nothing", async () => {
+        const picture = await fileOf({ fileName: "map.png", contentType: "image/png" });
+        const unfinished = await fileOf({ fileName: "half.mp3", status: "UPLOADING", url: null });
+        const theirs = await fileOf({
+          idStory: theirStory,
+          fileName: "theirs.mp3",
+          idCreatedByUser: otherUserId,
+        });
+        const sound = await fileOf({ fileName: "fine.mp3" });
+        const audio = { ...blank, kind: "AUDIO", name: REFUSED, audioMode: "EFFECT" };
+        for (const refused of [picture, unfinished, theirs]) {
+          expect(
+            await actions.sa_createElement(myStory, { ...audio, idAudioAttachment: refused }),
+          ).toEqual({ ok: false, errors: { root: NOT_THIS_STORYS_AUDIO } });
+        }
+        expect(
+          await actions.sa_createElement(myStory, {
+            ...audio,
+            kind: "PERSON",
+            idAudioAttachment: sound,
+          }),
+        ).toEqual({ ok: false, errors: { root: AUDIO_ONLY_ON_AUDIO_ELEMENTS } });
+        expect(await audioRows(REFUSED)).toEqual([]);
+      });
+
+      describe("in the scene being played", () => {
+        let scene = 0;
+        let track = 0;
+        let link = 0;
+
+        // A hidden background track playing in the scene the session is on:
+        // the players' table holds its sound apart from any pill, so only a
+        // word about the sound itself stops it there.
+        before(async () => {
+          [{ id: scene }] = await db
+            .insert(tables.storyScenes)
+            .values({ idStory: myStory, sceneTitle: "Fixture scene with a track playing" })
+            .returning({ id: tables.storyScenes.idStoryScene });
+          const [session] = await db
+            .insert(tables.storySessions)
+            .values({ idStory: myStory, idStoryScene: scene, idCreatedByUser: testUser })
+            .returning({ id: tables.storySessions.idStorySession });
+          await db
+            .update(tables.stories)
+            .set({ idStorySession: session.id })
+            .where(eq(tables.stories.idStory, myStory));
+        });
+
+        beforeEach(async () => {
+          [{ id: track }] = await db
+            .insert(tables.elements)
+            .values({
+              idStory: myStory,
+              kind: "AUDIO",
+              audioMode: "BACKGROUND",
+              name: AUDIO,
+              idCreatedByUser: testUser,
+            })
+            .returning({ id: tables.elements.idElement });
+          [{ id: link }] = await db
+            .insert(tables.sceneElements)
+            .values({
+              idStoryScene: scene,
+              idElement: track,
+              status: "INVISIBLE",
+              playbackInfo: {
+                startedAt: new Date(Date.now() - 10_000).toISOString(),
+                position: 4,
+                loop: false,
+                volume: 100,
+                forPlayers: true,
+              },
+              idCreatedByUser: testUser,
+            })
+            .returning({ id: tables.sceneElements.idSceneElement });
+          for (const fn of Object.values(published)) fn.mock.resetCalls();
+        });
+
+        after(async () => {
+          // The session goes with the story's pointer to it; the links with the scene.
+          await db.delete(tables.storySessions).where(eq(tables.storySessions.idStory, myStory));
+          await db.delete(tables.storyScenes).where(eq(tables.storyScenes.idStoryScene, scene));
+          await db.delete(tables.elements).where(eq(tables.elements.name, AUDIO));
+        });
+
+        it("stops a deleted Audio element's sound, and takes its pill, at the players' table", async () => {
+          expect(await actions.sa_deleteElement(track)).toEqual({ ok: true, idStory: myStory });
+          expect(published.publishSceneElementRemoved.mock.calls.map((c) => c.arguments)).toEqual([
+            [myStory, scene, track, link],
+          ]);
+        });
+
+        it("pauses an element's track where it stood when it stops being Audio, and stops it for the players", async () => {
+          await redirectOf(
+            actions.sa_updateElement(track, { ...blank, kind: "THING", name: AUDIO }),
+          );
+          const [row] = await db
+            .select({ info: tables.sceneElements.playbackInfo })
+            .from(tables.sceneElements)
+            .where(eq(tables.sceneElements.idSceneElement, link));
+          expect(row.info).toMatchObject({ startedAt: null });
+          expect(Math.floor((row.info as { position: number }).position)).toBe(14);
+          expect(published.publishElementAudioGone.mock.calls.map((c) => c.arguments)).toEqual([
+            [myStory, track],
+          ]);
+        });
+
+        // An effect's playing is never saved and background's is, so a track
+        // changed from one to the other mid-play would go on at the players'
+        // tables under the other rules: it stops, back at the start.
+        it("stops an element's track at the start as it changes between Background and Effect, and stops it for the players", async () => {
+          await redirectOf(
+            actions.sa_updateElement(track, {
+              ...blank,
+              kind: "AUDIO",
+              name: AUDIO,
+              audioMode: "EFFECT",
+            }),
+          );
+          const [row] = await db
+            .select({ info: tables.sceneElements.playbackInfo })
+            .from(tables.sceneElements)
+            .where(eq(tables.sceneElements.idSceneElement, link));
+          expect(row.info).toEqual({
+            startedAt: null,
+            position: 0,
+            loop: false,
+            volume: 100,
+            forPlayers: true,
+          });
+          expect(published.publishElementAudioGone.mock.calls.map((c) => c.arguments)).toEqual([
+            [myStory, track],
+          ]);
+        });
+      });
     });
 
     it("deletes an element, taking its scene links and leaving its picture", async () => {

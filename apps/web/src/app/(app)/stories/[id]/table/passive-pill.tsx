@@ -1,6 +1,15 @@
 "use client";
 
-import { chakra, HStack, IconButton, Portal, Stack, Text, Tooltip } from "@chakra-ui/react";
+import {
+  chakra,
+  HStack,
+  IconButton,
+  Portal,
+  Progress,
+  Stack,
+  Text,
+  Tooltip,
+} from "@chakra-ui/react";
 import { Ban, Image, RotateCw } from "lucide-react";
 import {
   elementIdOf,
@@ -8,6 +17,8 @@ import {
   SCENE_ELEMENT_TAPPED,
   type SceneItem,
 } from "@/lib/scene-elements";
+import { usePlayAudioTrack } from "@/components/play/play-audio-controls";
+import { useTrackProgress } from "@/components/audio/audio-player";
 import { PlayInfoPopover } from "@/components/table-shell/play-info-popover";
 
 /**
@@ -32,6 +43,11 @@ import { PlayInfoPopover } from "@/components/table-shell/play-info-popover";
  * since without it the description never reaches the page. A guest gets
  * none: the notes are the players' to keep.
  *
+ * An Audio element the table is sounding (usePlayAudioTrack) has a bar
+ * under its name for where its track is (useTrackProgress), to be read and
+ * not used: no play button, volume or loop; the sound is the storyteller's,
+ * and this device's mute is the table's speaker.
+ *
  * DISABLED and TAPPED step back as on the players' pill, with the same ban
  * and turned arrow, as plain marks.
  */
@@ -51,6 +67,7 @@ export function PassivePill({
   const isDisabled = item.sceneStatus === SCENE_ELEMENT_DISABLED;
   const isTapped = item.sceneStatus === SCENE_ELEMENT_TAPPED;
   const isDimmed = isDisabled || isTapped;
+  const track = usePlayAudioTrack(item);
 
   // The props PlayPill's HStack shares are written in its order: the same
   // style props in two orders on one page give two class names for one
@@ -104,6 +121,7 @@ export function PassivePill({
             {item.detail}
           </Text>
         )}
+        {track && <TrackBar trackKey={track.key} label={item.label} />}
       </Stack>
       {item.imageUrl &&
         (onPreview ? (
@@ -166,5 +184,26 @@ export function PassivePill({
         />
       )}
     </HStack>
+  );
+}
+
+/** Where an Audio element's track is, as a bar at the display size. */
+function TrackBar({ trackKey, label }: { trackKey: string; label: string }) {
+  const progress = useTrackProgress(trackKey);
+  const duration = progress?.duration ?? 0;
+  const position = duration > 0 ? Math.min(progress?.position ?? 0, duration) : 0;
+  return (
+    <Progress.Root
+      aria-label={`Progress of ${label}`}
+      size="md"
+      mt="2"
+      min={0}
+      max={duration > 0 ? duration : 1}
+      value={position}
+    >
+      <Progress.Track>
+        <Progress.Range />
+      </Progress.Track>
+    </Progress.Root>
   );
 }

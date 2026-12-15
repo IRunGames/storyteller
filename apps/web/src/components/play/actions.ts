@@ -1,11 +1,12 @@
 "use server";
 
-import { and, eq, exists, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { elementViewOf } from "@/lib/element-view";
 import { headers } from "next/headers";
 import { idSchema } from "@/lib/schemas";
 import { db, schema } from "@/db";
 import { attachmentUrl } from "@/db/attachment-url";
+import { elementAudioUrl } from "@/db/element-audio";
 import { hasOpenSession } from "@/db/open-session";
 import { atTableCount, waitingCount } from "@/db/session-player-counts";
 import {
@@ -28,7 +29,7 @@ import {
   type PlayStory,
   type WaitingRoomState,
 } from "@/lib/play";
-import { EMPTY_PLAY_SCENE, type PlayScene } from "@/lib/play-scene";
+import { EMPTY_PLAY_SCENE, type HiddenAudio, type PlayScene } from "@/lib/play-scene";
 import {
   publishChat,
   publishChatDeleted,
@@ -44,7 +45,12 @@ import { elementSchema } from "@/lib/element-schemas";
 import { sceneTextSchema } from "@/lib/scene-schemas";
 import { type SetSceneTextResult } from "@/lib/scenes";
 import { SCENE_LOCKED_STATUS } from "@/lib/status";
-import { toPublicElement, toPublicSceneElement } from "@/lib/realtime/events";
+import {
+  toHiddenAudio,
+  toPlayerAudio,
+  toPublicElement,
+  toPublicSceneElement,
+} from "@/lib/realtime/events";
 import { storyChatTopic, storyStateTopic } from "@/lib/realtime/topics";
 import type { PublicChat } from "@/lib/realtime/chat-events";
 import { chatTextSchema } from "@/lib/chat-schemas";
@@ -335,11 +341,14 @@ export async function sa_joinSession(idStory: number): Promise<void> {
 /**
  * The scene being played as the players' table shows it: the scene the
  * story's current session is on, its tags and cover, and the elements in it
- * the players may see, each whole with its link, as the state topic
- * publishes them. INVISIBLE links are left out here as they are there.
- * Empty, with the session, when the session is on no scene, and empty
- * altogether when nothing is being played. Null for a story the caller
- * neither tells nor plays in, as sa_getPlayStory answers.
+ * the players may see, each whole with its link and the sound it plays for
+ * them, as the state topic publishes them. INVISIBLE links are left out
+ * here as they are there; the background tracks of those that are playing
+ * for the players come apart, as hidden audio, so a table that loads the
+ * scene mid-track plays them in step. Empty, with the session, when the
+ * session is on no scene, and empty altogether when nothing is being
+ * played. Null for a story the caller neither tells nor plays in, as
+ * sa_getPlayStory answers.
  *
  * The owner gets it too, so the storyteller can open /stories/[id]/play in
  * another window and see what the players see; the page sends them to
@@ -381,6 +390,7 @@ export async function sa_getPlayScene(idStory: number): Promise<PlayScene | null
 
   const rows = await sceneItems(story.idStory, scene.idStoryScene, [SCENE_ELEMENT_HIDDEN]);
   const template = await storyTemplate(story.idStory);
+  const hiddenAudio = await hiddenAudioOf(story.idStory, scene.idStoryScene);
   return {
     idStorySession: current.idStorySession,
     scene: {
@@ -395,9 +405,49 @@ export async function sa_getPlayScene(idStory: number): Promise<PlayScene | null
     coverUrl: scene.coverUrl,
     items: rows.map((row) => ({
       element: toPublicElement(row.element, row.imageUrl, row.link.showInfo, row.fogCovered),
-      sceneElement: toPublicSceneElement(row.link, template),
+      sceneElement: toPublicSceneElement(
+        row.link,
+        template,
+        toPlayerAudio(row.element, row.link, row.audioUrl),
+      ),
     })),
+    hiddenAudio,
   };
+}
+
+/**
+ * The hidden audio of a scene of the story, by the rule scene_audio.changed
+ * is sent by (toHiddenAudio): its INVISIBLE links whose element is
+ * background audio that is playing for the players. The query narrows to
+ * the background tracks that have been started; toHiddenAudio reads the
+ * rest of playback_info through its schema, so a value the column holds but
+ * the schema refuses is read as the defaults, as everywhere else.
+ */
+async function hiddenAudioOf(idStory: number, idStoryScene: number): Promise<HiddenAudio[]> {
+  const rows = await db
+    .select({
+      idSceneElement: sceneElements.idSceneElement,
+      element: { kind: elements.kind, audioMode: elements.audioMode },
+      link: { playbackInfo: sceneElements.playbackInfo },
+      audioUrl: elementAudioUrl("elements"),
+    })
+    .from(sceneElements)
+    .innerJoin(elements, eq(elements.idElement, sceneElements.idElement))
+    .where(
+      and(
+        eq(sceneElements.idStoryScene, idStoryScene),
+        eq(elements.idStory, idStory),
+        eq(sceneElements.status, SCENE_ELEMENT_HIDDEN),
+        eq(elements.kind, "AUDIO"),
+        eq(elements.audioMode, "BACKGROUND"),
+        sql`${sceneElements.playbackInfo}->>'startedAt' is not null`,
+      ),
+    )
+    .orderBy(asc(sceneElements.idSceneElement));
+  return rows.flatMap((row) => {
+    const audio = toHiddenAudio(row.element, row.link, row.audioUrl);
+    return audio === null ? [] : [{ idSceneElement: row.idSceneElement, audio }];
+  });
 }
 
 /**

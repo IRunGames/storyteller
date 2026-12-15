@@ -17,6 +17,7 @@ import { ExternalLink } from "lucide-react";
 import type { ElementLink } from "@/lib/scene-elements";
 import { isWebUrl } from "@/lib/elements";
 import { ELEMENT_KIND_LABELS, isElementKind } from "@/lib/elements";
+import { AUDIO_MODE_LABELS } from "@/lib/audio";
 import { elementTagSchema } from "@/lib/element-schemas";
 import type { PictureState } from "@/lib/annotations";
 import type { ElementDetail } from "@/lib/run";
@@ -25,6 +26,7 @@ import { StatusPill } from "@/components/status/status-pill";
 import { sa_setElementTags } from "@/components/elements/actions";
 import { toaster } from "@/components/ui/toaster";
 import { TagsPopover } from "@/components/popovers/tags-popover";
+import { ElementAudioField } from "@/components/uploads/element-audio-field";
 import { RunElementPictures, RunPicturesButton } from "./run-pictures";
 import { partBadgeProps, tagList } from "./run-detail-parts";
 
@@ -45,7 +47,10 @@ import { partBadgeProps, tagList } from "./run-detail-parts";
  * pill keep up. The Tags row lists the element's tags with the tags
  * editor beside them (TagsPopover), always there so a first tag can be
  * added; a change is saved whole (sa_setElementTags) and reported the same
- * way.
+ * way. An Audio element has two rows more, after its title: how it plays,
+ * and its audio file (ElementAudioField), which is changed from there at
+ * once, as its pictures are, and reported so the pills play the new file;
+ * no other kind has either.
  *
  * The stat blocks
  * are the panel's to draw under these rows, as the pill's or the library's
@@ -60,6 +65,7 @@ export function ElementDetailRows({
   onImageChange,
   onTagsChange,
   onPictureCountChange,
+  onAudioChange,
 }: {
   element: ElementDetail;
   statusOptions: StatusOption[];
@@ -76,6 +82,8 @@ export function ElementDetailRows({
   onImageChange: (imageUrl: string | null, picture: PictureState | null) => void;
   /** How many pictures the element has of its own, once its pictures are opened and on each change. */
   onPictureCountChange?: (count: number) => void;
+  /** An Audio element's file has changed in its row: the address it now plays, or null for none. */
+  onAudioChange?: (url: string | null) => void;
 }) {
   // The editor's handler: saved before it is shown, so a refusal needs
   // nothing put back; false tells the editor to say so.
@@ -99,6 +107,7 @@ export function ElementDetailRows({
     ["Initial name", element.initialName],
     ["Name", always(element.name)],
     ["Title", element.title],
+    ...audioRows(element, idStory, onAudioChange),
     [
       "Tags",
       <HStack key="tags" gap="1" minW="0">
@@ -165,6 +174,27 @@ export function ElementDetailRows({
       <DetailSection rows={rows} />
     </Stack>
   );
+}
+
+/** An Audio element's own rows, how it plays and its file; none for any other kind. */
+function audioRows(
+  element: ElementDetail,
+  idStory: number,
+  onAudioChange?: (url: string | null) => void,
+): [string, ReactNode][] {
+  if (element.kind !== "AUDIO") return [];
+  return [
+    ["Plays as", element.audioMode ? AUDIO_MODE_LABELS[element.audioMode] : null],
+    [
+      "Audio",
+      <ElementAudioField
+        key="audio"
+        idElement={element.idElement}
+        idStory={idStory}
+        onChanged={(file) => onAudioChange?.(file?.url ?? null)}
+      />,
+    ],
+  ];
 }
 
 /**

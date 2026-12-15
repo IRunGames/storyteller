@@ -67,6 +67,7 @@ const docks: PlayScene = {
       },
     },
   ],
+  hiddenAudio: [],
 };
 
 const board: StoryboardData = {

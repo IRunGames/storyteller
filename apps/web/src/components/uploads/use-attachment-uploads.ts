@@ -5,6 +5,7 @@ import { upload } from "@vercel/blob/client";
 import { useFileUpload } from "@chakra-ui/react";
 import { useUser } from "@/components/auth/user-provider";
 import { PDF_CONTENT_TYPE, type Attachment, type AttachmentKind } from "@/lib/attachments";
+import { ALLOWED_AUDIO_TYPES, isAudioType, MAX_AUDIO_BYTES } from "@/lib/audio";
 import {
   ALLOWED_IMAGE_TYPES,
   MAX_IMAGE_BYTES,
@@ -33,19 +34,26 @@ export function justNow(): Pick<Attachment, "createdAt" | "updatedAt"> {
   return { createdAt: now, updatedAt: now };
 }
 
+/** What a dropzone takes: pictures alone, audio alone, or the story's own mix of all three. */
+type Takes = "pictures" | "audio" | "story";
+
 function rejectionMessage(
   rejection: { file: File; errors: string[] } | undefined,
-  takesPdfs: boolean,
+  takes: Takes,
 ): string {
   const errors = rejection?.errors ?? [];
   if (errors.includes("FILE_INVALID_TYPE")) {
-    return takesPdfs
-      ? "Only PNG, JPEG, WebP or GIF images, or PDFs, are accepted."
+    if (takes === "audio") return "Only MP3, M4A or WAV audio files are accepted.";
+    return takes === "story"
+      ? "Only PNG, JPEG, WebP or GIF images, PDFs, or MP3, M4A or WAV audio files are accepted."
       : "Only PNG, JPEG, WebP or GIF images are accepted.";
   }
   if (errors.includes("FILE_TOO_LARGE")) {
-    return rejection?.file.type === PDF_CONTENT_TYPE
-      ? "That PDF is larger than the 50 MB limit."
+    if (rejection?.file.type === PDF_CONTENT_TYPE) {
+      return "That PDF is larger than the 50 MB limit.";
+    }
+    return isAudioType(rejection?.file.type)
+      ? "That audio file is larger than the 50 MB limit."
       : "That image is larger than the 10 MB limit.";
   }
   return "That file could not be added.";
@@ -76,6 +84,8 @@ type Options = {
   idExternal: number | null;
   /** Pictures alone, even into the story's own attachments (see the field's picturesOnly). */
   picturesOnly?: boolean;
+  /** Audio files alone: an Audio element's audio field (ElementAudioField). */
+  audioOnly?: boolean;
   rows: AttachmentRows;
   /** The field's own error line, for a failure the user has to act on. */
   setFieldError: (message: string | null) => void;
@@ -99,6 +109,7 @@ export function useAttachmentUploads({
   kind,
   idExternal,
   picturesOnly = false,
+  audioOnly = false,
   rows,
   setFieldError,
   setAddError,
@@ -130,17 +141,34 @@ export function useAttachmentUploads({
   // that API is only available to a component that owns the machine
   // instance, not to one merely rendering <FileUpload.Root> as a descendant
   // of itself.
-  // The story's own attachments take a PDF as well, up to its own limit,
-  // unless the caller wants a picture; every other holder's are pictures
-  // (sa_createAttachment holds to it).
-  const takesPdfs = kind === "STORY" && !picturesOnly;
+  // The story's own attachments take a PDF and an audio file as well, each
+  // up to its own limit, unless the caller wants a picture; an Audio
+  // element's audio field takes audio alone; every other holder's are
+  // pictures (sa_createAttachment holds to it).
+  const takes: Takes = audioOnly
+    ? "audio"
+    : kind === "STORY" && !picturesOnly
+      ? "story"
+      : "pictures";
+  const accept = {
+    pictures: [...ALLOWED_IMAGE_TYPES],
+    audio: [...ALLOWED_AUDIO_TYPES],
+    story: [...ALLOWED_IMAGE_TYPES, PDF_CONTENT_TYPE, ...ALLOWED_AUDIO_TYPES],
+  }[takes];
   const fileUpload = useFileUpload({
-    accept: takesPdfs ? [...ALLOWED_IMAGE_TYPES, PDF_CONTENT_TYPE] : [...ALLOWED_IMAGE_TYPES],
-    maxFileSize: takesPdfs ? MAX_PDF_BYTES : MAX_IMAGE_BYTES,
+    accept,
+    maxFileSize: {
+      pictures: MAX_IMAGE_BYTES,
+      audio: MAX_AUDIO_BYTES,
+      story: Math.max(MAX_PDF_BYTES, MAX_AUDIO_BYTES),
+    }[takes],
     // One limit is all the machine takes, so a picture is held to its own,
-    // smaller one here where PDFs raise it.
+    // smaller one here where PDFs and audio raise it.
     validate: (file) =>
-      takesPdfs && file.type !== PDF_CONTENT_TYPE && file.size > MAX_IMAGE_BYTES
+      takes === "story" &&
+      file.type !== PDF_CONTENT_TYPE &&
+      !isAudioType(file.type) &&
+      file.size > MAX_IMAGE_BYTES
         ? ["FILE_TOO_LARGE"]
         : null,
     // No ceiling on how many a holder carries. zag's own default is one
@@ -150,7 +178,7 @@ export function useAttachmentUploads({
       setAddError(null);
       handleFilesAccepted(details.files);
     },
-    onFileReject: (details) => setAddError(rejectionMessage(details.files[0], takesPdfs)),
+    onFileReject: (details) => setAddError(rejectionMessage(details.files[0], takes)),
   });
 
   function beginAttempt(id: number): number {

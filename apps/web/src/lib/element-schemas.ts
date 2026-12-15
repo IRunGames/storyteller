@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { longTextSchema } from "@/lib/schemas";
+import { idSchema, longTextSchema } from "@/lib/schemas";
+import { AUDIO_MODES } from "./audio";
 import { ELEMENT_KINDS, isWebUrl } from "./elements";
 import { statBlocksSchema } from "./stat-block-schemas";
 import type { StatBlockFormValues, StatBlockSystem } from "./stat-blocks";
@@ -24,31 +25,48 @@ export const linkTextSchema = z
 // One schema for creating and editing an element: both forms post the same
 // fields. The status is not among them; a new element takes the workflow's
 // default, and it moves by its pill from then on.
-export const elementSchema = z.object({
-  kind: z.enum(ELEMENT_KINDS, { error: "Choose what kind of element this is." }),
-  name: z
-    .string()
-    .trim()
-    .min(1, "Please give the element a name.")
-    .max(200, "Keep the name under 200 characters."),
-  initialName: z.string().trim().max(200, "Keep the initial name under 200 characters."),
-  title: z.string().trim().max(200, "Keep the title under 200 characters."),
-  description: longTextSchema("description"),
-  notes: longTextSchema("notes"),
-  // The storyteller's own notes, never the players' to read.
-  privateNotes: longTextSchema("private notes"),
-  url: linkUrlSchema,
-  urlText: linkTextSchema,
-  // The element's stat blocks, keyed by system id, as the board's form posts
-  // them with the rest; each is checked against its system's definition by
-  // the action, which has the definitions (statBlocksSchema). Optional, so
-  // the run page's forms, which extend this schema and never show the
-  // blocks, leave the column alone. removedSystems names the blocks the
-  // form took off, since a key that is simply absent is one the form never
-  // showed.
-  statBlocks: z.record(z.string(), z.unknown()).optional(),
-  removedSystems: z.array(z.int32()).max(50).optional(),
-});
+//
+// An Audio element plays as an effect or as background, so it must say
+// which; any other kind has no mode, whatever a form left in the field from
+// a moment when its kind select read Audio, so the mode is put back to null
+// for it rather than refused. Both are checks on the object (refine and
+// overwrite), not a transform, so the schema stays an object the run forms
+// extend and whose shape the board's form reads its field names from; an
+// extension keeps the checks.
+export const elementSchema = z
+  .object({
+    kind: z.enum(ELEMENT_KINDS, { error: "Choose what kind of element this is." }),
+    name: z
+      .string()
+      .trim()
+      .min(1, "Please give the element a name.")
+      .max(200, "Keep the name under 200 characters."),
+    initialName: z.string().trim().max(200, "Keep the initial name under 200 characters."),
+    title: z.string().trim().max(200, "Keep the title under 200 characters."),
+    description: longTextSchema("description"),
+    notes: longTextSchema("notes"),
+    // The storyteller's own notes, never the players' to read.
+    privateNotes: longTextSchema("private notes"),
+    url: linkUrlSchema,
+    urlText: linkTextSchema,
+    // The element's stat blocks, keyed by system id, as the board's form posts
+    // them with the rest; each is checked against its system's definition by
+    // the action, which has the definitions (statBlocksSchema). Optional, so
+    // the run page's forms, which extend this schema and never show the
+    // blocks, leave the column alone. removedSystems names the blocks the
+    // form took off, since a key that is simply absent is one the form never
+    // showed.
+    statBlocks: z.record(z.string(), z.unknown()).optional(),
+    removedSystems: z.array(z.int32()).max(50).optional(),
+    // How an Audio element plays. Absent reads as none, so a caller that
+    // never offers the choice (a form for another kind) need not post it.
+    audioMode: z.enum(AUDIO_MODES).nullable().default(null),
+  })
+  .refine((values) => values.kind !== "AUDIO" || values.audioMode !== null, {
+    path: ["audioMode"],
+    message: "Choose whether it plays as an effect or as background.",
+  })
+  .overwrite((values) => (values.kind === "AUDIO" ? values : { ...values, audioMode: null }));
 
 export type ElementValues = z.infer<typeof elementSchema>;
 
@@ -70,7 +88,9 @@ export type ElementFormInput = Omit<ElementValues, "statBlocks" | "removedSystem
  * action untouched.
  */
 export function elementFormSchema(systems: StatBlockSystem[]) {
-  return elementSchema.extend({ statBlocks: statBlocksSchema(systems).optional() });
+  // safeExtend, since the blocks replace a field of the base and zod will
+  // not let extend() do that over the audio checks.
+  return elementSchema.safeExtend({ statBlocks: statBlocksSchema(systems).optional() });
 }
 
 // The run page's element form, for a new element from a stack's + and for
@@ -96,6 +116,17 @@ export type RunElementValues = z.infer<typeof runElementSchema>;
 // The library's info popover edits an element of the story whether or not
 // it is in the scene, so only the element's own status comes with its fields.
 export const runStoryElementSchema = elementSchema.extend({ status: statusKeySchema });
+
+/**
+ * What a create form sends beside its fields for the new element's audio:
+ * the file its audio field uploaded into the story's pool, or chose from it,
+ * while there was no element to give it to; null or absent for none. Apart
+ * from the fields' schema, as the new-element form's pictures are, since an
+ * edit form sends none: an element that exists is given its file at once.
+ */
+export const newElementAudioSchema = z.object({
+  idAudioAttachment: idSchema.nullable().default(null),
+});
 
 /**
  * One of an element's own tags as a storyteller types it in the element

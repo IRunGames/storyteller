@@ -3,8 +3,11 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { idSchema } from "@/lib/schemas";
-import { SCENE_LOCKED_STATUS, SESSION_STATUS } from "@/lib/status";
+import { SCENE_LOCKED_STATUS, SESSION_PLAYING_STATUSES, SESSION_STATUS } from "@/lib/status";
 import { db, schema } from "@/db";
+import { pauseSceneAudio, pauseStoryAudio } from "@/db/scene-audio";
+import { currentScene } from "@/db/scene-items";
+import { shownSession } from "@/db/story-access";
 import { listStatusOptions } from "@/db/status-options";
 import { requireAccount } from "@/lib/authorize";
 import { isTransitionRefusal } from "@/lib/db-errors";
@@ -15,6 +18,7 @@ import {
   publishElementChanged,
   publishSceneChanged,
   publishSceneElement,
+  publishSceneSilenced,
 } from "@/lib/realtime/publish-scene";
 import {
   STATUS_TABLES,
@@ -39,6 +43,9 @@ const tableSchema = z.enum(STATUS_TABLES);
 // interpolated, but a bound on the length keeps a runaway string out of the
 // query altogether.
 const statusSchema = z.string().min(1).max(64);
+
+// The session statuses a move into stops the story's sound: the pause and the end.
+const SESSION_STOPS_SOUND: string[] = [SESSION_STATUS.SUSPENDED, SESSION_STATUS.DONE];
 
 /**
  * The statuses of the workflow mapped to a table, in the order the workflow
@@ -74,6 +81,11 @@ const moveSchema = z.object({ table: tableSchema, id: idSchema, status: statusSc
  * as `ok: false` with something the pill can say, because there is nothing
  * the caller can fix by trying differently and nothing worth a thrown error;
  * a request that is not one at all answers the same way.
+ *
+ * Some moves stop sound with them, in the same transaction: suspending,
+ * ending or resuming the story's session pauses the story's tracks, and
+ * completing a scene pauses that scene's, the players' tables told of its
+ * effects too (publishSceneSilenced).
  */
 export async function sa_setRowStatus(
   table: StatusTable,
@@ -109,11 +121,44 @@ export async function sa_setRowStatus(
     };
   }
 
+  // Suspending or ending the session the story is playing (the one
+  // currentScene names) stops the story's sound: every playing background
+  // track is written as paused where it stands, with the move, so nothing
+  // starts by itself when the scene is next on the table, as the inactivity
+  // check does (sa_suspendInactiveSession). Resuming the story's own session
+  // (the one its pointer names, shownSession) does the same, so the table
+  // starts from silence: a track stored as playing while nothing was being
+  // played would otherwise start by itself at every players' table. Any
+  // other session, left open from an earlier sitting, is at no table, so
+  // moving it touches no playback: ending it must not stop the sitting being
+  // played. Asked before the move, since a session suspended or ended is no
+  // longer named.
+  const stopsSound =
+    name === "story_sessions" &&
+    (SESSION_STOPS_SOUND.includes(next)
+      ? (await currentScene(row.idStory))?.idStorySession === rowId
+      : SESSION_PLAYING_STATUSES.includes(next) &&
+        !SESSION_PLAYING_STATUSES.includes(row.status) &&
+        (await shownSession(user.id, row.idStory))?.idStorySession === rowId);
+
+  // Completing a scene stops its sound: a complete scene is the record of
+  // what was played, and its controls reach no one any more, so a track
+  // left playing could not be stopped until the table moved. Its links are
+  // paused where they stand with the move (pauseSceneAudio), whichever
+  // scene it is; the players' tables are told for the scene being played
+  // (publishSceneSilenced).
+  const completes = name === "story_scenes" && next === SCENE_LOCKED_STATUS;
+
   // The WHERE repeats the status the check was made against, so two people
   // moving the same row at once cannot both win: the second update matches
   // nothing and says so rather than overwriting a move it never saw.
   try {
-    const updated = await moveRow(name, rowId, row.status, next, user.id);
+    const { updated, silenced } = await db.transaction(async (tx) => {
+      const moved = await moveRow(tx, name, rowId, row.status, next, user.id);
+      if (moved.length > 0 && stopsSound) await pauseStoryAudio(tx, row.idStory);
+      const paused = moved.length > 0 && completes ? await pauseSceneAudio(tx, rowId) : [];
+      return { updated: moved, silenced: paused };
+    });
 
     if (updated.length === 0) {
       return { ok: false, error: "That status changed while you were looking; try again." };
@@ -130,7 +175,16 @@ export async function sa_setRowStatus(
         console.error("Could not remove the guests of a finished session", rowId, error),
       );
     }
-    publishLater(() => publishStatusChange(name, rowId, row));
+    // Nothing is sent for the tracks a session's move paused: the players'
+    // tables hear the scene changed and read it afresh, as no longer being
+    // played after a pause or an end, and with every track paused after a
+    // resume. A completed scene's sound is said as well, since a reread of
+    // the same scene keeps the effects a table heard; one publish, the
+    // sends one after the other.
+    publishLater(async () => {
+      await publishStatusChange(name, rowId, row);
+      if (completes) await publishSceneSilenced(row.idStory, rowId, silenced);
+    });
     return { ok: true, status: updated[0].status };
   } catch (error) {
     // The transition trigger raises rather than returns. Whatever it objected
@@ -240,10 +294,12 @@ async function publishStatusChange(name: StatusTable, rowId: number, row: Status
 }
 
 /**
- * Moves a row from `from` to `next`. The WHERE repeats `from`, so a row
- * someone else moved meanwhile matches nothing and the caller says so.
+ * Moves a row from `from` to `next`, in the caller's transaction. The WHERE
+ * repeats `from`, so a row someone else moved meanwhile matches nothing and
+ * the caller says so.
  */
 async function moveRow(
+  tx: Pick<typeof db, "update">,
   name: StatusTable,
   rowId: number,
   from: string,
@@ -253,25 +309,25 @@ async function moveRow(
   const set = { status: next, idUpdatedByUser: userId };
   switch (name) {
     case "story_scenes":
-      return db
+      return tx
         .update(storyScenes)
         .set(set)
         .where(and(eq(storyScenes.idStoryScene, rowId), eq(storyScenes.status, from)))
         .returning({ status: storyScenes.status });
     case "story_sessions":
-      return db
+      return tx
         .update(storySessions)
         .set(set)
         .where(and(eq(storySessions.idStorySession, rowId), eq(storySessions.status, from)))
         .returning({ status: storySessions.status });
     case "elements":
-      return db
+      return tx
         .update(elements)
         .set(set)
         .where(and(eq(elements.idElement, rowId), eq(elements.status, from)))
         .returning({ status: elements.status });
     case "scene_elements":
-      return db
+      return tx
         .update(sceneElements)
         .set(set)
         .where(and(eq(sceneElements.idSceneElement, rowId), eq(sceneElements.status, from)))

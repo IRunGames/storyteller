@@ -1,17 +1,25 @@
 import { afterEach, before, beforeEach, describe, it, mock } from "node:test";
+import { createRequire } from "node:module";
 import { useState, type ComponentProps } from "react";
 import { expect } from "expect";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
 import { clearToasts, settle } from "@/test/act";
 import { resetSceneItemsStub, sceneItemsStub } from "@/test/scene-items";
 import { SceneItemsProvider } from "@/components/table-shell/scene-items-context";
+import { AudioPlayerProvider } from "@/components/audio/audio-player";
+import { installFakeAudio } from "@/test/fake-audio";
+import { RunAudioProvider } from "./run-audio-context";
 import type { Attachment } from "@/lib/attachments";
 import type { ElementKind, ElementSort, StoryElement } from "@/lib/elements";
 import type { AttachmentSort, ElementDetail } from "@/lib/run";
-import type { LibraryItem, RunLibrarySource } from "@/lib/scene-elements";
+import type { LibraryItem, RunLibrarySource, SceneItem } from "@/lib/scene-elements";
+import type {
+  SceneAudioChange,
+  SetSceneElementAudioResult,
+} from "@/components/scene-elements/actions";
 import type { StatusOption } from "@/lib/status";
 import { UserProvider } from "@/components/auth/user-provider";
 import { Toaster } from "@/components/ui/toaster";
@@ -99,7 +107,40 @@ const sa_setAttachmentTags = mock.fn(async (_id: number, _tags: string[]) => {})
 const sa_setAttachmentFileName = mock.fn(async (_id: number, _fileName: string) => {});
 const sa_listStoryElements = mock.fn(
   async (_id: number, kind: ElementKind, _offset: number, _q?: string) =>
-    kind === "PERSON" ? people : [],
+    kind === "PERSON" ? people : kind === "AUDIO" ? sounds : [],
+);
+// An Audio element of the story's, and the file it plays.
+const sounds: StoryElement[] = [
+  {
+    idElement: 8,
+    status: "ACTIVE",
+    name: "Thunder",
+    title: null,
+    description: null,
+    audioMode: "EFFECT",
+    audioUrl: "https://x.test/Thunder.mp3",
+  },
+];
+const thunder: ElementDetail = {
+  idElement: 8,
+  kind: "AUDIO",
+  name: "Thunder",
+  initialName: null,
+  title: null,
+  description: null,
+  notes: null,
+  privateNotes: null,
+  imageUrl: null,
+  status: "ACTIVE",
+  tags: [],
+  url: null,
+  urlText: null,
+  audioMode: "BACKGROUND",
+};
+const sa_getElementAudio = mock.fn(async (idElement: number) =>
+  idElement === 8
+    ? { idAttachment: 41, fileName: "Thunder.mp3", url: "https://x.test/Thunder.mp3" }
+    : null,
 );
 
 const dafydd: ElementDetail = {
@@ -120,22 +161,24 @@ const dafydd: ElementDetail = {
 // Dafydd is in scene 15, the one the table is on by default.
 const sa_getElementDetail = mock.fn(
   async (_story: number, idElement: number, idStoryScene: number | null) =>
-    idElement === 5
-      ? {
-          element: dafydd,
-          link:
-            idStoryScene === 15
-              ? {
-                  idSceneElement: 9,
-                  status: "READY",
-                  tags: ["scene"],
-                  showInfo: true,
-                  label: null,
-                  createdAt: null,
-                }
-              : null,
-        }
-      : null,
+    idElement === 8
+      ? { element: thunder, link: null }
+      : idElement === 5
+        ? {
+            element: dafydd,
+            link:
+              idStoryScene === 15
+                ? {
+                    idSceneElement: 9,
+                    status: "READY",
+                    tags: ["scene"],
+                    showInfo: true,
+                    label: null,
+                    createdAt: null,
+                  }
+                : null,
+          }
+        : null,
 );
 const sa_unlinkSceneElement = mock.fn(async (_story: number, _scene: number, _link: number) => ({
   ok: true as const,
@@ -164,9 +207,40 @@ const sa_listStatusOptions = mock.fn(async (_table: string): Promise<StatusOptio
 );
 
 let RunLibrary: typeof import("./run-library").RunLibrary;
+let useRunAudio: typeof import("./use-run-audio").useRunAudio;
+// What an Audio element's row sends for the link it stands for, when its
+// element is in the scene: the link's sound as the server settles it.
+const sa_setSceneElementAudio = mock.fn(
+  async (
+    _story: number,
+    _scene: number,
+    _link: number,
+    change: SceneAudioChange,
+  ): Promise<SetSceneElementAudioResult> => ({
+    ok: true,
+    audio: {
+      url: "https://x.test/Thunder.mp3",
+      mode: "EFFECT",
+      startedAt: change.playing ? new Date().toISOString() : null,
+      position: change.position ?? 0,
+      loop: false,
+      volume: 100,
+      forPlayers: true,
+    },
+  }),
+);
 let UserPreferencesProvider: typeof import("@/components/preferences/user-preferences-provider").UserPreferencesProvider;
 
 const sa_getStatBlocks = mock.fn(async (_holder: unknown) => []);
+
+// The + on an element tab makes its element through this.
+const sa_createSceneElement = mock.fn(async (..._args: unknown[]) => ({
+  ok: false as const,
+  errors: { root: "Not in this test." },
+}));
+// The audio field's upload sends its bytes through upload(), patched on the
+// require-cached module for the reason attachment-list-field.test.tsx gives.
+const requireHere = createRequire(__filename);
 
 // The attachments' annotation controls; the annotator's own suite draws in it.
 const sa_setAnnotated = mock.fn(async (_picture: number, _on: boolean) => ({
@@ -193,6 +267,8 @@ describe("RunLibrary", () => {
         sa_attachAsCover,
         sa_attachToHolder,
         sa_detachFromHolder,
+        sa_getElementAudio,
+        sa_setElementAudio: mock.fn(async () => ({ ok: true as const })),
       },
     });
     mockNavigation();
@@ -212,10 +288,11 @@ describe("RunLibrary", () => {
     });
     mock.module("@/components/scene-elements/actions", {
       namedExports: {
+        sa_setSceneElementAudio,
         sa_updateSceneElement: mock.fn(),
         sa_moveSceneElement: mock.fn(),
         sa_unlinkSceneElement,
-        sa_createSceneElement: mock.fn(),
+        sa_createSceneElement,
       },
     });
     // The element panel's rows load the element's stat blocks as they mount.
@@ -241,6 +318,7 @@ describe("RunLibrary", () => {
       },
     });
     ({ RunLibrary } = await import("./run-library"));
+    ({ useRunAudio } = await import("./use-run-audio"));
     ({ UserPreferencesProvider } =
       await import("@/components/preferences/user-preferences-provider"));
   });
@@ -268,11 +346,24 @@ describe("RunLibrary", () => {
 
   afterEach(clearToasts);
 
-  // The table holds the tab, for the sort menu beside its heading; this
-  // stands in for it.
+  // The table holds the tab, for the sort menu beside its heading, and the
+  // table's audio, which an Audio element's row plays through; this stands
+  // in for both.
   function Harness(props: Omit<ComponentProps<typeof RunLibrary>, "tab" | "onTabChange">) {
     const [tab, setTab] = useState<RunLibrarySource>("ATTACHMENT");
-    return <RunLibrary {...props} tab={tab} onTabChange={setTab} />;
+    const audio = useRunAudio({
+      idStory: props.idStory,
+      idStoryScene: props.idStoryScene,
+      local: false,
+      items: sceneItems.items,
+    });
+    return (
+      <AudioPlayerProvider tracks={audio.tracks}>
+        <RunAudioProvider value={audio}>
+          <RunLibrary {...props} tab={tab} onTabChange={setTab} />
+        </RunAudioProvider>
+      </AudioPlayerProvider>
+    );
   }
 
   const library = (
@@ -317,6 +408,7 @@ describe("RunLibrary", () => {
       "Things",
       "Other",
       "Ephemera",
+      "Audio",
     ]);
     expect(screen.getByRole("tab", { name: "Attachments" })).toHaveAttribute(
       "aria-selected",
@@ -358,6 +450,41 @@ describe("RunLibrary", () => {
       await user.click(within(row).getByRole("button", { name: "Delete Broken upload" }));
       await waitFor(() => expect(sa_deleteAttachment.mock.calls[0]?.arguments).toEqual([98]));
       expect(within(panel).queryByText("Broken upload")).not.toBeInTheDocument();
+    } finally {
+      sa_listAttachments.mock.mockImplementation(async (kind: string) =>
+        kind === "STORY_SCENE" ? sceneAttachments : kind === "STORY" ? attachments : [],
+      );
+    }
+  });
+
+  it("lists a story's audio file by name with no picture, and nothing that would make it a picture", async () => {
+    const sound: Attachment = {
+      ...attachment(97, "Rain", "https://x.test/rain.mp3"),
+      contentType: "audio/mpeg",
+    };
+    sa_listAttachments.mock.mockImplementation(async (kind: string) =>
+      kind === "STORY" ? [sound, ...attachments] : kind === "STORY_SCENE" ? sceneAttachments : [],
+    );
+    try {
+      render();
+
+      const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+      const row = (await within(panel).findByText("Rain")).closest("li")!;
+      // No picture to open, no arrow into the scene and no Cover; its tags are any file's.
+      expect(within(row).queryByRole("button", { name: "Preview Rain" })).toBeNull();
+      expect(within(row).queryByRole("img")).toBeNull();
+      expect(within(row).queryByRole("button", { name: "Attach Rain to the scene" })).toBeNull();
+      expect(within(row).queryByRole("button", { name: "Cover Rain" })).toBeNull();
+      expect(within(row).getByRole("button", { name: "Tags for Rain" })).toBeInTheDocument();
+      // A picture beside it still has all three.
+      const picture = within(panel).getByText("Handout 1").closest("li")!;
+      expect(
+        within(picture).getByRole("button", { name: "Attach Handout 1 to the scene" }),
+      ).toBeInTheDocument();
+      expect(within(picture).getByRole("button", { name: "Cover Handout 1" })).toBeInTheDocument();
+      expect(
+        within(picture).getByRole("button", { name: "Preview Handout 1" }),
+      ).toBeInTheDocument();
     } finally {
       sa_listAttachments.mock.mockImplementation(async (kind: string) =>
         kind === "STORY_SCENE" ? sceneAttachments : kind === "STORY" ? attachments : [],
@@ -797,6 +924,98 @@ describe("RunLibrary", () => {
     );
   });
 
+  it("auditions an Audio element from its row, on this screen alone", async () => {
+    const fakes = installFakeAudio();
+    try {
+      const user = userEvent.setup();
+      render();
+      await user.click(screen.getByRole("tab", { name: "Audio" }));
+      const panel = await screen.findByRole("tabpanel", { name: "Audio" });
+      const row = (await within(panel).findByText("Thunder")).closest("li")!;
+      await user.click(within(row).getByRole("button", { name: "Play" }));
+      // The press unlocked sound here and the file loads; once its length
+      // is known it plays, and the row says so.
+      act(() => fakes.loadMetadata(30));
+      expect(fakes.element("https://x.test/Thunder.mp3").paused).toBe(false);
+      expect(await within(row).findByRole("button", { name: "Pause" })).toBeInTheDocument();
+      expect(sa_setSceneElementAudio.mock.callCount()).toBe(0);
+      // Only the Audio element's row has controls.
+      await user.click(screen.getByRole("tab", { name: "People" }));
+      const people = await screen.findByRole("tabpanel", { name: "People" });
+      await within(people).findByText("Dafydd");
+      expect(within(people).queryByRole("button", { name: "Play" })).toBeNull();
+    } finally {
+      fakes.restore();
+    }
+  });
+
+  it("makes an Audio element's row in the scene its first link's controls, not a second sound", async () => {
+    const fakes = installFakeAudio();
+    sa_setSceneElementAudio.mock.resetCalls();
+    const url = "https://x.test/Thunder.mp3";
+    // Thunder in the scene twice, its first link playing for the table.
+    const linkOf = (idSceneElement: number, startedAt: string | null): SceneItem => ({
+      key: `AUDIO:8:${idSceneElement}`,
+      kind: "AUDIO",
+      label: "Thunder",
+      detail: null,
+      imageUrl: null,
+      sceneStatus: "READY",
+      idSceneElement,
+      audio: {
+        url,
+        mode: "BACKGROUND",
+        startedAt,
+        position: 0,
+        loop: false,
+        volume: 100,
+        forPlayers: true,
+      },
+    });
+    sceneItems.items = [linkOf(23, null), linkOf(21, new Date().toISOString())];
+    try {
+      const user = userEvent.setup();
+      render();
+      await user.click(screen.getByRole("tab", { name: "Audio" }));
+      const panel = await screen.findByRole("tabpanel", { name: "Audio" });
+      const row = (await within(panel).findByText("Thunder")).closest("li")!;
+      // It reads as the link does: under way.
+      await user.click(await within(row).findByRole("button", { name: "Pause" }));
+      expect(sa_setSceneElementAudio.mock.calls.map((call) => call.arguments.slice(0, 3))).toEqual([
+        [-4, 15, 21],
+      ]);
+      expect(sa_setSceneElementAudio.mock.calls[0].arguments[3]).toMatchObject({ playing: false });
+      // Only the two links hold the file; the row has no audition of its own.
+      expect(fakes.elements.filter((element) => element.src === url)).toHaveLength(2);
+      expect(await within(row).findByRole("button", { name: "Play" })).toBeInTheDocument();
+    } finally {
+      sceneItems.items = [];
+      fakes.restore();
+    }
+  });
+
+  it("shows an Audio element's file in its info popover, and no other kind any", async () => {
+    const user = userEvent.setup();
+    render();
+
+    await user.click(screen.getByRole("tab", { name: "Audio" }));
+    const panel = await screen.findByRole("tabpanel", { name: "Audio" });
+    await user.click(await within(panel).findByRole("button", { name: "About Thunder" }));
+    const dialog = await screen.findByRole("dialog", { name: "Thunder" });
+    const field = await within(dialog).findByRole("group", { name: "Audio file" });
+    expect(await within(field).findByText("Thunder.mp3")).toBeInTheDocument();
+    expect(sa_getElementAudio.mock.calls.at(-1)?.arguments).toEqual([8]);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Thunder" })).toBeNull());
+
+    await user.click(screen.getByRole("tab", { name: "People" }));
+    const people = await screen.findByRole("tabpanel", { name: "People" });
+    await user.click(await within(people).findByRole("button", { name: "About Dafydd" }));
+    const person = await screen.findByRole("dialog", { name: "Dafydd" });
+    await within(person).findByText("A hooded figure");
+    expect(within(person).queryByRole("group", { name: "Audio file" })).toBeNull();
+  });
+
   it("edits a STORY element from its info popover, without anything about the scene", async () => {
     const user = userEvent.setup();
     // No scene at the table, so Dafydd is only the story's.
@@ -1011,6 +1230,37 @@ describe("RunLibrary", () => {
     expect(
       screen.queryByRole("button", { name: "New element in the scene" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("holds a new Audio element's Add element while its file is going up", async () => {
+    const blobClient: { upload: unknown } = requireHere("@vercel/blob/client");
+    const original = blobClient.upload;
+    // The bytes never land in this test: the form stays held throughout.
+    blobClient.upload = () => new Promise(() => {});
+    sa_createAttachment.mock.mockImplementationOnce(async () => ({
+      idAttachment: 51,
+      status: "UPLOADING",
+    }));
+    sa_createSceneElement.mock.resetCalls();
+    try {
+      const u = userEvent.setup();
+      render();
+      await u.click(screen.getByRole("tab", { name: "Audio" }));
+      await screen.findByRole("tabpanel", { name: "Audio" });
+      await u.click(screen.getByRole("button", { name: "New element in the scene" }));
+      const dialog = await screen.findByRole("dialog", { name: "New element in the scene" });
+      await u.type(await within(dialog).findByRole("textbox", { name: /^Name/ }), "Gale");
+      const input = dialog.querySelector('input[type="file"]') as HTMLInputElement;
+      await u.upload(input, new File(["ID3"], "gale.mp3", { type: "audio/mpeg" }));
+
+      const add = within(dialog).getByRole("button", { name: "Add element" });
+      await waitFor(() => expect(add).toHaveAttribute("aria-disabled", "true"));
+      expect(add).toHaveAccessibleDescription();
+      await u.click(add);
+      expect(sa_createSceneElement.mock.callCount()).toBe(0);
+    } finally {
+      blobClient.upload = original;
+    }
   });
 
   it("says when a tab has nothing to show", async () => {

@@ -1097,6 +1097,65 @@ describe("AttachmentListField", () => {
     );
   });
 
+  it("draws a story's audio file as a music mark that opens it, with no cover or drawing controls, and the resource boxes any file has", async () => {
+    const url = "https://abc.public.blob.vercel-storage.com/uploads/u/rain.mp3";
+    sa_listAttachments.mock.mockImplementation(async () => [
+      {
+        idAttachment: 13,
+        kind: "STORY",
+        idExternal: SCENE_ID,
+        status: "READY",
+        url,
+        isUploaded: true,
+        fileName: "rain.mp3",
+        contentType: "audio/mpeg",
+        isCover: false,
+        tags: [],
+      },
+    ]);
+    renderWithProviders(<AttachmentListField kind="STORY" idExternal={SCENE_ID} canAnnotate />);
+    const card = await screen.findByRole("listitem");
+    expect(await within(card).findByRole("link", { name: "Open rain.mp3" })).toHaveAttribute(
+      "href",
+      url,
+    );
+    expect(within(card).queryByRole("img")).toBeNull();
+    expect(within(card).queryByRole("button", { name: "Cover rain.mp3" })).toBeNull();
+    expect(within(card).queryByRole("button", { name: "Annotate for players" })).toBeNull();
+    expect(within(card).queryByRole("button", { name: "Open annotator" })).toBeNull();
+    // Its resource boxes, its tags and its removal are any file's.
+    expect(
+      within(card).getByRole("checkbox", { name: "Story resource, rain.mp3" }),
+    ).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Tags for rain.mp3" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Remove rain.mp3" })).toBeInTheDocument();
+  });
+
+  it("takes an audio file into the story's own attachments, and none where only pictures go", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const audioUrl = "https://abc123.public.blob.vercel-storage.com/uploads/u1/rain.mp3";
+    upload.mock.mockImplementation(async () => ({ url: audioUrl }));
+    const scene = renderWithProviders(
+      <AttachmentListField kind="STORY_SCENE" idExternal={SCENE_ID} />,
+    );
+    const rain = () => new File(["ID3"], "rain.mp3", { type: "audio/mpeg" });
+    await user.upload(fileInput(scene.container), rain());
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(sa_createAttachment.mock.callCount()).toBe(0);
+    scene.unmount();
+
+    const story = renderWithProviders(<AttachmentListField kind="STORY" idExternal={SCENE_ID} />);
+    // Up to the audio limit, past a picture's.
+    const long = new File([new Uint8Array(11 * 1024 * 1024)], "storm.mp3", { type: "audio/mpeg" });
+    await user.upload(fileInput(story.container), long);
+    await waitFor(() => expect(sa_markAttachmentReady.mock.callCount()).toBe(1));
+    expect(sa_createAttachment.mock.calls[0].arguments[0]).toMatchObject({
+      kind: "STORY",
+      fileName: "storm.mp3",
+      contentType: "audio/mpeg",
+    });
+  });
+
   it("offers an uploaded picture's annotation controls where the field is asked to", async () => {
     const user = userEvent.setup();
     sa_setAnnotated.mock.resetCalls();

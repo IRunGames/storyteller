@@ -15,7 +15,7 @@ import {
   Text,
 } from "@chakra-ui/react";
 import { Plus, Search } from "lucide-react";
-import { isPdf, type Attachment } from "@/lib/attachments";
+import { isAudio, isPdf, type Attachment } from "@/lib/attachments";
 import { attachmentLabel } from "@/lib/run";
 import { sa_listAttachments } from "@/components/uploads/actions";
 import { sa_setElementImage } from "@/components/elements/actions";
@@ -181,10 +181,11 @@ export function RunElementImagePicker({
   // Every match, in a list that scrolls, rather than the library's first
   // ten: a story's pool can run to dozens, and a picture past the cut was
   // nowhere to be found unless the storyteller thought to search for it.
-  // A PDF is a resource to read, never an element's picture.
+  // A PDF is a resource to read and an audio file an Audio element's sound,
+  // never an element's picture.
   const held = "hiddenIds" in target ? target.hiddenIds : undefined;
   const shown = (rows ?? [])
-    .filter((row) => row.status === "READY" && row.url !== null && !isPdf(row))
+    .filter((row) => row.status === "READY" && row.url !== null && !isPdf(row) && !isAudio(row))
     .filter((row) => !held?.has(row.idAttachment))
     .filter((row) => ids === null || ids.has(row.idAttachment));
 

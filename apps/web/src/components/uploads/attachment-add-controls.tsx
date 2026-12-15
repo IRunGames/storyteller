@@ -17,7 +17,7 @@ type Props = {
   onUrlChange: (value: string) => void;
   /** Add link, or Enter in the box, with something typed. */
   onAddLink: () => void;
-  /** The dropzone takes PDFs as well as images: the story's own attachments. */
+  /** The dropzone takes PDFs and audio files as well as images: the story's own attachments. */
   takesPdfs?: boolean;
   /**
    * Why the last link or file could not be added, said under the dropzone,
@@ -78,7 +78,7 @@ export function AttachmentAddControls({
           <FileUpload.DropzoneContent>
             <Text>
               {takesPdfs
-                ? "Drag images or PDFs here or click to browse"
+                ? "Drag images, PDFs or audio files here or click to browse"
                 : "Drag images here or click to browse"}
             </Text>
           </FileUpload.DropzoneContent>

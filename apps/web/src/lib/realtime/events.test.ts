@@ -4,12 +4,15 @@ import { expect } from "expect";
 import {
   isScenePulse,
   parseStoryEvent,
+  pulsedAudioOf,
   storyEventTitle,
+  toPublicAudio,
   toPublicElement,
   toPublicSceneElement,
   type ElementRow,
   type SceneElementRow,
 } from "./events";
+import type { PublicAudio } from "@/lib/audio";
 
 const when = new Date("2026-10-13T10:00:00Z");
 
@@ -17,6 +20,7 @@ const element: ElementRow = {
   idElement: 5,
   idStory: 7,
   kind: "PERSON",
+  audioMode: null,
   status: "READY",
   initialName: "A hooded figure",
   name: "Zed",
@@ -50,6 +54,7 @@ const link: SceneElementRow = {
   showInfo: true,
   showImage: false,
   statBlocks: {},
+  playbackInfo: null,
   url: null,
   urlText: null,
   privateNotes: "Bribed, in this scene.",
@@ -190,6 +195,107 @@ describe("a link's health for the players", () => {
   });
 });
 
+describe("a link's audio for the players", () => {
+  const RAIN = "https://blob/rain.mp3";
+  const playing = {
+    startedAt: when.toISOString(),
+    position: 12.5,
+    loop: true,
+    volume: 40,
+    forPlayers: true,
+  };
+  const AUDIO_KEYS = ["loop", "mode", "position", "startedAt", "url", "volume"];
+
+  it("gives background audio's saved playback, and never the Play for players switch", () => {
+    const audio = toPublicAudio({ ...link, playbackInfo: playing }, "BACKGROUND", RAIN);
+    expect(audio).toEqual({
+      url: RAIN,
+      mode: "BACKGROUND",
+      startedAt: when.toISOString(),
+      position: 12.5,
+      loop: true,
+      volume: 40,
+    });
+    expect(Object.keys(audio).sort()).toEqual(AUDIO_KEYS);
+  });
+
+  it("reads a link never played as the defaults", () => {
+    expect(toPublicAudio(link, "BACKGROUND", RAIN)).toEqual({
+      url: RAIN,
+      mode: "BACKGROUND",
+      startedAt: null,
+      position: 0,
+      loop: false,
+      volume: 100,
+    });
+  });
+
+  // An effect's playing is never saved, so a read never finds one under way,
+  // whatever the column holds; its loop and volume are its settings and stay.
+  it("gives an effect as not playing, from the start, with its settings", () => {
+    expect(toPublicAudio({ ...link, playbackInfo: playing }, "EFFECT", RAIN)).toEqual({
+      url: RAIN,
+      mode: "EFFECT",
+      startedAt: null,
+      position: 0,
+      loop: true,
+      volume: 40,
+    });
+  });
+
+  it("puts the audio on the link only when it is given", () => {
+    const audio = toPublicAudio(link, "BACKGROUND", RAIN);
+    expect(toPublicSceneElement(link, null, audio).audio).toEqual(audio);
+    expect(toPublicSceneElement(link, null, null)).not.toHaveProperty("audio");
+    expect(toPublicSceneElement(link, null)).not.toHaveProperty("audio");
+  });
+
+  it("reads back a link with its audio, and one from before there was any", () => {
+    const event = {
+      v: 1,
+      at: when.toISOString(),
+      idStory: 7,
+      type: "scene_element.upserted",
+      element: toPublicElement(element, null, true, false),
+      sceneElement: toPublicSceneElement(link, null, toPublicAudio(link, "BACKGROUND", RAIN)),
+    };
+    expect(parseStoryEvent(JSON.parse(JSON.stringify(event)))).toEqual(event);
+    const { audio: _gone, ...older } = event.sceneElement;
+    expect(parseStoryEvent({ ...event, sceneElement: older })).not.toBeNull();
+  });
+
+  // The topic is one every player reads, and a hidden link's audio goes over
+  // it: what the message holds is the link's ids and the sound, and not a
+  // word of the element (its name above all) or of the storyteller's switch.
+  it("reads word of a hidden link's audio, which carries the ids and the sound alone", () => {
+    const changed = {
+      v: 1,
+      at: when.toISOString(),
+      idStory: 7,
+      type: "scene_audio.changed",
+      idStoryScene: 3,
+      idSceneElement: 11,
+      audio: toPublicAudio({ ...link, playbackInfo: playing }, "BACKGROUND", RAIN),
+    };
+    const parsed = parseStoryEvent(JSON.parse(JSON.stringify(changed)));
+    expect(parsed).toEqual(changed);
+    expect(Object.keys(parsed!).sort()).toEqual(
+      ["at", "audio", "idSceneElement", "idStory", "idStoryScene", "type", "v"].sort(),
+    );
+    expect(Object.keys(changed.audio).sort()).toEqual(AUDIO_KEYS);
+    expect(JSON.stringify(parsed)).not.toContain("Zed");
+    // Anything more a message says is not kept.
+    const said = parseStoryEvent({ ...changed, name: "Zed", forPlayers: true });
+    expect(said).toEqual(changed);
+    // The audio gone: the link no longer plays for the players.
+    const gone = { ...changed, audio: null };
+    expect(parseStoryEvent(JSON.parse(JSON.stringify(gone)))).toEqual(gone);
+    expect(parseStoryEvent({ ...changed, audio: { ...changed.audio, volume: 101 } })).toBeNull();
+    const { idSceneElement: _id, ...unnamed } = changed;
+    expect(parseStoryEvent(unnamed)).toBeNull();
+  });
+});
+
 describe("parseStoryEvent", () => {
   // The players' copy of a picture nothing has been revealed of is a plain
   // block of the fog's color, so the pill that shows it says what it is.
@@ -266,7 +372,23 @@ describe("parseStoryEvent", () => {
   it("knows which pulses this build answers", () => {
     expect(isScenePulse("preview.open")).toBe(true);
     expect(isScenePulse("preview.close")).toBe(true);
+    expect(isScenePulse("audio.state")).toBe(true);
     expect(isScenePulse("dice.roll")).toBe(false);
+  });
+
+  it("reads the playback an effect's pulse carries, and nothing it cannot read", () => {
+    const audio: PublicAudio = {
+      url: "https://blob/bell.mp3",
+      mode: "EFFECT",
+      startedAt: when.toISOString(),
+      position: 0,
+      loop: false,
+      volume: 80,
+    };
+    expect(pulsedAudioOf({ action: "audio.state", audio })).toEqual(audio);
+    expect(pulsedAudioOf({ action: "audio.state" })).toBeNull();
+    expect(pulsedAudioOf({ action: "audio.state", audio: { ...audio, volume: 101 } })).toBeNull();
+    expect(pulsedAudioOf({ action: "audio.state", audio: { ...audio, mode: "LOUD" } })).toBeNull();
   });
 
   it("refuses a message that is not one of ours", () => {
@@ -302,6 +424,25 @@ describe("storyEventTitle", () => {
         custom: { action: "preview.open" },
       }),
     ).toBe("scene_element.custom · element 5 (preview.open)");
+  });
+
+  it("names the link whose audio changed, and whether it plays", () => {
+    const changed = {
+      v: 1 as const,
+      at: "",
+      idStory: 7,
+      type: "scene_audio.changed" as const,
+      idStoryScene: 3,
+      idSceneElement: 11,
+    };
+    const audio = toPublicAudio(link, "BACKGROUND", "https://blob/rain.mp3");
+    expect(storyEventTitle({ ...changed, audio: { ...audio, startedAt: "x" } })).toBe(
+      "scene_audio.changed · link 11 (playing)",
+    );
+    expect(storyEventTitle({ ...changed, audio })).toBe("scene_audio.changed · link 11 (stopped)");
+    expect(storyEventTitle({ ...changed, audio: null })).toBe(
+      "scene_audio.changed · link 11 (none)",
+    );
   });
 
   it("says when the table is on no scene", () => {

@@ -13,9 +13,10 @@
 // the uses go with their attachments (the foreign key cascades).
 import { after, before, beforeEach, describe, it, mock } from "node:test";
 import { expect } from "expect";
-import { DRAWING_WOULD_BE_LOST, SCENE_COMPLETE } from "@/lib/messages";
+import { DRAWING_WOULD_BE_LOST, NOT_THIS_STORYS_AUDIO, SCENE_COMPLETE } from "@/lib/messages";
 import { SCENE_LOCKED_STATUS } from "@/lib/status";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { elementPictureCount } from "@/db/attachment-url";
 import { createRequire } from "node:module";
 
 import type { AttachmentKind } from "@/lib/attachments";
@@ -50,6 +51,8 @@ const publishSceneElementPictures = mock.fn(
 );
 // A deleted file an element's drawing was on: the element is sent again.
 const publishElementChanged = mock.fn(async (_idStory: number, _idElement: number) => {});
+// An Audio element's file changed or went: what its links played is stopped.
+const publishElementAudioGone = mock.fn(async (_idStory: number, _idElement: number) => {});
 // A story resource shared, unshared or removed: the tables read theirs again.
 const publishResourcesChanged = mock.fn(async (_idStory: number) => {});
 // del() really would reach Vercel Blob, so it is mocked rather than left to
@@ -122,6 +125,7 @@ describeWithDb("attachment actions", { email: TEST_USER_EMAIL }, (suite) => {
         publishSceneElementPictures,
         publishSceneChanged,
         publishElementChanged,
+        publishElementAudioGone,
         publishResourcesChanged,
       },
     });
@@ -1798,6 +1802,543 @@ describeWithDb("attachment actions", { email: TEST_USER_EMAIL }, (suite) => {
       expect(await usesOf(pdf.id)).toEqual([]);
     });
 
+    describe("audio files", () => {
+      const audioStore = "https://abc123.public.blob.vercel-storage.com";
+      let audioElement = 0;
+      let personElement = 0;
+
+      before(async () => {
+        [{ id: audioElement }] = await db
+          .insert(tables.elements)
+          .values({
+            idStory: storyId,
+            kind: "AUDIO",
+            audioMode: "EFFECT",
+            name: "Fixture Thunder",
+            idCreatedByUser: testUser,
+          })
+          .returning({ id: tables.elements.idElement });
+        [{ id: personElement }] = await db
+          .insert(tables.elements)
+          .values({
+            idStory: storyId,
+            kind: "PERSON",
+            name: "Fixture Not Audio",
+            idCreatedByUser: testUser,
+          })
+          .returning({ id: tables.elements.idElement });
+      });
+
+      after(async () => {
+        await db
+          .delete(tables.elements)
+          .where(inArray(tables.elements.idElement, [audioElement, personElement]));
+      });
+
+      const audioFile = async (fileName: string, idStory = storyId) => {
+        const file = await insertAttachment({
+          idStory,
+          status: "READY",
+          url: `${audioStore}/uploads/${testUser}/${fileName}`,
+          isUploaded: true,
+          fileName,
+          contentType: "audio/mpeg",
+          idCreatedByUser: testUser,
+        });
+        return file.id;
+      };
+      const audioUsesOf = (idElement: number) =>
+        db
+          .select({
+            idAttachment: tables.attachmentUses.idAttachment,
+            tags: tables.attachmentUses.tags,
+          })
+          .from(tables.attachmentUses)
+          .where(
+            and(
+              eq(tables.attachmentUses.kind, "ELEMENT"),
+              eq(tables.attachmentUses.idExternal, idElement),
+            ),
+          );
+      const pictureCount = async (idElement: number) => {
+        const result = await db.execute(
+          sql`select ${elementPictureCount("e")} as n from elements e where e.id_element = ${idElement}`,
+        );
+        return Number((result.rows[0] as { n: number }).n);
+      };
+
+      it("tags an audio file given to an audio element audio once it is up, never cover, and keeps it out of its pictures", async () => {
+        const made = await actions.sa_createAttachment({
+          kind: "ELEMENT",
+          idExternal: audioElement,
+          fileName: "thunder.mp3",
+          contentType: "audio/mpeg",
+          byteSize: 1000,
+        });
+        created.push(made.idAttachment);
+        expect(made.isCover).toBe(false);
+        // Going up, the file is the element's, but not yet what it plays.
+        expect(await audioUsesOf(audioElement)).toEqual([
+          { idAttachment: made.idAttachment, tags: [] },
+        ]);
+
+        const url = `${audioStore}/uploads/${testUser}/thunder.mp3`;
+        expect(await actions.sa_markAttachmentReady(made.idAttachment, url)).toEqual({
+          isCover: false,
+        });
+        expect(await audioUsesOf(audioElement)).toEqual([
+          { idAttachment: made.idAttachment, tags: ["audio"] },
+        ]);
+        const listed = await actions.sa_listAttachments("ELEMENT", audioElement);
+        expect(listed.map((row) => [row.idAttachment, row.isCover, row.contentType])).toEqual([
+          [made.idAttachment, false, "audio/mpeg"],
+        ]);
+        expect(await pictureCount(audioElement)).toBe(0);
+        await db
+          .delete(tables.attachments)
+          .where(eq(tables.attachments.idAttachment, made.idAttachment));
+      });
+
+      it("swaps an element's audio only once the new upload is up, so one that fails or is left keeps the old", async () => {
+        const old = await audioFile("old-thunder.mp3");
+        expect(await actions.sa_setElementAudio(audioElement, old)).toEqual({ ok: true });
+        const start = async (fileName: string) => {
+          const made = await actions.sa_createAttachment({
+            kind: "ELEMENT",
+            idExternal: audioElement,
+            fileName,
+            contentType: "audio/mpeg",
+            byteSize: 1000,
+          });
+          created.push(made.idAttachment);
+          return made.idAttachment;
+        };
+        const playing = async () =>
+          (await audioUsesOf(audioElement))
+            .filter((use) => use.tags.includes("audio"))
+            .map((use) => use.idAttachment);
+
+        // Left going up: the old file is still what the element plays.
+        const left = await start("left.mp3");
+        expect(await playing()).toEqual([old]);
+
+        // Failed, then taken away as the field does: still the old one.
+        const failed = await start("failed.mp3");
+        await actions.sa_markAttachmentError(failed);
+        expect(await playing()).toEqual([old]);
+        await actions.sa_deleteAttachment(failed);
+        expect(await playing()).toEqual([old]);
+
+        // Finished: the new file plays, the old one's use goes, and the
+        // players' tables are told.
+        publishElementChanged.mock.resetCalls();
+        const finished = await start("finished.mp3");
+        expect(await playing()).toEqual([old]);
+        expect(
+          await actions.sa_markAttachmentReady(
+            finished,
+            `${audioStore}/uploads/${testUser}/finished.mp3`,
+          ),
+        ).toEqual({ isCover: false });
+        expect(await playing()).toEqual([finished]);
+        expect((await audioUsesOf(audioElement)).map((use) => use.idAttachment)).not.toContain(old);
+        expect(publishElementChanged.mock.calls.map((call) => call.arguments)).toContainEqual([
+          storyId,
+          audioElement,
+        ]);
+
+        await db
+          .delete(tables.attachments)
+          .where(inArray(tables.attachments.idAttachment, [old, left, finished]));
+      });
+
+      it("leaves an upload to an element that stopped being audio untagged", async () => {
+        const made = await actions.sa_createAttachment({
+          kind: "ELEMENT",
+          idExternal: audioElement,
+          fileName: "orphan.mp3",
+          contentType: "audio/mpeg",
+          byteSize: 1000,
+        });
+        created.push(made.idAttachment);
+        await db
+          .update(tables.elements)
+          .set({ kind: "THING", audioMode: null })
+          .where(eq(tables.elements.idElement, audioElement));
+        try {
+          await actions.sa_markAttachmentReady(
+            made.idAttachment,
+            `${audioStore}/uploads/${testUser}/orphan.mp3`,
+          );
+          expect(await usesOf(made.idAttachment)).toMatchObject([{ tags: [] }]);
+        } finally {
+          await db
+            .update(tables.elements)
+            .set({ kind: "AUDIO", audioMode: "EFFECT" })
+            .where(eq(tables.elements.idElement, audioElement));
+          await db
+            .delete(tables.attachments)
+            .where(eq(tables.attachments.idAttachment, made.idAttachment));
+        }
+      });
+
+      it("tells the storyteller which file an element plays, and nobody else", async () => {
+        expect(await actions.sa_setElementAudio(audioElement, null)).toEqual({ ok: true });
+        expect(await actions.sa_getElementAudio(audioElement)).toBeNull();
+        const id = await audioFile("read-me.mp3");
+        await actions.sa_setElementAudio(audioElement, id);
+        expect(await actions.sa_getElementAudio(audioElement)).toEqual({
+          idAttachment: id,
+          fileName: "read-me.mp3",
+          url: `${audioStore}/uploads/${testUser}/read-me.mp3`,
+        });
+
+        const [theirs] = await db
+          .insert(tables.elements)
+          .values({
+            idStory: OTHER_STORY_ID,
+            kind: "AUDIO",
+            audioMode: "EFFECT",
+            name: "Fixture their sound",
+            idCreatedByUser: OTHER_USER,
+          })
+          .returning({ id: tables.elements.idElement });
+        try {
+          expect(await actions.sa_getElementAudio(theirs.id)).toBeNull();
+          expect(await actions.sa_getElementAudio(-1.5)).toBeNull();
+        } finally {
+          await db.delete(tables.elements).where(eq(tables.elements.idElement, theirs.id));
+          await actions.sa_setElementAudio(audioElement, null);
+          await db.delete(tables.attachments).where(eq(tables.attachments.idAttachment, id));
+        }
+      });
+
+      it("refuses an audio file for any other holder, or an element of another kind", async () => {
+        const audio = {
+          contentType: "audio/mpeg",
+          fileName: "x.mp3",
+          byteSize: 1000,
+        };
+        for (const kind of [
+          "STORY_SCENE",
+          "STORY_SESSION",
+          "SCENE_ELEMENT",
+          "DECK_CARD",
+        ] as const) {
+          await expect(
+            actions.sa_createAttachment({ kind, idExternal: sceneId, ...audio }),
+          ).rejects.toThrow("Only a picture can be added here.");
+        }
+        await expect(
+          actions.sa_createAttachment({ kind: "ELEMENT", idExternal: personElement, ...audio }),
+        ).rejects.toThrow("Only an audio element takes an audio file.");
+        const rows = await db
+          .select({ id: tables.attachments.idAttachment })
+          .from(tables.attachments)
+          .where(
+            and(eq(tables.attachments.idStory, storyId), eq(tables.attachments.fileName, "x.mp3")),
+          );
+        expect(rows).toEqual([]);
+      });
+
+      it("lets a create form's audio upload wait unclaimed, tagged nowhere", async () => {
+        const made = await actions.sa_createAttachment({
+          kind: "ELEMENT",
+          idExternal: null,
+          fileName: "waiting.mp3",
+          contentType: "audio/mpeg",
+          byteSize: 1000,
+        });
+        created.push(made.idAttachment);
+        expect(made.isCover).toBe(false);
+        expect(await usesOf(made.idAttachment)).toEqual([]);
+      });
+
+      it("keeps an audio file in the story's pool, listed with its type, and not a resource", async () => {
+        const made = await actions.sa_createAttachment({
+          kind: "STORY",
+          idExternal: storyId,
+          fileName: "pool.mp3",
+          contentType: "audio/mpeg",
+          byteSize: 1000,
+        });
+        created.push(made.idAttachment);
+        const url = `${audioStore}/uploads/${testUser}/pool.mp3`;
+        await actions.sa_markAttachmentReady(made.idAttachment, url);
+
+        const [row] = await db
+          .select({ storyResource: tables.attachments.storyResource })
+          .from(tables.attachments)
+          .where(eq(tables.attachments.idAttachment, made.idAttachment));
+        expect(row.storyResource).toBe(false);
+        expect(
+          (await actions.sa_listStoryResources(storyId)).map((r) => r.idAttachment),
+        ).not.toContain(made.idAttachment);
+        const pool = await actions.sa_listAttachments("STORY", storyId);
+        expect(pool.find((r) => r.idAttachment === made.idAttachment)?.contentType).toBe(
+          "audio/mpeg",
+        );
+      });
+
+      it("never makes an audio file a cover or a picture of any holder", async () => {
+        const id = await audioFile("never-cover.mp3");
+        await expect(actions.sa_setAttachmentCover("STORY", storyId, id, true)).rejects.toThrow(
+          "An audio file cannot be a cover",
+        );
+        await expect(
+          actions.sa_setAttachmentCover("ELEMENT", audioElement, id, true),
+        ).rejects.toThrow("An audio file cannot be a cover");
+        expect(await actions.sa_attachToHolder("ELEMENT", audioElement, [id])).toEqual({
+          ok: true,
+          attached: [],
+        });
+        expect((await actions.sa_attachAsCover("ELEMENT", audioElement, id)).ok).toBe(false);
+        // What a new element's picture is chosen through (sa_createSceneElement).
+        const { storyPictureUrl } = await import("@/db/covers");
+        expect(await storyPictureUrl(storyId, id)).toBeNull();
+        expect(await usesOf(id)).toEqual([]);
+      });
+
+      it("makes an audio file a resource, listed as audio with no picture to preview it by", async () => {
+        const id = await audioFile("a-resource.mp3");
+        await actions.sa_setAttachmentResource(id, {
+          storyResource: true,
+          sharedWithPlayers: true,
+        });
+        const [row] = await db
+          .select({
+            storyResource: tables.attachments.storyResource,
+            sharedWithPlayers: tables.attachments.sharedWithPlayers,
+          })
+          .from(tables.attachments)
+          .where(eq(tables.attachments.idAttachment, id));
+        expect(row).toEqual({ storyResource: true, sharedWithPlayers: true });
+        const listed = (await actions.sa_listStoryResources(storyId)).find(
+          (resource) => resource.idAttachment === id,
+        );
+        expect(listed).toMatchObject({
+          name: "a-resource.mp3",
+          url: `${audioStore}/uploads/${testUser}/a-resource.mp3`,
+          previewUrl: null,
+          isPdf: false,
+          isAudio: true,
+          sharedWithPlayers: true,
+        });
+      });
+
+      it("moves, clears and refuses an element's audio", async () => {
+        const first = await audioFile("first.mp3");
+        const second = await audioFile("second.mp3");
+        expect(await actions.sa_setElementAudio(audioElement, first)).toEqual({ ok: true });
+        expect(await audioUsesOf(audioElement)).toEqual([{ idAttachment: first, tags: ["audio"] }]);
+
+        expect(await actions.sa_setElementAudio(audioElement, second)).toEqual({ ok: true });
+        expect(await audioUsesOf(audioElement)).toEqual([
+          { idAttachment: second, tags: ["audio"] },
+        ]);
+        expect(publishElementChanged.mock.calls.map((call) => call.arguments)).toContainEqual([
+          storyId,
+          audioElement,
+        ]);
+
+        const picture = await insertAttachment({
+          idStory: storyId,
+          status: "READY",
+          url: "https://x/pic.png",
+          contentType: "image/png",
+          idCreatedByUser: testUser,
+        });
+        const strangers = await insertAttachment({
+          idStory: OTHER_STORY_ID,
+          status: "READY",
+          url: "https://x/theirs.mp3",
+          contentType: "audio/mpeg",
+          idCreatedByUser: OTHER_USER,
+        });
+        for (const refused of [picture.id, strangers.id]) {
+          const result = await actions.sa_setElementAudio(audioElement, refused);
+          expect(result.ok).toBe(false);
+        }
+        expect((await actions.sa_setElementAudio(personElement, first)).ok).toBe(false);
+        expect(await audioUsesOf(audioElement)).toEqual([
+          { idAttachment: second, tags: ["audio"] },
+        ]);
+
+        expect(await actions.sa_setElementAudio(audioElement, null)).toEqual({ ok: true });
+        expect(await audioUsesOf(audioElement)).toEqual([]);
+      });
+
+      // A link's saved playback is of the file it was saved for: a startedAt
+      // kept across a new file would start the new one part way through at
+      // every players' table, and a position would seek into it.
+      it("stops an element's links at the start of a new file, or as its file goes, keeping their settings", async () => {
+        const [{ id: drums }] = await db
+          .insert(tables.elements)
+          .values({
+            idStory: storyId,
+            kind: "AUDIO",
+            audioMode: "BACKGROUND",
+            name: "Fixture drums",
+            idCreatedByUser: testUser,
+          })
+          .returning({ id: tables.elements.idElement });
+        const settings = { loop: true, volume: 40, forPlayers: false };
+        const playing = () => ({
+          startedAt: new Date(Date.now() - 10_000).toISOString(),
+          position: 5,
+          ...settings,
+        });
+        const paused = { startedAt: null, position: 30, ...settings };
+        const [{ id: going }, { id: resting }] = await db
+          .insert(tables.sceneElements)
+          .values([
+            { idStoryScene: sceneId, idElement: drums, playbackInfo: playing() },
+            { idStoryScene: sceneId, idElement: drums, playbackInfo: paused },
+          ])
+          .returning({ id: tables.sceneElements.idSceneElement });
+        const playbackOf = async (idSceneElement: number) =>
+          (
+            await db
+              .select({ info: tables.sceneElements.playbackInfo })
+              .from(tables.sceneElements)
+              .where(eq(tables.sceneElements.idSceneElement, idSceneElement))
+          )[0].info;
+        const replay = () =>
+          db
+            .update(tables.sceneElements)
+            .set({ playbackInfo: playing() })
+            .where(eq(tables.sceneElements.idSceneElement, going));
+        const atStart = { startedAt: null, position: 0, ...settings };
+        const first = await audioFile("drums-first.mp3");
+        const second = await audioFile("drums-second.mp3");
+        try {
+          publishElementAudioGone.mock.resetCalls();
+          expect(await actions.sa_setElementAudio(drums, first)).toEqual({ ok: true });
+          expect(await playbackOf(going)).toEqual(atStart);
+          expect(await playbackOf(resting)).toEqual(atStart);
+
+          // The file it has already: nothing changes, and it plays on.
+          await replay();
+          expect(await actions.sa_setElementAudio(drums, first)).toEqual({ ok: true });
+          expect(await playbackOf(going)).toMatchObject({ startedAt: expect.any(String) });
+
+          expect(await actions.sa_setElementAudio(drums, second)).toEqual({ ok: true });
+          expect(await playbackOf(going)).toEqual(atStart);
+
+          await replay();
+          expect(await actions.sa_setElementAudio(drums, null)).toEqual({ ok: true });
+          expect(await playbackOf(going)).toEqual(atStart);
+
+          // An upload plays on the old file until it lands, then stops it.
+          expect(await actions.sa_setElementAudio(drums, first)).toEqual({ ok: true });
+          await replay();
+          const made = await actions.sa_createAttachment({
+            kind: "ELEMENT",
+            idExternal: drums,
+            fileName: "drums-third.mp3",
+            contentType: "audio/mpeg",
+            byteSize: 1000,
+          });
+          created.push(made.idAttachment);
+          expect(await playbackOf(going)).toMatchObject({ startedAt: expect.any(String) });
+          await actions.sa_markAttachmentReady(
+            made.idAttachment,
+            `${audioStore}/uploads/${testUser}/drums-third.mp3`,
+          );
+          expect(await playbackOf(going)).toEqual(atStart);
+
+          // Deleted from the story's pool while it plays: the file goes too.
+          await replay();
+          await actions.sa_deleteAttachment(made.idAttachment);
+          expect(await playbackOf(going)).toEqual(atStart);
+
+          // Each change of file told the players' tables its sound stopped;
+          // the one that changed nothing told them nothing.
+          expect(publishElementAudioGone.mock.calls.map((call) => call.arguments)).toEqual(
+            Array.from({ length: 6 }, () => [storyId, drums]),
+          );
+        } finally {
+          await db.delete(tables.elements).where(eq(tables.elements.idElement, drums));
+          await db
+            .delete(tables.attachments)
+            .where(inArray(tables.attachments.idAttachment, [first, second]));
+        }
+      });
+
+      // An audio file is uploaded, never typed: a typed address would be one
+      // of the caller's choosing in front of every player.
+      it("refuses an audio file that is a typed link, wherever it would come from", async () => {
+        for (const kind of ["STORY", "ELEMENT"] as const) {
+          await expect(
+            actions.sa_createAttachment({
+              kind,
+              idExternal: kind === "STORY" ? storyId : audioElement,
+              url: "https://elsewhere.test/loud.mp3",
+              fileName: "loud.mp3",
+              contentType: "audio/mpeg",
+            }),
+          ).rejects.toThrow();
+        }
+        const rows = await db
+          .select({ id: tables.attachments.idAttachment })
+          .from(tables.attachments)
+          .where(
+            and(
+              eq(tables.attachments.idStory, storyId),
+              eq(tables.attachments.fileName, "loud.mp3"),
+            ),
+          );
+        expect(rows).toEqual([]);
+
+        // A row of the story's that says it is audio but is not an upload of
+        // ours is not given to an element.
+        const typed = await insertAttachment({
+          idStory: storyId,
+          status: "READY",
+          url: "https://elsewhere.test/typed.mp3",
+          isUploaded: false,
+          contentType: "audio/mpeg",
+          idCreatedByUser: testUser,
+        });
+        const offStore = await insertAttachment({
+          idStory: storyId,
+          status: "READY",
+          url: "https://elsewhere.test/off-store.mp3",
+          isUploaded: true,
+          contentType: "audio/mpeg",
+          idCreatedByUser: testUser,
+        });
+        for (const refused of [typed.id, offStore.id]) {
+          expect(await actions.sa_setElementAudio(audioElement, refused)).toEqual({
+            ok: false,
+            error: NOT_THIS_STORYS_AUDIO,
+          });
+        }
+
+        // Nor is an upload that finishes at an address that is not our store's.
+        await actions.sa_setElementAudio(audioElement, null);
+        const made = await actions.sa_createAttachment({
+          kind: "ELEMENT",
+          idExternal: audioElement,
+          fileName: "elsewhere.mp3",
+          contentType: "audio/mpeg",
+          byteSize: 1000,
+        });
+        created.push(made.idAttachment);
+        await expect(
+          actions.sa_markAttachmentReady(made.idAttachment, "https://elsewhere.test/elsewhere.mp3"),
+        ).rejects.toThrow();
+        expect(await audioUsesOf(audioElement)).toEqual([
+          { idAttachment: made.idAttachment, tags: [] },
+        ]);
+        const [row] = await db
+          .select({ status: tables.attachments.status })
+          .from(tables.attachments)
+          .where(eq(tables.attachments.idAttachment, made.idAttachment));
+        expect(row.status).toBe("UPLOADING");
+      });
+    });
+
     it("lets the storyteller list a file and share it, and shares only a resource", async () => {
       const picture = await insertAttachment({
         idStory: storyId,
@@ -1886,6 +2427,7 @@ describeWithDb("attachment actions", { email: TEST_USER_EMAIL }, (suite) => {
           url: "https://x/atlas.png",
           previewUrl: "https://x/atlas.png",
           isPdf: false,
+          isAudio: false,
           sharedWithPlayers: true,
         },
         {
@@ -1894,6 +2436,7 @@ describeWithDb("attachment actions", { email: TEST_USER_EMAIL }, (suite) => {
           url: `${store}/uploads/${testUser}/zine.pdf`,
           previewUrl: `${store}/uploads/${testUser}/previews/zine.webp`,
           isPdf: true,
+          isAudio: false,
           sharedWithPlayers: false,
         },
       ]);

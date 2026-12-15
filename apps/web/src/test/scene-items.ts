@@ -22,6 +22,7 @@ export function sceneItemsStub(items: SceneItem[] = []): SceneItemsStub {
     setImage: mock.fn<SceneItems["setImage"]>(),
     setPictureCount: mock.fn<SceneItems["setPictureCount"]>(),
     editElement: mock.fn<SceneItems["editElement"]>(),
+    setAudio: mock.fn<SceneItems["setAudio"]>(),
     setStatus: mock.fn<SceneItems["setStatus"]>(),
     patchLink: mock.fn<SceneItems["patchLink"]>(),
     renameTags: mock.fn<SceneItems["renameTags"]>(),

@@ -34,6 +34,8 @@ export function publishMocks() {
       publishSceneElementRemoved: mock.fn(async (..._args: unknown[]) => {}),
       publishSceneChanged: mock.fn(async (..._args: unknown[]) => {}),
       publishSessionUpdated: mock.fn(async (..._args: unknown[]) => {}),
+      publishElementAudioGone: mock.fn(async (..._args: unknown[]) => {}),
+      publishSceneSilenced: mock.fn(async (..._args: unknown[]) => {}),
     },
     publishChat: mock.fn(async (_idStory: number, _chat: unknown) => {}),
     publishTableCount: mock.fn(async (_idStory: number, _atTable: number) => {}),

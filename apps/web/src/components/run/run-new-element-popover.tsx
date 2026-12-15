@@ -15,6 +15,7 @@ import {
 } from "@chakra-ui/react";
 import { ImagePlus, Minus, Plus, Upload } from "lucide-react";
 import type { Attachment } from "@/lib/attachments";
+import { DEFAULT_AUDIO_MODE } from "@/lib/audio";
 import type { ElementKind } from "@/lib/elements";
 import { attachmentLabel } from "@/lib/run";
 import { RUN_ADD_INVISIBLE, RUN_ADD_SHOW_INFO } from "@/lib/preference-keys";
@@ -25,6 +26,8 @@ import {
   AttachmentListField,
   type AttachmentRowsView,
 } from "@/components/uploads/attachment-list-field";
+import type { ElementAudioFile } from "@/components/uploads/actions";
+import { ElementAudioField } from "@/components/uploads/element-audio-field";
 import { useLatest } from "@/hooks/use-latest";
 import { RunElementForm } from "./run-element-form";
 import { RunElementImagePicker } from "./run-element-image-popover";
@@ -75,6 +78,10 @@ export function RunNewElementPopover({
   // which the pill shows over the element's while it is in this scene.
   const [picture, setPicture] = useState<Attachment | null>(null);
   const [scenePicture, setScenePicture] = useState<Attachment | null>(null);
+  // An Audio element's file, uploaded or chosen the same way, and cleared
+  // with them; and whether it is still going up, which holds the form.
+  const [audio, setAudio] = useState<ElementAudioFile | null>(null);
+  const [audioUploading, setAudioUploading] = useState(false);
   const label = `New element in ${title}`;
   // The library's switches: where a new element starts in the scene, and
   // whether the players see its description.
@@ -93,6 +100,7 @@ export function RunNewElementPopover({
         if (details.open) {
           setPicture(null);
           setScenePicture(null);
+          setAudio(null);
         }
       }}
       positioning={{ placement: floating ? "top-end" : "bottom-start" }}
@@ -136,6 +144,9 @@ export function RunNewElementPopover({
                     privateNotes: "",
                     url: "",
                     urlText: "",
+                    // What the Plays as choice starts on, should the kind
+                    // be or become Audio.
+                    audioMode: DEFAULT_AUDIO_MODE,
                     status: "",
                     // The library's Add as invisible switch sets where a new
                     // element starts in the scene; the pill can still change it.
@@ -151,6 +162,7 @@ export function RunNewElementPopover({
                     tag,
                     idAttachment: picture?.idAttachment ?? null,
                     idSceneAttachment: scenePicture?.idAttachment ?? null,
+                    idAudioAttachment: audio?.idAttachment ?? null,
                     showInfo: addShowInfo,
                   }}
                   elementPicture={
@@ -162,6 +174,19 @@ export function RunNewElementPopover({
                       onChange={setPicture}
                     />
                   }
+                  elementAudio={
+                    <Field.Root>
+                      <Field.Label>Audio file (optional)</Field.Label>
+                      <ElementAudioField
+                        idElement={null}
+                        idStory={idStory}
+                        value={audio}
+                        onChange={setAudio}
+                        onUploading={setAudioUploading}
+                      />
+                    </Field.Root>
+                  }
+                  audioUploading={audioUploading}
                   scenePicture={
                     <NewElementPicture
                       label="Picture in this scene (optional)"

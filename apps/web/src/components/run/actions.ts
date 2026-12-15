@@ -4,6 +4,7 @@ import { and, desc, eq, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { idSchema } from "@/lib/schemas";
 import { db, schema } from "@/db";
 import { insertChat } from "@/db/chats";
+import { pauseSceneAudio } from "@/db/scene-audio";
 import { spaceFor } from "@/db/scene-space";
 import { createScene } from "@/db/scenes";
 import { ownedScene, ownedStory, playingSession, shownSession } from "@/db/story-access";
@@ -108,7 +109,12 @@ export async function sa_setSceneText(
  * table shows it, but it stays complete and no sitting is recorded for it.
  *
  * The scene the session was on before is left as it was. Whether it is
- * finished is the storyteller's call, made on its own pill.
+ * finished is the storyteller's call, made on its own pill. Its sound is not
+ * left playing, though: its playing background tracks are written as paused
+ * where they stand (pauseSceneAudio), so none starts by itself when the
+ * table comes back to it. Nothing is sent for them: the players' tables
+ * drop every sound on a real move, and a scene no table is on is told
+ * nothing (publishSceneElement).
  *
  * When the session really moves (it was on another scene, or on none), the
  * table chat gets its divider, "Entering <scene>", saved against the new
@@ -132,6 +138,8 @@ async function putSessionOn(
       .from(storySessions)
       .where(eq(storySessions.idStorySession, idStorySession))
       .limit(1);
+    const left = before?.idStoryScene ?? null;
+    if (left !== null && left !== idStoryScene) await pauseSceneAudio(tx, left);
     await tx
       .update(storyScenes)
       .set({ status: ACTIVE, idUpdatedByUser: userId })

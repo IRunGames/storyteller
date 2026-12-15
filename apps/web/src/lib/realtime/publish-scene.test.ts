@@ -30,8 +30,56 @@ let lantern = 0;
 /** Zed's link to the docks, and the lantern's to the abbey. */
 let zedLink = 0;
 let lanternLink = 0;
+/** A background track in the docks, its file, and its link there. */
+let rain = 0;
+let rainFile = 0;
+let rainLink = 0;
+const RAIN_URL = "https://abc.public.blob.vercel-storage.com/uploads/u/publish-rain.mp3";
+/** The rain's saved playback: under way, for the players. */
+const PLAYING = {
+  startedAt: "2026-12-14T10:00:00.000Z",
+  position: 3,
+  loop: true,
+  volume: 60,
+  forPlayers: true,
+};
+/** The rain as every table is told it while PLAYING. */
+const RAIN_AUDIO = {
+  url: RAIN_URL,
+  mode: "BACKGROUND",
+  startedAt: "2026-12-14T10:00:00.000Z",
+  position: 3,
+  loop: true,
+  volume: 60,
+};
+/** Every key a scene_audio.changed may have, and an audio's: nothing of the element. */
+const AUDIO_EVENT_KEYS = ["at", "audio", "idSceneElement", "idStory", "idStoryScene", "type", "v"];
+const AUDIO_KEYS = ["loop", "mode", "position", "startedAt", "url", "volume"];
 
+/**
+ * The stopped audio.state pulse a link's sound going for good sends: the
+ * keys every audio.state carries, naming no file, so a players' table stops
+ * whatever effect it held for the link and is told nothing of the element.
+ */
+const stopPulse = (idStoryScene: number, idElement: number, idSceneElement: number) => ({
+  v: 1,
+  at: expect.any(String),
+  idStory: story,
+  type: "scene_element.custom",
+  idStoryScene,
+  idElement,
+  idSceneElement,
+  custom: {
+    action: "audio.state",
+    audio: { url: "", mode: "EFFECT", startedAt: null, position: 0, loop: false, volume: 100 },
+  },
+});
+
+// Recorded in the order published, so a test sees which went first.
 const sent = () => publishStoryEvent.mock.calls.map((call) => call.arguments[1]);
+/** The links the upserts sent carried, in order. */
+const upsertedLinks = () =>
+  sent().flatMap((event) => (event.type === "scene_element.upserted" ? [event.sceneElement] : []));
 
 describeWithDb("publish-scene", { email: TEST_USER_EMAIL }, (suite) => {
   before(async () => {
@@ -79,6 +127,40 @@ describeWithDb("publish-scene", { email: TEST_USER_EMAIL }, (suite) => {
       });
     zedLink = links.find((link) => link.idElement === zed)!.id;
     lanternLink = links.find((link) => link.idElement === lantern)!.id;
+
+    [{ id: rain }] = await db
+      .insert(tables.elements)
+      .values({
+        idStory: story,
+        kind: "AUDIO",
+        audioMode: "BACKGROUND",
+        name: "Fixture rain",
+        idCreatedByUser: testUser,
+      })
+      .returning({ id: tables.elements.idElement });
+    [{ id: rainFile }] = await db
+      .insert(tables.attachments)
+      .values({
+        idStory: story,
+        status: "READY",
+        url: RAIN_URL,
+        isUploaded: true,
+        fileName: "publish-rain.mp3",
+        contentType: "audio/mpeg",
+        idCreatedByUser: testUser,
+      })
+      .returning({ id: tables.attachments.idAttachment });
+    await db.insert(tables.attachmentUses).values({
+      idAttachment: rainFile,
+      kind: "ELEMENT",
+      idExternal: rain,
+      tags: ["audio"],
+      idCreatedByUser: testUser,
+    });
+    [{ id: rainLink }] = await db
+      .insert(tables.sceneElements)
+      .values({ idStoryScene: docks, idElement: rain, idCreatedByUser: testUser })
+      .returning({ id: tables.sceneElements.idSceneElement });
   });
 
   beforeEach(async () => {
@@ -88,12 +170,33 @@ describeWithDb("publish-scene", { email: TEST_USER_EMAIL }, (suite) => {
       .update(tables.sceneElements)
       .set({ status: "READY" })
       .where(inArray(tables.sceneElements.idStoryScene, [docks, abbey]));
+    await db
+      .update(tables.sceneElements)
+      .set({ playbackInfo: PLAYING })
+      .where(eq(tables.sceneElements.idSceneElement, rainLink));
   });
 
   after(async () => {
     if (!db) return;
+    if (rainFile) {
+      await db.delete(tables.attachments).where(eq(tables.attachments.idAttachment, rainFile));
+    }
     if (story) await db.delete(tables.stories).where(eq(tables.stories.idStory, story));
   });
+
+  async function hide(idSceneElement: number) {
+    await db
+      .update(tables.sceneElements)
+      .set({ status: "INVISIBLE" })
+      .where(eq(tables.sceneElements.idSceneElement, idSceneElement));
+  }
+
+  async function playback(info: Record<string, unknown>) {
+    await db
+      .update(tables.sceneElements)
+      .set({ playbackInfo: info })
+      .where(eq(tables.sceneElements.idSceneElement, rainLink));
+  }
 
   async function play(idStoryScene: number | null, status = "OPEN") {
     const [session] = await db
@@ -257,10 +360,7 @@ describeWithDb("publish-scene", { email: TEST_USER_EMAIL }, (suite) => {
 
     it("sends only ids for a hidden link", async () => {
       await play(docks);
-      await db
-        .update(tables.sceneElements)
-        .set({ status: "INVISIBLE" })
-        .where(eq(tables.sceneElements.idElement, zed));
+      await hide(zedLink);
 
       await helpers.publishSceneElement(story, docks, zedLink);
 
@@ -272,6 +372,127 @@ describeWithDb("publish-scene", { email: TEST_USER_EMAIL }, (suite) => {
           idSceneElement: zedLink,
         }),
       ]);
+    });
+
+    // The topic carries no more for an element that is not audio than it did
+    // before there was audio: one message per change, none of them of sound.
+    it("says nothing of sound for a link of any other kind, shown, hidden or removed", async () => {
+      await play(docks);
+      await helpers.publishSceneElement(story, docks, zedLink);
+      await hide(zedLink);
+      await helpers.publishSceneElement(story, docks, zedLink);
+      await helpers.publishSceneElementRemoved(story, docks, zed, zedLink);
+
+      expect(sent().map((event) => event.type)).toEqual([
+        "scene_element.upserted",
+        "scene_element.removed",
+        "scene_element.removed",
+      ]);
+      expect(upsertedLinks()[0]).not.toHaveProperty("audio");
+    });
+
+    // Hiding a playing track must not stop it, nor name it: its sound goes
+    // to its own message, carrying the link's ids and nothing of the element,
+    // before the link's removal, so the players' table never holds a moment
+    // with the link named nowhere.
+    it("moves a hidden background track's sound to its own message before the link goes", async () => {
+      await play(docks);
+      await hide(rainLink);
+
+      await helpers.publishSceneElement(story, docks, rainLink);
+
+      const [changed, removed] = sent();
+      expect(sent()).toHaveLength(2);
+      expect(changed).toEqual({
+        v: 1,
+        at: expect.any(String),
+        idStory: story,
+        type: "scene_audio.changed",
+        idStoryScene: docks,
+        idSceneElement: rainLink,
+        audio: RAIN_AUDIO,
+      });
+      expect(Object.keys(changed).sort()).toEqual(AUDIO_EVENT_KEYS);
+      if (changed.type !== "scene_audio.changed") throw new Error("not an audio event");
+      expect(Object.keys(changed.audio!).sort()).toEqual(AUDIO_KEYS);
+      expect(JSON.stringify(changed)).not.toContain("Fixture rain");
+      expect(removed).toMatchObject({
+        type: "scene_element.removed",
+        idElement: rain,
+        idSceneElement: rainLink,
+      });
+    });
+
+    // A hidden effect plays on at the players' table from the pulse it holds:
+    // hiding sends no stop, only the link's going (and an effect has no
+    // saved sound to move).
+    it("sends no stop as an effect's link is hidden", async () => {
+      await play(docks);
+      await hide(rainLink);
+      await db
+        .update(tables.elements)
+        .set({ audioMode: "EFFECT" })
+        .where(eq(tables.elements.idElement, rain));
+      try {
+        await helpers.publishSceneElement(story, docks, rainLink);
+        expect(
+          sent().map((event) => [event.type, "audio" in event ? event.audio : undefined]),
+        ).toEqual([
+          ["scene_audio.changed", null],
+          ["scene_element.removed", undefined],
+        ]);
+      } finally {
+        await db
+          .update(tables.elements)
+          .set({ audioMode: "BACKGROUND" })
+          .where(eq(tables.elements.idElement, rain));
+      }
+    });
+
+    it("says a hidden track plays nothing for the players while it is paused or not for them", async () => {
+      await play(docks);
+      await hide(rainLink);
+
+      await playback({ ...PLAYING, startedAt: null });
+      await helpers.publishSceneElement(story, docks, rainLink);
+      await playback({ ...PLAYING, forPlayers: false });
+      await helpers.publishSceneElement(story, docks, rainLink);
+
+      expect(
+        sent().map((event) => [event.type, "audio" in event ? event.audio : undefined]),
+      ).toEqual([
+        ["scene_audio.changed", null],
+        ["scene_element.removed", undefined],
+        ["scene_audio.changed", null],
+        ["scene_element.removed", undefined],
+      ]);
+    });
+
+    it("sends a shown track's sound on its link, then says the hidden list no longer has it", async () => {
+      await play(docks);
+
+      await helpers.publishSceneElement(story, docks, rainLink);
+      expect(sent()).toEqual([
+        expect.objectContaining({
+          type: "scene_element.upserted",
+          sceneElement: expect.objectContaining({ idSceneElement: rainLink, audio: RAIN_AUDIO }),
+        }),
+        expect.objectContaining({
+          type: "scene_audio.changed",
+          idSceneElement: rainLink,
+          audio: null,
+        }),
+      ]);
+      const [upserted] = upsertedLinks();
+      expect(Object.keys(upserted.audio!).sort()).toEqual(AUDIO_KEYS);
+
+      // Not for the players: the link goes with no sound at all.
+      publishStoryEvent.mock.resetCalls();
+      await playback({ ...PLAYING, forPlayers: false });
+      await helpers.publishSceneElement(story, docks, rainLink);
+      expect(upsertedLinks()).toHaveLength(1);
+      expect(upsertedLinks()[0]).not.toHaveProperty("audio");
+      expect(JSON.stringify(sent())).not.toContain("forPlayers");
     });
 
     it("says nothing for a link that is gone, or not the scene's", async () => {
@@ -426,6 +647,154 @@ describeWithDb("publish-scene", { email: TEST_USER_EMAIL }, (suite) => {
           idSceneElement: 99,
         }),
       ]);
+    });
+
+    // A hidden track that is taken out of the scene must stop at the players'
+    // table, which plays it from its hidden audio, not from the link; and an
+    // effect it holds by pulse for a link it cannot see stops on a stopped
+    // pulse, which is all that would otherwise end a looping one.
+    it("says an Audio element's link plays nothing once it is gone, and stops an effect it held", async () => {
+      await play(docks);
+      await helpers.publishSceneElementRemoved(story, docks, rain, rainLink);
+      expect(sent()).toEqual([
+        expect.objectContaining({
+          type: "scene_element.removed",
+          idElement: rain,
+          idSceneElement: rainLink,
+        }),
+        {
+          v: 1,
+          at: expect.any(String),
+          idStory: story,
+          type: "scene_audio.changed",
+          idStoryScene: docks,
+          idSceneElement: rainLink,
+          audio: null,
+        },
+        stopPulse(docks, rain, rainLink),
+      ]);
+      expect(JSON.stringify(sent())).not.toContain(RAIN_URL);
+      expect(JSON.stringify(sent())).not.toContain("Fixture rain");
+    });
+
+    it("says the link plays nothing when its element went with it, and its kind with it", async () => {
+      await play(docks);
+      const [{ id: gone }] = await db
+        .insert(tables.elements)
+        .values({ idStory: story, kind: "THING", name: "Fixture gone", idCreatedByUser: testUser })
+        .returning({ id: tables.elements.idElement });
+      await db.delete(tables.elements).where(eq(tables.elements.idElement, gone));
+
+      await helpers.publishSceneElementRemoved(story, docks, gone, 98);
+      expect(sent().map((event) => event.type)).toEqual([
+        "scene_element.removed",
+        "scene_audio.changed",
+        "scene_element.custom",
+      ]);
+      expect(sent()[1]).toMatchObject({ idSceneElement: 98, audio: null });
+      expect(sent()[2]).toEqual(stopPulse(docks, gone, 98));
+    });
+  });
+
+  describe("publishSceneSilenced", () => {
+    // A scene completed while it plays: what was paused goes as it now
+    // stands, and each effect the players may hold by pulse is stopped,
+    // since a same-scene scene.changed keeps what they heard.
+    it("sends each link the completion paused, and stops each effect that plays for the players", async () => {
+      await play(docks);
+      await playback({ ...PLAYING, startedAt: null });
+      const [{ id: bell }] = await db
+        .insert(tables.elements)
+        .values({
+          idStory: story,
+          kind: "AUDIO",
+          audioMode: "EFFECT",
+          name: "Fixture bell",
+          idCreatedByUser: testUser,
+        })
+        .returning({ id: tables.elements.idElement });
+      const [{ id: ringing }, { id: kept }] = await db
+        .insert(tables.sceneElements)
+        .values([
+          { idStoryScene: docks, idElement: bell, idCreatedByUser: testUser },
+          {
+            idStoryScene: docks,
+            idElement: bell,
+            playbackInfo: { ...PLAYING, startedAt: null, forPlayers: false },
+            idCreatedByUser: testUser,
+          },
+        ])
+        .returning({ id: tables.sceneElements.idSceneElement });
+      try {
+        await helpers.publishSceneSilenced(story, docks, [rainLink]);
+        expect(sent()).toEqual([
+          expect.objectContaining({
+            type: "scene_element.upserted",
+            sceneElement: expect.objectContaining({
+              idSceneElement: rainLink,
+              audio: { ...RAIN_AUDIO, startedAt: null },
+            }),
+          }),
+          expect.objectContaining({ type: "scene_audio.changed", idSceneElement: rainLink }),
+          stopPulse(docks, bell, ringing),
+        ]);
+        // Not one kept back from the players, and nothing of the element.
+        expect(
+          sent().some((event) => "idSceneElement" in event && event.idSceneElement === kept),
+        ).toBe(false);
+        expect(JSON.stringify(sent())).not.toContain("Fixture bell");
+
+        // Another scene than the table's: nothing to tell.
+        publishStoryEvent.mock.resetCalls();
+        await helpers.publishSceneSilenced(story, abbey, [lanternLink]);
+        expect(sent()).toEqual([]);
+      } finally {
+        await db.delete(tables.elements).where(eq(tables.elements.idElement, bell));
+      }
+    });
+  });
+
+  describe("publishElementAudioGone", () => {
+    // An element changed from Audio sends its links as any other kind's,
+    // saying nothing of sound, so a hidden track would play on without this,
+    // and so would an effect the players hold by pulse for a link they
+    // cannot see.
+    it("says each of the element's links in the current scene plays nothing, and stops its effect", async () => {
+      await play(docks);
+      const [copy] = await db
+        .insert(tables.sceneElements)
+        .values({ idStoryScene: docks, idElement: rain, idCreatedByUser: testUser })
+        .returning({ id: tables.sceneElements.idSceneElement });
+      try {
+        await helpers.publishElementAudioGone(story, rain);
+        const nothing = (idSceneElement: number) => ({
+          v: 1,
+          at: expect.any(String),
+          idStory: story,
+          type: "scene_audio.changed",
+          idStoryScene: docks,
+          idSceneElement,
+          audio: null,
+        });
+        expect(sent()).toEqual([
+          nothing(rainLink),
+          stopPulse(docks, rain, rainLink),
+          nothing(copy.id),
+          stopPulse(docks, rain, copy.id),
+        ]);
+        expect(JSON.stringify(sent())).not.toContain(RAIN_URL);
+      } finally {
+        await db
+          .delete(tables.sceneElements)
+          .where(eq(tables.sceneElements.idSceneElement, copy.id));
+      }
+    });
+
+    it("says nothing for an element not in the scene, or with no scene at the table", async () => {
+      await helpers.publishElementAudioGone(story, rain);
+      await play(abbey);
+      await helpers.publishElementAudioGone(story, rain);
+      expect(sent()).toEqual([]);
     });
   });
 

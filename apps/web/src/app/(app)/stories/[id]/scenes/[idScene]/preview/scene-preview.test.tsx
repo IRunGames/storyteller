@@ -76,6 +76,7 @@ const scene: PlayScene = {
   tags: ["scene", "elements"],
   coverUrl: null,
   items: [zed],
+  hiddenAudio: [],
 };
 
 const sa_setUserPreference = mock.fn(async (_input: { key: string; value: unknown }) => ({

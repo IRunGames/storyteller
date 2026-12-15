@@ -22,6 +22,7 @@ import {
   usePlayUntap,
 } from "./play-pill";
 import { PlayUntapButton } from "./play-untap-button";
+import { PlayAudioControls, usePlayAudioTrack } from "./play-audio-controls";
 
 type Props = {
   idStory: number;
@@ -59,7 +60,8 @@ type Props = {
  * element's other pictures all go with the storyteller's show_info, and the
  * name is drawn the same whichever field it is. A tapped or switched-off
  * card steps back as the pill does, with the same markers, and a tapped one
- * says so on hover.
+ * says so on hover. An Audio element the table is sounding has the pill's
+ * controls under its name (PlayAudioControls).
  */
 export function PlayCard({
   idStory,
@@ -78,6 +80,7 @@ export function PlayCard({
   const showInfo = item.showInfo === true;
   const untap = usePlayUntap(idStory, idStoryScene, item, onStatusChange);
   const hasButtons = isDisabled || isTapped || showInfo;
+  const track = usePlayAudioTrack(item);
 
   const card = (
     <Box display="inline-block" maxW="full">
@@ -126,6 +129,14 @@ export function PlayCard({
             <OverflowTooltip fontSize="xs" color="fg.muted">
               {item.detail}
             </OverflowTooltip>
+          ) : undefined
+        }
+        // An Audio element's controls under its name, as the storyteller's
+        // card has them: a small card keeps its volume behind a button, for
+        // want of height.
+        audio={
+          track ? (
+            <PlayAudioControls track={track} size={size === "SMALL" ? "compact" : "card"} />
           ) : undefined
         }
         // How full the health indicator is, as the pill shows it: the

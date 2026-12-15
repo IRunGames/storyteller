@@ -6,7 +6,9 @@ import { idSchema, offsetSchema, searchSchema } from "@/lib/schemas";
 import { db, schema } from "@/db";
 import { elementPicture, elementPictureUrl } from "@/db/attachment-url";
 import { clearCover, setCover, storyPictureUrl } from "@/db/covers";
+import { elementAudioUrl, listedAudioUrl } from "@/db/element-audio";
 import { elementOrderBy } from "@/db/element-order";
+import { soundStopOnEdit, stopSound } from "@/db/scene-audio";
 import { listStatusOptions } from "@/db/status-options";
 import { ownedElement, ownedScene, ownedStory } from "@/db/story-access";
 import { requireAccount } from "@/lib/authorize";
@@ -31,7 +33,7 @@ import {
   STATUS_REFUSED,
 } from "@/lib/messages";
 import { publishLater } from "@/lib/realtime/publish";
-import { publishElementChanged } from "@/lib/realtime/publish-scene";
+import { publishElementAudioGone, publishElementChanged } from "@/lib/realtime/publish-scene";
 import { RUN_LIST_SIZE, type ElementDetail, type ElementPanelDetail } from "@/lib/run";
 import { SCENE_ELEMENT_HIDDEN } from "@/lib/scene-elements";
 import { SCENE_LOCKED_STATUS } from "@/lib/status";
@@ -159,8 +161,9 @@ export async function sa_listElementHistory(
  * RUN_LIST_SIZE that match the search box, in the sort the library's menu
  * asks for (elementOrderBy), by name unless told otherwise. The view holds
  * the element's columns but not every one the sorts need, so the elements
- * table is joined for the order. Nothing for a scene that is not the
- * caller's, nor for a search that is out of bounds.
+ * table is joined for the order, and for an Audio element's mode and file,
+ * which the row auditions. Nothing for a scene that is not the caller's,
+ * nor for a search that is out of bounds.
  */
 export async function sa_listSceneLibraryElements(
   idStory: number,
@@ -188,6 +191,9 @@ export async function sa_listSceneLibraryElements(
       name: vSceneElements.name,
       title: vSceneElements.title,
       description: vSceneElements.description,
+      // An Audio element's file and mode, to audition it from the row.
+      audioMode: elements.audioMode,
+      audioUrl: listedAudioUrl("elements", kind),
     })
     .from(vSceneElements)
     .innerJoin(elements, eq(elements.idElement, vSceneElements.idElement))
@@ -215,6 +221,8 @@ export async function sa_listSceneLibraryElements(
       name: row.name ?? "",
       title: row.title,
       description: row.description,
+      audioMode: row.audioMode,
+      audioUrl: row.audioUrl,
     }));
 }
 
@@ -230,6 +238,12 @@ export type UpdateStoryElementResult =
  *
  * A story the caller does not tell, and an element not in it, come back as
  * `root`.
+ *
+ * An Audio element changed to another kind stops playing: its links are
+ * written as paused where they stand in the same transaction; one changed
+ * between Effect and Background stops too, its links back at the start
+ * (soundStopOnEdit, stopSound). Either way the players' tables are told its
+ * sound is gone (publishElementAudioGone), as the pill's edit does.
  */
 export async function sa_updateStoryElement(
   idStory: number,
@@ -255,16 +269,21 @@ export async function sa_updateStoryElement(
 
   const current = await ownedElement(user.id, element.data, { idStory: story.data });
   if (!current) return { ok: false, errors: { root: NOT_THIS_STORYS_ELEMENT } };
+  const columns = elementColumns(values);
+  const stop = soundStopOnEdit(current, columns);
 
   try {
-    await db
-      .update(elements)
-      .set({
-        ...elementColumns(values),
-        ...(values.status !== current.status ? { status: values.status } : {}),
-        idUpdatedByUser: user.id,
-      })
-      .where(and(eq(elements.idElement, element.data), eq(elements.idStory, story.data)));
+    await db.transaction(async (tx) => {
+      await tx
+        .update(elements)
+        .set({
+          ...columns,
+          ...(values.status !== current.status ? { status: values.status } : {}),
+          idUpdatedByUser: user.id,
+        })
+        .where(and(eq(elements.idElement, element.data), eq(elements.idStory, story.data)));
+      await stopSound(tx, element.data, stop);
+    });
   } catch (error) {
     // The transition trigger raises rather than returns; see sa_updateSceneElement.
     // Anything else that went wrong is still an error.
@@ -273,13 +292,17 @@ export async function sa_updateStoryElement(
   }
 
   publishLater(() => publishElementChanged(story.data, element.data));
+  if (stop !== null) publishLater(() => publishElementAudioGone(story.data, element.data));
 
   const detail = await elementDetail(story.data, element.data);
   if (!detail) return { ok: false, errors: { root: NOT_THIS_STORYS_ELEMENT } };
   return { ok: true, element: detail };
 }
 
-/** The element as the story holds it, for the panel; null when it is not the story's. */
+/**
+ * The element as the story holds it, for the panel, with an Audio element's
+ * file for the run table's pills; null when it is not the story's.
+ */
 async function elementDetail(idStory: number, idElement: number): Promise<ElementDetail | null> {
   const [row] = await db
     .select({
@@ -297,11 +320,16 @@ async function elementDetail(idStory: number, idElement: number): Promise<Elemen
       url: elements.url,
       urlText: elements.urlText,
       picture: elementPicture("elements"),
+      audioMode: elements.audioMode,
+      audioUrl: elementAudioUrl("elements"),
     })
     .from(elements)
     .where(and(eq(elements.idElement, idElement), eq(elements.idStory, idStory)))
     .limit(1);
-  return row ?? null;
+  if (!row) return null;
+  // An element changed to another kind keeps its audio-tagged file, so the
+  // kind decides whether it has one to play.
+  return { ...row, audioUrl: row.kind === "AUDIO" ? row.audioUrl : null };
 }
 
 /**

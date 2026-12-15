@@ -7,6 +7,7 @@ import { after, before, beforeEach, describe, it } from "node:test";
 import { expect } from "expect";
 import { and, eq, inArray } from "drizzle-orm";
 import { elementIdOf } from "@/lib/scene-elements";
+import { AUDIO_ONLY_ON_AUDIO_ELEMENTS } from "@/lib/messages";
 import { describeWithDb, type Db, type Tables } from "@/test/db-suite";
 import {
   DEFAULT_TAGS,
@@ -129,6 +130,165 @@ describeWithDb(
         form({ kind: "THING", name: "Fixture rope" }),
       );
       expect(plain.ok && plain.item.sceneTags).toEqual([]);
+    });
+
+    it("makes an audio element at the table with its mode and the story's audio file", async () => {
+      const target = await sceneIn("ACTIVE", "Fixture scene for audio");
+      const [file] = await db
+        .insert(tables.attachments)
+        .values({
+          idStory: mine,
+          status: "READY",
+          url: "https://abc123.public.blob.vercel-storage.com/uploads/fixture/wind.mp3",
+          isUploaded: true,
+          fileName: "wind.mp3",
+          contentType: "audio/mpeg",
+          idCreatedByUser: suite.testUser,
+        })
+        .returning({ id: tables.attachments.idAttachment });
+      const elementRow = (idElement: number) =>
+        db
+          .select({ kind: tables.elements.kind, audioMode: tables.elements.audioMode })
+          .from(tables.elements)
+          .where(eq(tables.elements.idElement, idElement));
+
+      const made = await actions.sa_createSceneElement(mine, target, null, {
+        ...form({ kind: "AUDIO", name: "Fixture wind", audioMode: "BACKGROUND" }),
+        idAudioAttachment: file.id,
+      });
+      if (!made.ok) throw new Error(`refused: ${JSON.stringify(made)}`);
+      const idElement = elementIdOf(made.item);
+      expect(await elementRow(idElement)).toEqual([{ kind: "AUDIO", audioMode: "BACKGROUND" }]);
+      expect(
+        await db
+          .select({ tags: tables.attachmentUses.tags })
+          .from(tables.attachmentUses)
+          .where(
+            and(
+              eq(tables.attachmentUses.idAttachment, file.id),
+              eq(tables.attachmentUses.kind, "ELEMENT"),
+              eq(tables.attachmentUses.idExternal, idElement),
+            ),
+          ),
+      ).toEqual([{ tags: ["audio"] }]);
+
+      // Only an audio element takes the file; nothing is made for another kind.
+      expect(
+        await actions.sa_createSceneElement(mine, target, null, {
+          ...form({ kind: "PLACE", name: "Fixture not audio" }),
+          idAudioAttachment: file.id,
+        }),
+      ).toEqual({ ok: false, errors: { root: AUDIO_ONLY_ON_AUDIO_ELEMENTS } });
+      expect((await linksOf(target)).map((link) => link.idElement)).toEqual([idElement]);
+
+      // Edited at the table into another kind, it plays no longer.
+      const edited = await elementActions.sa_updateStoryElement(
+        mine,
+        idElement,
+        form({ kind: "THING", name: "Fixture wind", audioMode: "BACKGROUND" }),
+      );
+      expect(edited.ok).toBe(true);
+      expect(await elementRow(idElement)).toEqual([{ kind: "THING", audioMode: null }]);
+      await db.delete(tables.attachments).where(eq(tables.attachments.idAttachment, file.id));
+    });
+
+    // The storyteller's table plays a pill's sound from the pill a write hands
+    // back, so a new Audio element sounds without the scene being read again.
+    it("hands back an Audio element's pill with its sound, as the scene's read gives it", async () => {
+      const target = await sceneIn("ACTIVE", "Fixture scene for audio pills");
+      const other = await sceneIn("ACTIVE", "Fixture scene for linked audio pills");
+      const url = "https://abc123.public.blob.vercel-storage.com/uploads/fixture/surf.mp3";
+      const [file] = await db
+        .insert(tables.attachments)
+        .values({
+          idStory: mine,
+          status: "READY",
+          url,
+          isUploaded: true,
+          fileName: "surf.mp3",
+          contentType: "audio/mpeg",
+          idCreatedByUser: suite.testUser,
+        })
+        .returning({ id: tables.attachments.idAttachment });
+      // A link never played reads as the defaults, for the players included.
+      const sound = {
+        url,
+        mode: "BACKGROUND",
+        startedAt: null,
+        position: 0,
+        loop: false,
+        volume: 100,
+        forPlayers: true,
+      };
+      const { spaceFor } = await import("@/db/scene-space");
+      const readBack = async (idStoryScene: number, idSceneElement: number) =>
+        (await spaceFor(mine, idStoryScene)).inPlay.find(
+          (item) => item.idSceneElement === idSceneElement,
+        );
+      const names = ["Fixture surf", "Fixture hush", "Fixture shell"];
+      try {
+        const made = await actions.sa_createSceneElement(mine, target, null, {
+          ...form({ kind: "AUDIO", name: "Fixture surf", audioMode: "BACKGROUND" }),
+          idAudioAttachment: file.id,
+        });
+        if (!made.ok) throw new Error(`refused: ${JSON.stringify(made)}`);
+        expect(made.item.audio).toEqual(sound);
+        expect((await readBack(target, made.item.idSceneElement!))?.audio).toEqual(sound);
+
+        // One with no file yet has none; any other kind no sound at all.
+        const silent = await actions.sa_createSceneElement(
+          mine,
+          target,
+          null,
+          form({ kind: "AUDIO", name: "Fixture hush", audioMode: "EFFECT" }),
+        );
+        expect(silent.ok && silent.item.audio).toBeNull();
+        const plain = await actions.sa_createSceneElement(
+          mine,
+          target,
+          null,
+          form({ kind: "THING", name: "Fixture shell" }),
+        );
+        if (!plain.ok) throw new Error(`refused: ${JSON.stringify(plain)}`);
+        expect(plain.item).not.toHaveProperty("audio");
+
+        // From the library, into another scene, the pill comes with its sound.
+        const linked = await actions.sa_linkSceneElement(mine, other, elementIdOf(made.item));
+        if (!linked.ok) throw new Error(`refused: ${JSON.stringify(linked)}`);
+        expect(linked.item.audio).toEqual(sound);
+        expect((await readBack(other, linked.item.idSceneElement!))?.audio).toEqual(sound);
+        const library = await actions.sa_linkSceneElement(mine, other, abbey);
+        expect(library.ok && library.item).not.toHaveProperty("audio");
+
+        // Edited, its stored playback is what the pill says; edited into
+        // another kind, it keeps its file but plays no longer.
+        await db
+          .update(tables.sceneElements)
+          .set({ playbackInfo: { loop: true, volume: 30, forPlayers: false } })
+          .where(eq(tables.sceneElements.idSceneElement, made.item.idSceneElement!));
+        const edited = await actions.sa_updateSceneElement(
+          mine,
+          target,
+          made.item.idSceneElement!,
+          form({ kind: "AUDIO", name: "Fixture surf", audioMode: "BACKGROUND" }),
+        );
+        if (!edited.ok) throw new Error(`refused: ${JSON.stringify(edited)}`);
+        expect(edited.item.audio).toEqual({ ...sound, loop: true, volume: 30, forPlayers: false });
+        const changed = await actions.sa_updateSceneElement(
+          mine,
+          target,
+          made.item.idSceneElement!,
+          form({ kind: "THING", name: "Fixture surf" }),
+        );
+        if (!changed.ok) throw new Error(`refused: ${JSON.stringify(changed)}`);
+        expect(changed.item).not.toHaveProperty("audio");
+      } finally {
+        // The elements take their links with them; the file its use.
+        await db
+          .delete(tables.elements)
+          .where(and(eq(tables.elements.idStory, mine), inArray(tables.elements.name, names)));
+        await db.delete(tables.attachments).where(eq(tables.attachments.idAttachment, file.id));
+      }
     });
 
     it("refuses a new element with no name, a status off its workflow, a tag the scene lacks, or another's scene", async () => {

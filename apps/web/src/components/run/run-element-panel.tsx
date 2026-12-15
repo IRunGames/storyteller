@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { HStack, Separator, Stack, Text } from "@chakra-ui/react";
 import { Pencil } from "lucide-react";
+import { DEFAULT_AUDIO_MODE } from "@/lib/audio";
 import { isElementKind } from "@/lib/elements";
 import { SCENE_ELEMENT_HIDDEN, type SceneItem } from "@/lib/scene-elements";
 import type { ElementDetail, ElementPanelDetail, SceneLink } from "@/lib/run";
@@ -19,6 +20,7 @@ import { ElementHands } from "@/components/hands/element-hands";
 import { RunElementForm } from "./run-element-form";
 import { ElementDetailRows } from "./run-element-detail";
 import { RunSceneSection } from "./run-scene-section";
+import { RunAudioForPlayers } from "./run-audio-controls";
 import { sa_listStatusOptions } from "@/components/status/actions";
 
 type Props = {
@@ -101,6 +103,9 @@ type Loaded = ElementPanelDetail & {
  * way. Last of all, History: the story's other scenes the element has been
  * in (ElementHistory), closed until its chevron is pressed.
  *
+ * An Audio element's link has its Play for players switch at the foot of
+ * the scene's card (RunAudioForPlayers), the same switch its card shows.
+ *
  * The pill shows the link's picture for this scene when it has one, else
  * the element's, so a change to either here gives the play space whichever
  * the pill should now show (setImage). Every change made here goes to the
@@ -172,6 +177,13 @@ export function RunElementPanel({
   // The scene's part of the panel: only for an element in the scene, and
   // only while there is a scene to speak of.
   const inScene = Boolean(loaded?.link) && idStoryScene !== null;
+  // The link's pill in the play space, when it is an Audio element's: its
+  // sound is held for the table, so the switch here reads and moves that.
+  const audioItem = loaded?.link
+    ? sceneItems.items.find(
+        (each) => each.idSceneElement === loaded.link!.idSceneElement && each.audio !== undefined,
+      )
+    : undefined;
 
   // Changes kept in the loaded detail, so the pencil's form starts from what
   // was just set here rather than what the panel opened with.
@@ -314,6 +326,9 @@ export function RunElementPanel({
                   count,
                 )
               }
+              // The link's Play for players, as its card and its pill's
+              // volume panel have it; an Audio element's alone.
+              audio={audioItem && <RunAudioForPlayers item={audioItem} />}
             />
           )}
           <ElementDetailRows
@@ -330,6 +345,17 @@ export function RunElementPanel({
             onPictureCountChange={(count) =>
               sceneItems.setPictureCount({ part: "element", idElement }, count)
             }
+            // The element's file changed in its row: every pill of it plays
+            // the new one, and a list of elements lists it afresh.
+            onAudioChange={(audioUrl) => {
+              patchElement({ audioUrl });
+              sceneItems.setAudio(
+                idElement,
+                audioUrl,
+                loaded.element.audioMode ?? DEFAULT_AUDIO_MODE,
+              );
+              onChanged?.();
+            }}
             onImageChange={(picked, picture) => {
               // Shown as the players see it, when it is an annotated picture.
               const imageUrl = picture?.shownUrl ?? picked;
@@ -424,6 +450,9 @@ function EditForm({
     privateNotes: element.privateNotes ?? "",
     url: element.url ?? "",
     urlText: element.urlText ?? "",
+    // What the Plays as choice starts on: the element's own mode, or the
+    // default should its kind become Audio here.
+    audioMode: element.audioMode ?? DEFAULT_AUDIO_MODE,
     status: element.status,
     sceneStatus: link?.status ?? "",
     sceneUrl: link?.url ?? "",

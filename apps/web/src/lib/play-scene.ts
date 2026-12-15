@@ -1,3 +1,4 @@
+import type { PublicAudio } from "@/lib/audio";
 import { ELEMENT_KINDS } from "@/lib/elements";
 import type { ElementView } from "./element-view";
 import type { PublicElement, PublicSceneElement, StoryEvent } from "@/lib/realtime/events";
@@ -19,6 +20,12 @@ import {
 
 /** One element in the scene as the players see it: the element and its link, as published. */
 export type PlaySceneItem = { element: PublicElement; sceneElement: PublicSceneElement };
+
+/**
+ * The sound of a link the players may not see, as scene_audio.changed sends
+ * it: the link's id and the audio, nothing of the element.
+ */
+export type HiddenAudio = { idSceneElement: number; audio: PublicAudio };
 
 /** The scene being played, as the players' table holds it. */
 export type PlayScene = {
@@ -44,6 +51,12 @@ export type PlayScene = {
   coverUrl: string | null;
   /** The elements the players may see, in the storyteller's order. */
   items: PlaySceneItem[];
+  /**
+   * The background tracks of hidden links that are playing for the players
+   * (toHiddenAudio), which their table plays though it shows nothing of the
+   * elements. Empty wherever nothing is being played, a preview included.
+   */
+  hiddenAudio: HiddenAudio[];
 };
 
 export const EMPTY_PLAY_SCENE: PlayScene = {
@@ -52,6 +65,7 @@ export const EMPTY_PLAY_SCENE: PlayScene = {
   tags: [],
   coverUrl: null,
   items: [],
+  hiddenAudio: [],
 };
 
 /**
@@ -120,6 +134,11 @@ function staler(incoming: string | null, held: string | null): boolean {
  * that arrived late and is dropped. Items are matched by their link, since
  * an element may be in the scene more than once; a `removed` with no link
  * id (an older publisher's) takes every link of its element.
+ *
+ * A `removed` leaves the scene's hidden audio alone: hiding a link removes
+ * it too, right after its sound has moved to the hidden audio, and the
+ * sound must go on. Only a `scene_audio.changed` changes the hidden audio,
+ * one link's entry at a time, and a real removal sends one with none.
  */
 export function applyStoryEvent(
   scene: PlayScene,
@@ -174,7 +193,43 @@ export function applyStoryEvent(
         refetch: false,
       };
     }
+    // Another scene's is ignored rather than reloaded for: a change of scene
+    // says so itself (scene.changed), and the reload it asks for brings the
+    // new scene's hidden audio with it.
+    case "scene_audio.changed": {
+      if (scene.scene === null || event.idStoryScene !== scene.scene.idStoryScene) {
+        return { scene, refetch: false };
+      }
+      return {
+        scene: withHiddenAudio(scene, event.idSceneElement, event.audio),
+        refetch: false,
+      };
+    }
   }
+}
+
+/** The scene with one link's hidden audio set, replaced in place, or taken away for null. */
+function withHiddenAudio(
+  scene: PlayScene,
+  idSceneElement: number,
+  audio: PublicAudio | null,
+): PlayScene {
+  const held = scene.hiddenAudio.some((entry) => entry.idSceneElement === idSceneElement);
+  if (audio === null) {
+    if (!held) return scene;
+    return {
+      ...scene,
+      hiddenAudio: scene.hiddenAudio.filter((entry) => entry.idSceneElement !== idSceneElement),
+    };
+  }
+  return {
+    ...scene,
+    hiddenAudio: held
+      ? scene.hiddenAudio.map((entry) =>
+          entry.idSceneElement === idSceneElement ? { idSceneElement, audio } : entry,
+        )
+      : [...scene.hiddenAudio, { idSceneElement, audio }],
+  };
 }
 
 function withoutLink(scene: PlayScene, idSceneElement: number): PlayScene {

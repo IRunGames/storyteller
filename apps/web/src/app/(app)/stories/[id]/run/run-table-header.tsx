@@ -11,6 +11,14 @@ import { SessionNotesPopover } from "@/components/sessions/session-notes-popover
 import { PlayHeader } from "@/components/play/play-header";
 import { StoryTitleMenu } from "@/components/stories/story-title-menu";
 import { StatusPill } from "@/components/status/status-pill";
+import { useAudioPlayer } from "@/components/audio/audio-player";
+import { DeviceMuteButton } from "@/components/audio/device-mute-button";
+import { sa_addResourceAudio } from "@/components/scene-elements/actions";
+import { useRunAudioContext } from "@/components/run/run-audio-context";
+import { useSceneItemsContext } from "@/components/table-shell/scene-items-context";
+import { toaster } from "@/components/ui/toaster";
+import type { StoryResource } from "@/lib/attachments";
+import { useLatest } from "@/hooks/use-latest";
 import { JoinLinkButton } from "./join-link-button";
 import { RunSceneSelect } from "./run-scene-select";
 import { RunSessionTitle } from "./run-session-title";
@@ -40,11 +48,20 @@ type Props = {
 /**
  * The run table's header: the story's title menu (its resources among its
  * entries), the
- * session's title with its notes, the join link and its status chip, then
+ * session's title with its notes, the join link, the speaker that mutes
+ * this device (DeviceMuteButton) and the session's status chip, then
  * the scene selector and the scene's status chip; the panel toggles in the
  * middle (PlayHeader).
  * Ending the session takes the table down and goes back to the story's
  * page, since an ended session has nothing left to run.
+ *
+ * An audio resource pressed in the title menu is played for the table, as
+ * background audio, while what the run screen plays reaches it (a session
+ * being played, on a scene that is not complete): its sound goes into the
+ * scene as an Audio element's link (sa_addResourceAudio), whose pill then
+ * carries its controls, and is started as that pill's play button would
+ * start it. One already playing is left to play. Otherwise the menu plays
+ * the file on this device alone.
  */
 export function RunTableHeader({
   idStory,
@@ -62,6 +79,39 @@ export function RunTableHeader({
 }: Props) {
   const router = useRouter();
   const isComplete = scene?.status === SCENE_LOCKED_STATUS;
+  const player = useAudioPlayer();
+  const runAudio = useRunAudioContext();
+  const { put } = useSceneItemsContext();
+  // The latest of each, for the answer that arrives after a render or more.
+  const playerRef = useLatest(player);
+  const runAudioRef = useLatest(runAudio);
+  const idStoryScene = scene?.idStoryScene ?? null;
+
+  const playResource = (resource: StoryResource) => {
+    if (idStoryScene === null) return;
+    // The press is the click the browser waits for before it plays
+    // anything, so sound is unlocked here, before the answer.
+    if (player.locked) player.unlock();
+    const failed = (message: string) => toaster.create({ title: message, type: "error" });
+    sa_addResourceAudio(idStory, idStoryScene, resource.idAttachment).then(
+      (result) => {
+        if (!result.ok) {
+          failed(result.error);
+          return;
+        }
+        const { item } = result;
+        // Its pill, for a link just made; put leaves one already there alone.
+        put(item);
+        const audio = runAudioRef.current;
+        const key = audio.keyOf(item);
+        if (key === null) return;
+        const progress = playerRef.current.progress(key);
+        if (progress?.playing) return;
+        audio.controlsFor(item, progress)?.onPlayPause?.();
+      },
+      () => failed(`${resource.name} could not be played. Try again.`),
+    );
+  };
 
   return (
     <PlayHeader
@@ -71,6 +121,7 @@ export function RunTableHeader({
           idStory={idStory}
           title={title}
           isStoryteller
+          onPlayAudio={runAudio.reachesTable ? playResource : undefined}
           as="span"
           size="lg"
           fontWeight="medium"
@@ -93,6 +144,9 @@ export function RunTableHeader({
           {/* The join link beside the notes, whether or not a session is
               on: seats are handed out before play begins as well. */}
           <JoinLinkButton idStory={idStory} atTable={atTable} />
+          {/* Mutes this screen's sound alone, for a run screen that shares
+              a computer with a display table. */}
+          <DeviceMuteButton />
           {/* The session's status as a chip beside its title, and the
               way to pause, resume or end it. Pausing keeps the storyteller
               at the table: a pause is a break in play, and the same chip

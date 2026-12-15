@@ -12,6 +12,7 @@ describe("RUN_LIBRARY_TABS", () => {
       "Things",
       "Other",
       "Ephemera",
+      "Audio",
     ]);
   });
 });

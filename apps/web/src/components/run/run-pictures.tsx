@@ -14,7 +14,7 @@ import {
   Text,
 } from "@chakra-ui/react";
 import { Image as ImageIcon, Upload } from "lucide-react";
-import { ATTACH_HOLDER_NOUNS, type Attachment } from "@/lib/attachments";
+import { ATTACH_HOLDER_NOUNS, isAudio, type Attachment } from "@/lib/attachments";
 import type { PictureState } from "@/lib/annotations";
 import { attachmentLabel } from "@/lib/run";
 import {
@@ -358,14 +358,16 @@ function PictureTiles({
   }, [view.hasLoaded, key, seen]);
 
   if (!view.hasLoaded) return <Text color="fg.muted">Loading…</Text>;
-  if (view.rows.length === 0) {
+  // An Audio element's sound is among its uses, and is no picture.
+  const pictures = view.rows.filter((row) => !isAudio(row));
+  if (pictures.length === 0) {
     return (
       <Text fontSize="sm" color="fg.muted">
         No pictures yet.
       </Text>
     );
   }
-  const rows = [...view.rows].sort((a, b) => Number(b.isCover) - Number(a.isCover));
+  const rows = pictures.sort((a, b) => Number(b.isCover) - Number(a.isCover));
   return (
     <Grid
       role="list"
@@ -562,9 +564,13 @@ function coverKey(cover: Attachment | null): string {
   ].join("|");
 }
 
-/** Whether a row is a finished picture, the only kind shown, counted or made the cover. */
+/**
+ * Whether a row is a finished picture, the only kind shown, counted or made
+ * the cover. An Audio element's audio file is among its uses, but is its
+ * sound, never one of its pictures.
+ */
 export function isPicture(row: Attachment): boolean {
-  return row.status === "READY" && row.url !== null;
+  return row.status === "READY" && row.url !== null && !isAudio(row);
 }
 
 /** A picture as the storyteller is shown it: as the players see it, once annotated and rendered. */

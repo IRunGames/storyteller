@@ -1,9 +1,11 @@
+import { DEFAULT_AUDIO_MODE, type AudioMode } from "./audio";
+
 /**
  * The values of the elements_kind enum, in its order, which is the order the
  * Prep Work board gives the column for each. The database is the one that
  * enforces them; this list is what the board lays its columns out from.
  */
-export const ELEMENT_KINDS = ["PERSON", "PLACE", "THING", "OTHER", "EPHEMERA"] as const;
+export const ELEMENT_KINDS = ["PERSON", "PLACE", "THING", "OTHER", "EPHEMERA", "AUDIO"] as const;
 export type ElementKind = (typeof ELEMENT_KINDS)[number];
 
 /** Each kind as the kind dropdown and anything else naming one says it. */
@@ -13,6 +15,7 @@ export const ELEMENT_KIND_LABELS: Record<ElementKind, string> = {
   THING: "Thing",
   OTHER: "Other",
   EPHEMERA: "Ephemera",
+  AUDIO: "Audio",
 };
 
 /** Whether a string, such as a ?kind= in the address, is one of the kinds. */
@@ -73,6 +76,13 @@ export type StoryElement = {
   coverFogActive?: boolean;
   /** How many finished pictures it holds besides its cover; absent reads as none. */
   otherPictures?: number;
+  /**
+   * An Audio element's mode and the address of its file, which the run
+   * screen's library auditions from the row (null until it has a file);
+   * null for any other kind, and absent where not read.
+   */
+  audioMode?: AudioMode | null;
+  audioUrl?: string | null;
 };
 
 /**
@@ -101,13 +111,19 @@ export type ElementFormFields = {
   privateNotes: string;
   url: string;
   urlText: string;
+  /**
+   * Only an Audio element has one. The schemas require it for Audio; absent
+   * or null still reads as the default here, so no write leaves an Audio row
+   * without one, which the column's CHECK would refuse.
+   */
+  audioMode?: AudioMode | null;
 };
 
 /**
  * An element form's fields as the elements table holds them: the optional
  * text columns null when left empty, since "" is what an input posts and
  * null is what the column means by "none". The prep board's forms and the
- * run table's write the same nine columns, so this is the one mapping.
+ * run table's write the same ten columns, so this is the one mapping.
  */
 export function elementColumns(values: ElementFormFields) {
   return {
@@ -120,5 +136,6 @@ export function elementColumns(values: ElementFormFields) {
     privateNotes: values.privateNotes || null,
     url: values.url || null,
     urlText: values.urlText || null,
+    audioMode: values.kind === "AUDIO" ? (values.audioMode ?? DEFAULT_AUDIO_MODE) : null,
   };
 }

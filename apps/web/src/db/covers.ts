@@ -1,21 +1,26 @@
 import { and, eq, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { db } from "./index";
 import { attachments, attachmentUses, elements } from "./schema";
+import { ALLOWED_AUDIO_TYPES } from "@/lib/audio";
 import { COVER_TAG, PDF_CONTENT_TYPE, type AttachmentKind } from "@/lib/attachments";
 
 /**
- * The file is a picture, not a PDF: a typed link (no content type) or an
- * image. A PDF is a story resource to read, so it is never a cover and
- * never one of a scene's, an element's or a card's pictures; every way a
- * file is given to a holder holds to this.
+ * The file is a picture, not a PDF or an audio file: a typed link (no
+ * content type) or an image. A PDF is a story resource to read and an audio
+ * file is an element's sound, so neither is ever a cover or one of a
+ * scene's, an element's or a card's pictures; every way a file is given to a
+ * holder holds to this.
  */
 export const attachmentIsPicture = or(
   isNull(attachments.contentType),
-  ne(attachments.contentType, PDF_CONTENT_TYPE),
+  and(
+    ne(attachments.contentType, PDF_CONTENT_TYPE),
+    notInArray(attachments.contentType, [...ALLOWED_AUDIO_TYPES]),
+  ),
 );
 
 /** Anything that can update, insert and delete: the pool, or a caller's transaction. */
-type Executor = Pick<typeof db, "update" | "insert" | "delete">;
+export type Executor = Pick<typeof db, "update" | "insert" | "delete">;
 
 /**
  * tags @> '{cover}', the predicate attachment_uses_one_cover_idx is built

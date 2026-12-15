@@ -256,6 +256,7 @@ const grok = {
   privateNotes: "",
   url: "",
   urlText: "",
+  audioMode: null,
 };
 
 describe("ElementForm stat blocks", () => {

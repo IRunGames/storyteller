@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idSchema } from "@/lib/schemas";
+import { isAudioType, MAX_AUDIO_BYTES } from "./audio";
 import { PDF_CONTENT_TYPE } from "./attachments";
 import { MAX_IMAGE_BYTES, MAX_PDF_BYTES } from "./image-uploads";
 
@@ -66,7 +67,7 @@ export const attachmentUrlSchema = z
  * a plain integer, so the bounds here are the upload route's rather than the
  * database's: a name or type longer than any file system gives, or a size
  * negative or past what the route issues a token for (MAX_PDF_BYTES for a
- * PDF, MAX_IMAGE_BYTES for anything else), is not something the uploader
+ * PDF, MAX_AUDIO_BYTES for audio, MAX_IMAGE_BYTES for anything else), is not something the uploader
  * sent.
  */
 export const attachmentFileSchema = z
@@ -76,12 +77,13 @@ export const attachmentFileSchema = z
     byteSize: z
       .int()
       .nonnegative()
-      .max(MAX_PDF_BYTES, "That PDF is larger than the 50 MB limit.")
+      .max(Math.max(MAX_PDF_BYTES, MAX_AUDIO_BYTES), "That file is larger than the 50 MB limit.")
       .optional(),
   })
   .refine(
     (file) =>
       file.contentType === PDF_CONTENT_TYPE ||
+      isAudioType(file.contentType) ||
       file.byteSize === undefined ||
       file.byteSize <= MAX_IMAGE_BYTES,
     { path: ["byteSize"], message: "That image is larger than the 10 MB limit." },

@@ -8,6 +8,7 @@ import {
   withShowing,
   type SceneItem,
 } from "@/lib/scene-elements";
+import { DEFAULT_AUDIO_MODE, type AudioMode } from "@/lib/audio";
 import type { ElementDetail } from "@/lib/run";
 
 /**
@@ -64,9 +65,18 @@ export type SceneItems = {
    * An element edited as the story holds it: its pill, if it is in play,
    * takes the new fields and the element's picture, marked annotated,
    * covered in fog and with fog active as that picture is, keeps the field
-   * it was showing, and moves under its new kind's key if the kind changed.
+   * it was showing, and moves under its new kind's key if the kind changed;
+   * an Audio element's sound follows its mode and its file, and goes with
+   * the kind.
    */
   editElement: (element: ElementDetail) => void;
+  /**
+   * An Audio element's file chosen, uploaded or taken off in the element
+   * panel's audio field, which is no edit of the element: every pill of it
+   * plays the new file, stopped at its start, or none (url null). `mode` is
+   * the element's, for a pill that had no file to take it from.
+   */
+  setAudio: (idElement: number, url: string | null, mode: AudioMode) => void;
   /** An item's status in the scene, by key. */
   setStatus: (key: string, status: string) => void;
   /**
@@ -84,6 +94,52 @@ export type SceneItems = {
    */
   renameTags: (renamed: (tag: string) => string) => void;
 };
+
+/**
+ * A pill's sound once its element plays the file at `url` (null for none):
+ * as it was for the same file, in the mode given; for another file, that
+ * file stopped at its start, keeping the link's loop, volume and Play for
+ * players, which belong to the link and not the file (the defaults for a
+ * pill that had no file).
+ */
+function withAudioFile(
+  audio: SceneItem["audio"],
+  url: string | null,
+  mode: AudioMode,
+): SceneItem["audio"] {
+  if (url === null) return null;
+  if (audio && audio.url === url) return { ...audio, mode };
+  return {
+    url,
+    mode,
+    startedAt: null,
+    position: 0,
+    loop: audio?.loop ?? false,
+    volume: audio?.volume ?? 100,
+    forPlayers: audio?.forPlayers ?? true,
+  };
+}
+
+/**
+ * A pill's sound after its element was edited as the story holds it: none
+ * for an element that is not Audio, whose links the server has paused; for
+ * an Audio element, the file the edit says it plays (ElementDetail.audioUrl),
+ * so an element made Audio, or given another file, plays it without the
+ * space being read again. An edit that does not say keeps the pill's sound,
+ * in the mode it now plays in.
+ */
+function soundAfterEdit(
+  audio: SceneItem["audio"],
+  element: ElementDetail,
+): Pick<SceneItem, "audio"> {
+  if (element.kind !== "AUDIO") return {};
+  const mode = element.audioMode ?? (audio ? audio.mode : DEFAULT_AUDIO_MODE);
+  if (element.audioUrl !== undefined)
+    return { audio: withAudioFile(audio, element.audioUrl, mode) };
+  if (audio === undefined) return {};
+  if (audio === null || !element.audioMode) return { audio };
+  return { audio: { ...audio, mode: element.audioMode } };
+}
 
 /**
  * The list behind a table's play space, with the one reducer for each
@@ -190,6 +246,7 @@ export function useSceneItems(initial: SceneItem[]): SceneItems {
             annotated: _was,
             fogCovered: _wasCovered,
             fogActive: _wasActive,
+            audio,
             ...rest
           } = existing;
           const moved: SceneItem = {
@@ -200,6 +257,7 @@ export function useSceneItems(initial: SceneItem[]): SceneItems {
             ...(element.picture?.isAnnotated ? { annotated: true } : {}),
             ...(element.picture?.fogCovered ? { fogCovered: true } : {}),
             ...(element.picture?.fogActive ? { fogActive: true } : {}),
+            ...soundAfterEdit(audio, element),
           };
           // Something the page alone holds has no fields to choose among.
           if (!existing.fields) return { ...moved, label: element.name, detail: element.title };
@@ -216,6 +274,17 @@ export function useSceneItems(initial: SceneItem[]): SceneItems {
             existing.showing ?? DEFAULT_ELEMENT_SHOWING,
           );
         }),
+      ),
+    [],
+  );
+  const setAudio = useCallback(
+    (idElement: number, url: string | null, mode: AudioMode) =>
+      setItems((current) =>
+        current.map((existing) =>
+          existing.kind === "ATTACHMENT" || elementIdOf(existing) !== idElement
+            ? existing
+            : { ...existing, audio: withAudioFile(existing.audio, url, mode) },
+        ),
       ),
     [],
   );
@@ -263,6 +332,7 @@ export function useSceneItems(initial: SceneItem[]): SceneItems {
       setImage,
       setPictureCount,
       editElement,
+      setAudio,
       setStatus,
       patchLink,
       renameTags,
@@ -277,6 +347,7 @@ export function useSceneItems(initial: SceneItem[]): SceneItems {
       setImage,
       setPictureCount,
       editElement,
+      setAudio,
       setStatus,
       patchLink,
       renameTags,

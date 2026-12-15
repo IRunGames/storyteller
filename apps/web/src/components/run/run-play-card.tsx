@@ -18,6 +18,7 @@ import { RunPictureCount } from "./run-picture-count";
 import { RunPictureTack } from "./run-picture-tack";
 import { RunPillName } from "./run-pill-name";
 import { RunPillPreview } from "./run-pill-preview";
+import { RunAudioControls } from "./run-audio-controls";
 import { RunSceneStatusMenu } from "./run-scene-status-menu";
 import { useRunPlayPill, withPicture, type RunPlayPillProps } from "./use-run-play-pill";
 
@@ -34,7 +35,11 @@ type Props = RunPlayPillProps & {
  * picture count and its fog mark sit at the upper left, under the name;
  * the name, a dropdown of the fields it can show, is inlaid at the upper
  * right with the title under it, on a bar across the top of the card,
- * the health drop in that bar's upper left corner; and the info toggle, the status
+ * the health drop in that bar's upper left corner; an Audio element's
+ * controls under the title on the same bar (RunAudioControls), the volume
+ * and Play for players in place but on a small card, which keeps them
+ * behind its volume button as a pill does, for want of height; the card
+ * keeps its cover. The info toggle, the status
  * menu, the die and the chevron are in the lower left. An element with no picture
  * has the + that gives it one among the buttons. While the card's picture is
  * up for the players from its tack the card is drawn at twice its width, as
@@ -130,6 +135,12 @@ export function RunPlayCard(props: Props) {
               >
                 {item.detail}
               </OverflowTooltip>
+            ) : undefined
+          }
+          // An Audio element's controls, under its name; its cover stays.
+          audio={
+            item.audio !== undefined ? (
+              <RunAudioControls item={item} size={size === "SMALL" ? "compact" : "card"} />
             ) : undefined
           }
           health={item.health !== undefined ? <HealthDrop level={item.health} /> : undefined}

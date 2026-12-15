@@ -11,6 +11,8 @@ import { Toaster } from "@/components/ui/toaster";
 import { UserProvider } from "@/components/auth/user-provider";
 import type { CurrentUser } from "@/lib/current-user";
 import { EMPTY_PLAY_SCENE, type PlayScene } from "@/lib/play-scene";
+import type { PublicAudio } from "@/lib/audio";
+import { installFakeAudio, type InstalledFakeAudio } from "@/test/fake-audio";
 import type { StorySession } from "@/lib/stories";
 import type { StoryEvent } from "@/lib/realtime/events";
 import type { SetElementNotesResult, UntapSceneElementResult } from "@/components/play/actions";
@@ -120,6 +122,7 @@ const scene: PlayScene = {
   tags: ["scene", "elements"],
   coverUrl: null,
   items: [zed],
+  hiddenAudio: [],
 };
 
 // Static imports are hoisted, so the module under test can only be loaded
@@ -691,6 +694,7 @@ describe("PlayTable", () => {
       tags: [],
       coverUrl: null,
       items: [],
+      hiddenAudio: [],
     });
     await settle();
     expect(screen.getByText("No session is being played.")).toBeInTheDocument();
@@ -1673,6 +1677,158 @@ describe("PlayTable", () => {
     expect(sa_setUserPreference.mock.calls[0].arguments[0]).toEqual({
       key: "play.showCharacter",
       value: true,
+    });
+  });
+
+  describe("sound", () => {
+    let audio: InstalledFakeAudio;
+
+    beforeEach(() => {
+      audio = installFakeAudio();
+    });
+
+    afterEach(() => {
+      audio.restore();
+      window.sessionStorage.clear();
+    });
+
+    const RAIN_URL = "https://blob.test/rain.mp3";
+    const ROAR_URL = "https://blob.test/roar.mp3";
+    // Background audio the storyteller started just now, looping.
+    const rainAudio = (): PublicAudio => ({
+      url: RAIN_URL,
+      mode: "BACKGROUND",
+      startedAt: new Date().toISOString(),
+      position: 0,
+      loop: true,
+      volume: 80,
+    });
+    // An effect as the scene's read gives it: never playing.
+    const roarAudio: PublicAudio = {
+      url: ROAR_URL,
+      mode: "EFFECT",
+      startedAt: null,
+      position: 0,
+      loop: false,
+      volume: 100,
+    };
+    /** An Audio element the players see, with the sound they are to hear. */
+    const heard = (idSceneElement: number, name: string, sound: PublicAudio) => ({
+      element: { ...zed.element, idElement: idSceneElement + 100, kind: "AUDIO", name },
+      sceneElement: {
+        ...zed.sceneElement,
+        idSceneElement,
+        idElement: idSceneElement + 100,
+        elementShowing: "name",
+        audio: sound,
+      },
+    });
+    const at = { v: 1 as const, at: "2026-12-14T10:00:00.000Z", idStory: 7 };
+
+    /** The speaker's unlocking click, then every file says how long it is. */
+    async function turnSoundOn(u: ReturnType<typeof userEvent.setup>) {
+      await u.click(
+        within(screen.getByRole("banner")).getByRole("button", { name: "Turn sound on" }),
+      );
+      act(() => audio.loadMetadata(120));
+    }
+
+    it("plays the scene's sound once the speaker in the header has had its click", async () => {
+      const u = userEvent.setup();
+      renderTable({}, "3. Kildealg", user, {
+        ...scene,
+        items: [zed, heard(21, "Rain", rainAudio())],
+      });
+      await connected();
+      // The pill carries the player's own volume.
+      expect(screen.getByRole("button", { name: "Volume" })).toBeInTheDocument();
+
+      await turnSoundOn(u);
+      expect(audio.context?.resumeCount).toBe(1);
+      expect(audio.element(RAIN_URL).paused).toBe(false);
+      // Nothing hidden is playing, so the speaker has nothing more to do.
+      expect(screen.queryByRole("button", { name: "Mute hidden sound" })).not.toBeInTheDocument();
+    });
+
+    it("goes on playing a background track the storyteller hides, which the speaker then mutes", async () => {
+      const u = userEvent.setup();
+      const rain = rainAudio();
+      renderTable({}, "3. Kildealg", user, { ...scene, items: [zed, heard(21, "Rain", rain)] });
+      await connected();
+      await turnSoundOn(u);
+      const element = audio.element(RAIN_URL);
+      element.forget();
+
+      // Hiding sends the sound apart, then takes the link away.
+      await deliver({
+        ...at,
+        type: "scene_audio.changed",
+        idStoryScene: 3,
+        idSceneElement: 21,
+        audio: rain,
+      });
+      await deliver({
+        ...at,
+        type: "scene_element.removed",
+        idStoryScene: 3,
+        idElement: 121,
+        idSceneElement: 21,
+      });
+      expect(screen.queryByText("Rain")).not.toBeInTheDocument();
+      // Neither stopped nor started again, nor moved.
+      expect(element.paused).toBe(false);
+      expect(element.calls).toEqual([]);
+      expect(element.seeks).toEqual([]);
+      expect(audio.gain(RAIN_URL)).toBeCloseTo(0.8);
+
+      const speaker = screen.getByRole("button", { name: "Mute hidden sound" });
+      expect(speaker).toHaveAttribute("aria-pressed", "false");
+      await u.click(speaker);
+      expect(speaker).toHaveAttribute("aria-pressed", "true");
+      expect(audio.gain(RAIN_URL)).toBe(0);
+    });
+
+    it("keeps an effect sounding when the scene is read again, and stops it on another scene", async () => {
+      const u = userEvent.setup();
+      const docks = { ...scene, items: [zed, heard(23, "Roar", roarAudio)] };
+      // Each read of the scene a fresh copy, as the server's would be.
+      sa_getPlayScene.mock.mockImplementation(async () => structuredClone(docks));
+      renderTable({}, "3. Kildealg", user, docks);
+      await connected();
+
+      await deliver({
+        ...at,
+        type: "scene_element.custom",
+        idStoryScene: 3,
+        idElement: 123,
+        idSceneElement: 23,
+        custom: {
+          action: "audio.state",
+          audio: { ...roarAudio, startedAt: new Date().toISOString() },
+        },
+      });
+      await turnSoundOn(u);
+      const element = audio.element(ROAR_URL);
+      expect(element.paused).toBe(false);
+      element.forget();
+
+      // The scene's stacks, view or status changed: the same scene, read again.
+      sa_getPlayScene.mock.resetCalls();
+      await deliver({ ...at, type: "scene.changed", idStoryScene: 3 });
+      await waitFor(() => expect(sa_getPlayScene.mock.callCount()).toBe(1));
+      await settle();
+      expect(element.paused).toBe(false);
+      expect(element.count("pause")).toBe(0);
+
+      // The table moves on.
+      sa_getPlayScene.mock.mockImplementation(async () => ({
+        ...structuredClone(docks),
+        scene: { ...docks.scene!, idStoryScene: 4, title: "The abbey" },
+        items: [],
+      }));
+      await deliver({ ...at, type: "scene.changed", idStoryScene: 4 });
+      await screen.findByRole("heading", { name: "The abbey" });
+      expect(element.paused).toBe(true);
     });
   });
 });

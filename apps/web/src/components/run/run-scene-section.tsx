@@ -74,6 +74,8 @@ type Props = {
   ) => void;
   /** How many pictures the link has for this scene, as read on opening and on each change. */
   onPictureCountChange?: (count: number) => void;
+  /** At the foot of the card: an Audio element's Play for players switch. */
+  audio?: ReactNode;
 };
 
 /**
@@ -89,7 +91,9 @@ type Props = {
  * the info toggle the pill has (RunInfoToggle), pressing the same way, and
  * at its right end a thumbnail of the link's cover for this scene, or a
  * placeholder for none, which opens the link's pictures in a popover. The
- * one row is Link. The link's stat blocks are under the panel's Stat blocks
+ * rows are Link and Private notes; an Audio element's Play for players
+ * switch, which the panel hands in, is at the card's foot. The link's stat
+ * blocks are under the panel's Stat blocks
  * line (ElementStatBlocks, folded), beside the element's own.
  *
  * In the popover, the link's pictures (RunPictures), its cover first: the
@@ -116,6 +120,7 @@ export function RunSceneSection({
   onImageLoaded,
   onImageChange,
   onPictureCountChange,
+  audio,
 }: Props) {
   // The link's pictures, read as this mounts; each reading reports the
   // cover, so the pill shows it, and how many there are, which it counts.
@@ -253,6 +258,7 @@ export function RunSceneSection({
           {picturesCell}
         </HStack>
         <DetailSection rows={rows} />
+        {audio}
       </Stack>
     </Stack>
   );

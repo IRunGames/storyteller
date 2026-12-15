@@ -11,6 +11,7 @@ export const NOT_THIS_STORY = "That scene is not part of this story.";
 export const NOT_THIS_STORYS_SESSION = "That session is not part of this story.";
 export const NOT_THIS_STORYS_ELEMENT = "That element is not part of this story.";
 export const NOT_THIS_STORYS_PICTURE = "That attachment is not a picture in this story.";
+export const NOT_THIS_STORYS_AUDIO = "That is not one of this story's finished audio files.";
 export const NOT_IN_THIS_SCENE = "That element is not in this scene.";
 export const NOT_THAT_SCENES_ELEMENTS =
   "Those elements are no longer in that scene. Choose the scene again.";
@@ -46,6 +47,11 @@ export const NOT_A_PULSE = "That is not something the players' table answers.";
 export const NOT_FOR_PLAYERS_YET = "That picture cannot be put up for the players yet.";
 export const NO_SUCH_FIELD = "Choose the initial name, the name, the title or the label.";
 export const NOTHING_TO_ROLL = "There is nothing to roll.";
+export const AUDIO_ONLY_ON_AUDIO_ELEMENTS = "Only an audio element takes an audio file.";
+export const NOT_AN_AUDIO_ELEMENT = "Only an audio element has a sound to play.";
+export const NO_AUDIO_FILE = "Give the element an audio file before playing it.";
+export const NO_SUCH_VOLUME = "Choose a volume from 0 to 100.";
+export const NO_SUCH_POSITION = "Choose a point in the track, in seconds from its start.";
 
 // An annotated picture (components/annotations): the drawing a change would
 // delete, a picture that cannot be drawn on, a drawing saved from elsewhere.

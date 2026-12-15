@@ -20,6 +20,7 @@ import { OverflowTooltip } from "@/components/popovers/overflow-tooltip";
 import { PlayInfoPopover } from "@/components/table-shell/play-info-popover";
 import { PlayUntapButton } from "./play-untap-button";
 import { HealthDrop } from "@/components/table-shell/health-drop";
+import { PlayAudioControls, usePlayAudioTrack } from "./play-audio-controls";
 
 type Props = {
   idStory: number;
@@ -76,6 +77,11 @@ type Props = {
  * tooltip is the words given for the link, else the address. It goes with
  * the info: with show_info off the link is kept back too, off the wire
  * (lib/realtime/events.ts) and off the pill.
+ *
+ * An Audio element the table is sounding (usePlayAudioTrack) has its
+ * controls on a line under its name (PlayAudioControls): where the track
+ * is, whether it loops, and the player's own volume. Nothing on it plays or
+ * stops the sound, which is the storyteller's to run.
  */
 export function PlayPill({
   idStory,
@@ -97,19 +103,12 @@ export function PlayPill({
   // cover shows through it, and its text a shade dimmer, rather than
   // standing out as the cards in play do.
   const isDimmed = isDisabled || isTapped;
+  // An Audio element the table is sounding: null for every other pill, and
+  // away from the table.
+  const track = usePlayAudioTrack(item);
 
-  const pill = (
-    <HStack
-      gap="2"
-      p="2"
-      ps="3"
-      borderWidth="1px"
-      rounded="2xl"
-      bg={isDimmed ? "bg.panel/25" : "bg.panel/55"}
-      opacity={isDimmed ? 0.7 : undefined}
-      backdropFilter="blur(6px)"
-      data-scene-status={item.sceneStatus}
-    >
+  const row = (
+    <>
       {/* Switched off: a ban leads the pill, before everything, so the
           grey italics are not mistaken for a tapped element's dimming.
           Focusable, so the keyboard reaches its tooltip too. */}
@@ -183,6 +182,43 @@ export function PlayPill({
           history={withHistory ? { idStoryScene } : null}
         />
       )}
+    </>
+  );
+
+  const pill = track ? (
+    // An Audio element's controls on a line of their own under its name, as
+    // the storyteller's pill has them: the bar needs the pill's whole width,
+    // which the name's column does not have. The pill's own look is the
+    // other pills', on the frame round both lines.
+    <Stack
+      gap="0"
+      borderWidth="1px"
+      rounded="2xl"
+      bg={isDimmed ? "bg.panel/25" : "bg.panel/55"}
+      opacity={isDimmed ? 0.7 : undefined}
+      backdropFilter="blur(6px)"
+      data-scene-status={item.sceneStatus}
+    >
+      <HStack gap="2" p="2" ps="3">
+        {row}
+      </HStack>
+      <Box px="2" pb="2">
+        <PlayAudioControls track={track} size="pill" />
+      </Box>
+    </Stack>
+  ) : (
+    <HStack
+      gap="2"
+      p="2"
+      ps="3"
+      borderWidth="1px"
+      rounded="2xl"
+      bg={isDimmed ? "bg.panel/25" : "bg.panel/55"}
+      opacity={isDimmed ? 0.7 : undefined}
+      backdropFilter="blur(6px)"
+      data-scene-status={item.sceneStatus}
+    >
+      {row}
     </HStack>
   );
 

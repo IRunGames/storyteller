@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import { expect } from "expect";
 
+import { ALLOWED_AUDIO_TYPES, MAX_AUDIO_BYTES } from "./audio";
 import {
   ALLOWED_IMAGE_TYPES,
   MAX_AVATAR_BYTES,
@@ -101,6 +102,21 @@ describe("PDF uploads", () => {
     ]);
     expect(maxUploadBytes(`uploads/${USER}/avatar/me.pdf`, USER)).toBe(MAX_AVATAR_BYTES);
     expect(previewPrefix(USER)).toBe(`uploads/${USER}/previews/`);
+  });
+});
+
+describe("audio uploads", () => {
+  it("takes audio alone up to 50 MB on an audio path, and a picture anywhere else", () => {
+    expect(maxUploadBytes(`uploads/${USER}/Rain.MP3`, USER)).toBe(MAX_AUDIO_BYTES);
+    expect(allowedUploadTypes(`uploads/${USER}/Rain.MP3`, USER)).toEqual([...ALLOWED_AUDIO_TYPES]);
+    expect(allowedUploadTypes(`uploads/${USER}/map.png`, USER)).toEqual([...ALLOWED_IMAGE_TYPES]);
+  });
+
+  it("never takes audio as a profile picture", () => {
+    expect(allowedUploadTypes(`uploads/${USER}/avatar/me.mp3`, USER)).toEqual([
+      ...ALLOWED_IMAGE_TYPES,
+    ]);
+    expect(maxUploadBytes(`uploads/${USER}/avatar/me.mp3`, USER)).toBe(MAX_AVATAR_BYTES);
   });
 });
 

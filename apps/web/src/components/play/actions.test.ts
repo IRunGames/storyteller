@@ -1049,9 +1049,219 @@ describeWithDb("play table actions", { email: TEST_USER_EMAIL }, (suite) => {
         tags: [],
         coverUrl: null,
         items: [],
+        hiddenAudio: [],
       });
       await db.delete(tables.storySessions).where(eq(tables.storySessions.idStory, playsIn));
       expect((await actions.sa_getPlayScene(playsIn))?.idStorySession).toBeNull();
+    });
+
+    // What a player's table plays, and the little it may know of an element
+    // it cannot see: a hidden track's link and its sound, never its name.
+    describe("an Audio element's sound", () => {
+      const STORE = "https://abc.public.blob.vercel-storage.com";
+      const RAIN_URL = `${STORE}/uploads/u/play-fixture-rain.mp3`;
+      const BELL_URL = `${STORE}/uploads/u/play-fixture-bell.mp3`;
+      // Stored on every link here: a track under way, for the players.
+      const PLAYING = {
+        startedAt: "2026-12-14T10:00:00.000Z",
+        position: 3,
+        loop: true,
+        volume: 60,
+        forPlayers: true,
+      };
+      const AUDIO_KEYS = ["loop", "mode", "position", "startedAt", "url", "volume"];
+      let rain = 0;
+      let bell = 0;
+      let crate = 0;
+      let rainLink = 0;
+      let bellLink = 0;
+      let crateLink = 0;
+      let files: number[] = [];
+
+      before(async () => {
+        // A background track, an effect, and a thing that was an Audio
+        // element once and kept its file (an element changed to another kind
+        // keeps its audio-tagged use).
+        [{ id: rain }, { id: bell }, { id: crate }] = await db
+          .insert(tables.elements)
+          .values([
+            {
+              idStory: playsIn,
+              kind: "AUDIO",
+              audioMode: "BACKGROUND",
+              name: "Play fixture rain",
+              idCreatedByUser: otherUserId,
+            },
+            {
+              idStory: playsIn,
+              kind: "AUDIO",
+              audioMode: "EFFECT",
+              name: "Play fixture bell",
+              idCreatedByUser: otherUserId,
+            },
+            {
+              idStory: playsIn,
+              kind: "THING",
+              name: "Play fixture crate",
+              idCreatedByUser: otherUserId,
+            },
+          ])
+          .returning({ id: tables.elements.idElement });
+        files = (
+          await db
+            .insert(tables.attachments)
+            .values(
+              [RAIN_URL, BELL_URL].map((url) => ({
+                idStory: playsIn,
+                status: "READY",
+                url,
+                isUploaded: true,
+                fileName: url.split("/").pop(),
+                contentType: "audio/mpeg",
+                idCreatedByUser: otherUserId,
+              })),
+            )
+            .returning({ id: tables.attachments.idAttachment })
+        ).map((row) => row.id);
+        await db.insert(tables.attachmentUses).values(
+          [
+            [files[0], rain],
+            [files[1], bell],
+            [files[0], crate],
+          ].map(([idAttachment, idExternal]) => ({
+            idAttachment,
+            kind: "ELEMENT",
+            idExternal,
+            tags: ["audio"],
+            idCreatedByUser: otherUserId,
+          })),
+        );
+        [{ id: rainLink }, { id: bellLink }, { id: crateLink }] = await db
+          .insert(tables.sceneElements)
+          .values(
+            [rain, bell, crate].map((idElement) => ({
+              idStoryScene: docks,
+              idElement,
+              playbackInfo: PLAYING,
+              idCreatedByUser: otherUserId,
+            })),
+          )
+          .returning({ id: tables.sceneElements.idSceneElement });
+      });
+
+      // The rain starts each case hidden and playing for the players, the
+      // others shown.
+      beforeEach(async () => {
+        await db
+          .update(tables.sceneElements)
+          .set({ status: "READY", playbackInfo: PLAYING })
+          .where(inArray(tables.sceneElements.idSceneElement, [rainLink, bellLink, crateLink]));
+        await linkSet(rainLink, { status: "INVISIBLE" });
+      });
+
+      after(async () => {
+        if (files.length) {
+          await db
+            .delete(tables.attachments)
+            .where(inArray(tables.attachments.idAttachment, files));
+        }
+        await db
+          .delete(tables.elements)
+          .where(inArray(tables.elements.idElement, [rain, bell, crate]));
+      });
+
+      async function linkSet(
+        idSceneElement: number,
+        values: Partial<Tables["sceneElements"]["$inferInsert"]>,
+      ) {
+        await db
+          .update(tables.sceneElements)
+          .set(values)
+          .where(eq(tables.sceneElements.idSceneElement, idSceneElement));
+      }
+
+      const linkIn = (scene: Awaited<ReturnType<typeof actions.sa_getPlayScene>>, id: number) =>
+        scene!.items.find((item) => item.sceneElement.idSceneElement === id);
+
+      it("gives a hidden background track that is playing as hidden audio, its link and its sound alone", async () => {
+        await onScene(docks);
+        const scene = await actions.sa_getPlayScene(playsIn);
+        expect(linkIn(scene, rainLink)).toBeUndefined();
+        expect(scene!.hiddenAudio).toEqual([
+          {
+            idSceneElement: rainLink,
+            audio: {
+              url: RAIN_URL,
+              mode: "BACKGROUND",
+              startedAt: "2026-12-14T10:00:00.000Z",
+              position: 3,
+              loop: true,
+              volume: 60,
+            },
+          },
+        ]);
+        const [entry] = scene!.hiddenAudio;
+        expect(Object.keys(entry).sort()).toEqual(["audio", "idSceneElement"]);
+        expect(Object.keys(entry.audio).sort()).toEqual(AUDIO_KEYS);
+        expect(JSON.stringify(scene!.hiddenAudio)).not.toContain("Play fixture rain");
+
+        // Paused, it is not playing for anyone to keep in step with.
+        await linkSet(rainLink, { playbackInfo: { ...PLAYING, startedAt: null } });
+        expect((await actions.sa_getPlayScene(playsIn))!.hiddenAudio).toEqual([]);
+      });
+
+      it("gives no sound the storyteller keeps from the players, hidden or shown", async () => {
+        await onScene(docks);
+        await linkSet(rainLink, { playbackInfo: { ...PLAYING, forPlayers: false } });
+        const hidden = await actions.sa_getPlayScene(playsIn);
+        expect(hidden!.hiddenAudio).toEqual([]);
+        expect(linkIn(hidden, rainLink)).toBeUndefined();
+
+        await linkSet(rainLink, { status: "READY" });
+        const shown = await actions.sa_getPlayScene(playsIn);
+        expect(shown!.hiddenAudio).toEqual([]);
+        expect(linkIn(shown, rainLink)!.sceneElement).not.toHaveProperty("audio");
+
+        // For the players again, a shown track's sound is on its link.
+        await linkSet(rainLink, { playbackInfo: PLAYING });
+        const heard = await actions.sa_getPlayScene(playsIn);
+        expect(heard!.hiddenAudio).toEqual([]);
+        expect(linkIn(heard, rainLink)!.sceneElement.audio).toEqual({
+          url: RAIN_URL,
+          mode: "BACKGROUND",
+          startedAt: "2026-12-14T10:00:00.000Z",
+          position: 3,
+          loop: true,
+          volume: 60,
+        });
+        expect(Object.keys(linkIn(heard, rainLink)!.sceneElement.audio!).sort()).toEqual(
+          AUDIO_KEYS,
+        );
+      });
+
+      it("gives an effect as not playing, and no sound for an element that is no longer audio", async () => {
+        await onScene(docks);
+        const scene = await actions.sa_getPlayScene(playsIn);
+        expect(linkIn(scene, bellLink)!.sceneElement.audio).toEqual({
+          url: BELL_URL,
+          mode: "EFFECT",
+          startedAt: null,
+          position: 0,
+          loop: true,
+          volume: 60,
+        });
+        expect(linkIn(scene, crateLink)!.sceneElement).not.toHaveProperty("audio");
+
+        // Neither is hidden audio when hidden: an effect's playing is never
+        // saved, and the crate has no sound.
+        await linkSet(bellLink, { status: "INVISIBLE" });
+        await linkSet(crateLink, { status: "INVISIBLE" });
+        expect(
+          (await actions.sa_getPlayScene(playsIn))!.hiddenAudio.map(
+            (entry) => entry.idSceneElement,
+          ),
+        ).toEqual([rainLink]);
+      });
     });
 
     describe("the table chat", () => {

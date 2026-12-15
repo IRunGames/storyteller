@@ -17,6 +17,7 @@ import {
 import { Search } from "lucide-react";
 import {
   ATTACH_HOLDER_NOUNS,
+  isAudio,
   isPdf,
   type AttachHolderKind,
   type Attachment,
@@ -41,10 +42,11 @@ type Props = {
 };
 
 // What can be attached: the story's pictures that have something to show,
-// and not its PDFs, which are resources to read rather than pictures. The
-// action applies the same rules again.
+// and not its PDFs, which are resources to read rather than pictures, nor its
+// audio files, which are Audio elements' sounds. The action applies the same
+// rules again.
 const pickable = (rows: Attachment[]) =>
-  rows.filter((row) => row.status === "READY" && row.url !== null && !isPdf(row));
+  rows.filter((row) => row.status === "READY" && row.url !== null && !isPdf(row) && !isAudio(row));
 
 /**
  * A fold that offers a story's own attachments to one of its holders: a

@@ -17,6 +17,7 @@ import { HealthDrop } from "@/components/table-shell/health-drop";
 import { glass } from "@/theme";
 import { RunPillName } from "./run-pill-name";
 import { RunPillPreview } from "./run-pill-preview";
+import { RunAudioControls } from "./run-audio-controls";
 import { useRunPlayPill, withPicture, type RunPlayPillProps } from "./use-run-play-pill";
 
 /**
@@ -38,8 +39,11 @@ import { useRunPlayPill, withPicture, type RunPlayPillProps } from "./use-run-pl
  * border and a glow, tapped (TAPPED) a shade dimmer, switched off (DISABLED)
  * in grey italics; the menu's icon says which either way. It has no ✕:
  * taking an element out of the scene is the panel's − beside In this scene.
- * Anything the page alone holds is just its name. Every change to the item
- * goes to the table's play space (useSceneItemsContext), which owns it.
+ * An Audio element has its controls on a line under its name
+ * (RunAudioControls), the volume and Play for players behind the volume
+ * button. Anything the page alone holds is just its name and, for an Audio
+ * element, its controls. Every change to the item goes to the table's play
+ * space (useSceneItemsContext), which owns it.
  */
 export function RunPlayPill(props: RunPlayPillProps) {
   const pill = useRunPlayPill(props);
@@ -185,6 +189,14 @@ export function RunPlayPill(props: RunPlayPillProps) {
           </IconButtonWithTooltip>
         )}
       </HStack>
+      {/* An Audio element's controls, on a line of their own under its
+          name: the bar needs the pill's whole width, which the name's
+          column, between the picture and the buttons, does not have. */}
+      {item.audio !== undefined && (
+        <Box px="2" pb="2">
+          <RunAudioControls item={item} size="pill" />
+        </Box>
+      )}
       {/* Mounted only while open, so each opening loads the blocks afresh.
           A region named as the die is, so it is found by what opened it. */}
       {linked && rolls && open === "stats" && (

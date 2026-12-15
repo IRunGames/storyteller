@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import { expect } from "expect";
 
+import type { PublicAudio } from "@/lib/audio";
 import type { PublicElement, PublicSceneElement, StoryEvent } from "@/lib/realtime/events";
 import { applyStoryEvent, sortPlaySceneItems, toPlayItem, type PlayScene } from "./play-scene";
 
@@ -61,9 +62,30 @@ const scene: PlayScene = {
   tags: ["scene", "elements"],
   coverUrl: null,
   items: [{ element: element(), sceneElement: link() }],
+  hiddenAudio: [],
 };
 
 const base = { v: 1 as const, at: "2026-10-13T10:01:00.000Z", idStory: 7 };
+
+function audio(over: Partial<PublicAudio> = {}): PublicAudio {
+  return {
+    url: "https://x.test/rain.mp3",
+    mode: "BACKGROUND",
+    startedAt: "2026-10-13T10:00:30.000Z",
+    position: 4,
+    loop: true,
+    volume: 70,
+    ...over,
+  };
+}
+
+function audioChanged(
+  idSceneElement: number,
+  playing: PublicAudio | null,
+  idStoryScene = 3,
+): StoryEvent {
+  return { ...base, type: "scene_audio.changed", idStoryScene, idSceneElement, audio: playing };
+}
 
 describe("toPlayItem", () => {
   it("keys and labels the pill as the storyteller's table does", () => {
@@ -241,5 +263,58 @@ describe("applyStoryEvent", () => {
       custom: { action: "preview.open" },
     };
     expect(applyStoryEvent(scene, event)).toEqual({ scene, refetch: false });
+  });
+});
+
+describe("applyStoryEvent on a hidden link's audio", () => {
+  it("adds the link's audio to the scene's hidden audio, and asks for no reload", () => {
+    const { scene: next, refetch } = applyStoryEvent(scene, audioChanged(12, audio()));
+    expect(refetch).toBe(false);
+    expect(next.hiddenAudio).toEqual([{ idSceneElement: 12, audio: audio() }]);
+    // The links shown are not touched.
+    expect(next.items).toBe(scene.items);
+  });
+
+  it("replaces the audio a link already has there, and leaves the others", () => {
+    const held: PlayScene = {
+      ...scene,
+      hiddenAudio: [
+        { idSceneElement: 12, audio: audio() },
+        { idSceneElement: 13, audio: audio({ url: "https://x.test/wind.mp3" }) },
+      ],
+    };
+    const paused = audio({ startedAt: null, position: 9 });
+    const { scene: next, refetch } = applyStoryEvent(held, audioChanged(12, paused));
+    expect(refetch).toBe(false);
+    expect(next.hiddenAudio).toEqual([
+      { idSceneElement: 12, audio: paused },
+      { idSceneElement: 13, audio: audio({ url: "https://x.test/wind.mp3" }) },
+    ]);
+  });
+
+  it("takes the link's audio away on none, and leaves the scene as it was for a link not there", () => {
+    const held: PlayScene = {
+      ...scene,
+      hiddenAudio: [
+        { idSceneElement: 12, audio: audio() },
+        { idSceneElement: 13, audio: audio() },
+      ],
+    };
+    const { scene: next, refetch } = applyStoryEvent(held, audioChanged(12, null));
+    expect(refetch).toBe(false);
+    expect(next.hiddenAudio).toEqual([{ idSceneElement: 13, audio: audio() }]);
+    expect(applyStoryEvent(held, audioChanged(99, null))).toEqual({ scene: held, refetch: false });
+  });
+
+  it("ignores another scene's, and any while the table is on no scene", () => {
+    expect(applyStoryEvent(scene, audioChanged(12, audio(), 4))).toEqual({
+      scene,
+      refetch: false,
+    });
+    const none: PlayScene = { ...scene, scene: null };
+    expect(applyStoryEvent(none, audioChanged(12, audio()))).toEqual({
+      scene: none,
+      refetch: false,
+    });
   });
 });

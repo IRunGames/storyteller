@@ -171,6 +171,8 @@ export async function sa_getScenePreview(idStoryScene: number): Promise<ScenePre
         ),
         sceneElement: toPublicSceneElement(item.link, template),
       })),
+      // A preview is looked at, not played, so it sounds nothing.
+      hiddenAudio: [],
     },
   };
 }

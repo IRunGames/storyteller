@@ -1,3 +1,4 @@
+import { ALLOWED_AUDIO_TYPES, MAX_AUDIO_BYTES, isAudioPath } from "./audio";
 import { PDF_CONTENT_TYPE } from "./attachments";
 
 /** The content types the upload route issues tokens for, and the only ones the field offers. */
@@ -47,21 +48,26 @@ export function avatarPrefix(userId: string): string {
 /**
  * The size the route allows for an upload to this path: a profile picture is
  * shown small in a circle and 2 MB is plenty, while an attachment may be a map
- * or a handout someone wants to read the detail of, and a PDF a whole book.
+ * or a handout someone wants to read the detail of, a PDF a whole book and an
+ * audio file a long track.
  */
 export function maxUploadBytes(pathname: string, userId: string): number {
   if (pathname.startsWith(avatarPrefix(userId))) return MAX_AVATAR_BYTES;
+  if (isAudioPath(pathname)) return MAX_AUDIO_BYTES;
   return isPdfPath(pathname) ? MAX_PDF_BYTES : MAX_IMAGE_BYTES;
 }
 
 /**
  * The content types the route allows for an upload to this path: a PDF's
- * path takes a PDF alone, every other path a picture. A profile picture is
- * never a PDF.
+ * path takes a PDF alone, an audio file's path audio alone, every other path
+ * a picture. A profile picture is never a PDF or audio.
  */
 export function allowedUploadTypes(pathname: string, userId: string): string[] {
   if (!pathname.startsWith(avatarPrefix(userId)) && isPdfPath(pathname)) {
     return [PDF_CONTENT_TYPE];
+  }
+  if (!pathname.startsWith(avatarPrefix(userId)) && isAudioPath(pathname)) {
+    return [...ALLOWED_AUDIO_TYPES];
   }
   return [...ALLOWED_IMAGE_TYPES];
 }

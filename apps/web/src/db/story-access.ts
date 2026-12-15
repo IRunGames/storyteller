@@ -1,5 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
+import type { AudioMode } from "@/lib/audio";
 import type { DbUser } from "@/lib/authorize";
 import type { DeckOwner } from "@/lib/deck-schemas";
 import type { HandOwner } from "@/lib/hand-schemas";
@@ -286,8 +287,18 @@ export async function ownedSession(
   return row ?? null;
 }
 
-/** An element of a story the caller tells. */
-export type OwnedElement = { idElement: number; idStory: number; status: string };
+/**
+ * An element of a story the caller tells. Its kind and its audio mode, for
+ * the writes that stop an Audio element's sound when it is changed to
+ * another kind or mode, or deleted.
+ */
+export type OwnedElement = {
+  idElement: number;
+  idStory: number;
+  status: string;
+  kind: string;
+  audioMode: AudioMode | null;
+};
 
 /**
  * The element when it is an element of a story the caller tells; null
@@ -299,7 +310,13 @@ export async function ownedElement(
   options: { idStory?: number } = {},
 ): Promise<OwnedElement | null> {
   const [row] = await db
-    .select({ idElement: elements.idElement, idStory: elements.idStory, status: elements.status })
+    .select({
+      idElement: elements.idElement,
+      idStory: elements.idStory,
+      status: elements.status,
+      kind: elements.kind,
+      audioMode: elements.audioMode,
+    })
     .from(elements)
     .innerJoin(stories, eq(stories.idStory, elements.idStory))
     .where(

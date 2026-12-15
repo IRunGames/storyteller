@@ -35,6 +35,9 @@ CREATE TABLE IF NOT EXISTS scene_elements (
     -- scene. True by default; the run page's library can add elements with
     -- it off, for what the players are not to know yet.
     show_info        boolean NOT NULL DEFAULT true,
+    -- The saved playback of the element's audio in this scene, one object, or
+    -- NULL for a link never played.
+    playback_info    jsonb,
     -- An element is in a scene once; its status says how.
     CONSTRAINT scene_elements_id_story_scene_id_element_key UNIQUE (id_story_scene, id_element)
 );

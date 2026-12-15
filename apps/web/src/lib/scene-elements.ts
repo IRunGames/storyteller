@@ -1,3 +1,4 @@
+import type { PublicAudio } from "@/lib/audio";
 import { isWebUrl, type ElementKind } from "@/lib/elements";
 
 // An element in a scene (scene_elements) as the tables show it: the
@@ -57,6 +58,15 @@ type Item = {
    * ACTIVE". Only the storyteller's reads set it; absent for any other.
    */
   fogActive?: boolean;
+  /**
+   * The storyteller's table, an Audio element: its sound as the run screen's
+   * controls start from it. Linked to the scene, the link's playback as every
+   * table is told it (PublicAudio) with its Play for players switch, since
+   * the storyteller's own table plays it either way; a library row, the
+   * element's file and mode at rest, to audition. Null for an Audio element
+   * with no file yet; absent for every other kind, and where not read.
+   */
+  audio?: (PublicAudio & { forPlayers: boolean }) | null;
 };
 
 /**
@@ -68,10 +78,11 @@ type Item = {
 export type LibraryItem = Item & {
   /**
    * An attachment's tags and whether it is its story's cover, for the
-   * full-size preview the library opens from its picture. Absent for
-   * everything else.
+   * full-size preview the library opens from its picture, and whether it is
+   * an audio file, which has no picture and is drawn with a music mark.
+   * Absent for everything else.
    */
-  attachment?: { tags: string[]; isCover: boolean };
+  attachment?: { tags: string[]; isCover: boolean; isAudio?: boolean };
 };
 
 /**

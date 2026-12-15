@@ -1,3 +1,5 @@
+import { isAudioType } from "./audio";
+
 /**
  * The tag on a use (attachment_uses.tags) that makes the attachment its
  * holder's cover: the one picture a story card, story page, session popover,
@@ -142,11 +144,16 @@ export function isPdf(attachment: { contentType?: string | null }): boolean {
   return attachment.contentType === PDF_CONTENT_TYPE;
 }
 
+/** Whether an attachment is an audio file, by the content type its upload reported. */
+export function isAudio(attachment: { contentType?: string | null }): boolean {
+  return isAudioType(attachment.contentType);
+}
+
 /**
  * One of a story's resources as its menu lists them (sa_listStoryResources):
  * the file's name and address, a picture to preview it by (a PDF's first
- * page, or a picture itself), and, for the storyteller, whether the players
- * see it.
+ * page, or a picture itself; none for an audio file), and, for the
+ * storyteller, whether the players see it.
  */
 export type StoryResource = {
   idAttachment: number;
@@ -155,6 +162,8 @@ export type StoryResource = {
   /** A picture of it, or null for none (a link, or a PDF whose page could not be drawn). */
   previewUrl: string | null;
   isPdf: boolean;
+  /** An audio file: the menu plays it rather than opening it. */
+  isAudio: boolean;
   sharedWithPlayers: boolean;
 };
 

@@ -5,6 +5,7 @@ import { Box, HStack, Image, List, Stack, Text } from "@chakra-ui/react";
 import { ArrowRight } from "lucide-react";
 import type { LibraryItem } from "@/lib/scene-elements";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
+import { AudioFileMark } from "@/components/uploads/audio-file-mark";
 import {
   AttachmentPreviewButton,
   AttachmentPreviewDialog,
@@ -13,12 +14,16 @@ import {
   AttachmentFileNamePopover,
   type FileNameEdit,
 } from "@/components/uploads/attachment-file-name-popover";
+import { RunAudioControls } from "./run-audio-controls";
 
 /**
  * One list of the library: the items one to a line, each with its picture
  * when it has one, its name and detail, whatever controls its tab draws
  * before the arrow, and the arrow. An attachment's picture opens full size
- * in one dialog for the whole list, which the arrow keys step through.
+ * in one dialog for the whole list, which the arrow keys step through. An
+ * Audio element has its controls under its name (RunAudioControls): its
+ * first link's, for an element in the scene, and otherwise an audition of
+ * its file for the storyteller alone (useRunAudio).
  */
 export function LibraryList({
   items,
@@ -82,6 +87,9 @@ export function LibraryList({
           return (
             <List.Item key={item.key}>
               <HStack gap="2" align="center">
+                {/* An audio file has no picture: a music mark stands in its
+                    place, so the row reads as audio at a glance. */}
+                {item.attachment?.isAudio && <AudioFileMark />}
                 {item.imageUrl &&
                   (item.attachment ? (
                     // An attachment's picture opens full size with its tags, the
@@ -120,6 +128,9 @@ export function LibraryList({
                       {item.detail}
                     </Text>
                   )}
+                  {/* An Audio element's controls: its link's when it is in
+                      the scene, an audition here alone when it is not. */}
+                  {item.audio !== undefined && <RunAudioControls item={item} size="pill" />}
                 </Stack>
                 {renderActions?.(item)}
                 {renderArrow

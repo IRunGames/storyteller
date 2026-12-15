@@ -181,6 +181,98 @@ describe("useSceneItems", () => {
     });
   });
 
+  // The run screen plays a pill's sound from its audio, so an edit to the
+  // element as the story holds it carries the kind and the mode to it.
+  it("keeps an edited Audio element's sound in step with its mode, and drops it with the kind", () => {
+    const rain: SceneItem = {
+      ...lantern,
+      key: "AUDIO:6:10",
+      kind: "AUDIO",
+      audio: {
+        url: "https://x.test/rain.mp3",
+        mode: "EFFECT",
+        startedAt: null,
+        position: 4,
+        loop: true,
+        volume: 60,
+        forPlayers: true,
+      },
+    };
+    const silent: SceneItem = { ...lantern, key: "AUDIO:7:11", idSceneElement: 11, audio: null };
+    const { result } = renderHook(() => useSceneItems([rain, silent]));
+    const asAudio = { ...edited, kind: "AUDIO", audioMode: "BACKGROUND" as const };
+    act(() => result.current.editElement({ ...asAudio, idElement: 6 }));
+    act(() => result.current.editElement({ ...asAudio, idElement: 7 }));
+    expect(result.current.items.map((item) => item.audio)).toEqual([
+      { ...rain.audio, mode: "BACKGROUND" },
+      null,
+    ]);
+
+    act(() => result.current.editElement({ ...edited, kind: "THING", idElement: 6 }));
+    expect(result.current.items[0].audio).toBeUndefined();
+    expect("audio" in result.current.items[0]).toBe(false);
+  });
+
+  // An edit that says which file the element plays (ElementDetail.audioUrl).
+  it("gives an element made Audio its file, and follows a changed or removed file", () => {
+    const { result } = renderHook(() => useSceneItems([lantern]));
+    const audio = {
+      ...edited,
+      idElement: 6,
+      kind: "AUDIO",
+      audioMode: "EFFECT" as const,
+      audioUrl: "https://x.test/bell.mp3",
+    };
+    act(() => result.current.editElement(audio));
+    expect(result.current.items[0].audio).toEqual({
+      url: "https://x.test/bell.mp3",
+      mode: "EFFECT",
+      startedAt: null,
+      position: 0,
+      loop: false,
+      volume: 100,
+      forPlayers: true,
+    });
+    act(() => result.current.editElement({ ...audio, audioUrl: null }));
+    expect(result.current.items[0].audio).toBeNull();
+  });
+
+  // The panel's audio field, which changes the file without an edit.
+  it("puts a file chosen in the panel on every pill of the element, stopped at the start", () => {
+    const rain: SceneItem = {
+      ...lantern,
+      key: "AUDIO:6:10",
+      kind: "AUDIO",
+      audio: {
+        url: "https://x.test/rain.mp3",
+        mode: "BACKGROUND",
+        startedAt: "2026-12-14T12:00:00.000Z",
+        position: 4,
+        loop: true,
+        volume: 60,
+        forPlayers: false,
+      },
+    };
+    const rainAgain: SceneItem = { ...rain, key: "AUDIO:6:12", idSceneElement: 12, audio: null };
+    const { result } = renderHook(() => useSceneItems([rain, rainAgain, dafydd]));
+    act(() => result.current.setAudio(6, "https://x.test/storm.mp3", "BACKGROUND"));
+    expect(result.current.items.map((item) => item.audio)).toEqual([
+      { ...rain.audio, url: "https://x.test/storm.mp3", startedAt: null, position: 0 },
+      {
+        url: "https://x.test/storm.mp3",
+        mode: "BACKGROUND",
+        startedAt: null,
+        position: 0,
+        loop: false,
+        volume: 100,
+        forPlayers: true,
+      },
+      undefined,
+    ]);
+    act(() => result.current.setAudio(6, null, "BACKGROUND"));
+    expect(result.current.items.map((item) => item.audio)).toEqual([null, null, undefined]);
+  });
+
   it("sets a status by key and patches a link by its id alone", () => {
     const { result } = renderHook(() => useSceneItems([dafydd, dafyddAgain]));
     act(() => result.current.setStatus("PERSON:5:9", "TAPPED"));

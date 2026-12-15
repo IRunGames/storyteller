@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Box, IconButton, Input, InputGroup, Portal, Stack, Tabs, Tooltip } from "@chakra-ui/react";
 import { Search, Upload, X } from "lucide-react";
-import type { ElementSort } from "@/lib/elements";
+import type { ElementSort, StoryElement } from "@/lib/elements";
 import { SEARCH_DELAY_MS } from "@/lib/search";
 import { useDebouncedSearch } from "@/hooks/use-debounced-search";
 import { elementIdOf, type LibraryItem, type RunLibrarySource } from "@/lib/scene-elements";
@@ -323,5 +323,26 @@ async function loadElements(
     label: element.name,
     detail: element.title,
     imageUrl: null,
+    ...(kind === "AUDIO" && element.audioMode ? { audio: audition(element) } : {}),
   }));
+}
+
+/**
+ * An Audio element's file as its row auditions it when the element is not
+ * in the scene: at rest from the start, at full volume, not looping, since
+ * the row stands for the element and no link's saved playback applies. A
+ * row of an element in the scene plays as its first link instead
+ * (useRunAudio). Null with no file yet.
+ */
+function audition(element: StoryElement): LibraryItem["audio"] {
+  if (!element.audioMode || !element.audioUrl) return null;
+  return {
+    url: element.audioUrl,
+    mode: element.audioMode,
+    startedAt: null,
+    position: 0,
+    loop: false,
+    volume: 100,
+    forPlayers: false,
+  };
 }

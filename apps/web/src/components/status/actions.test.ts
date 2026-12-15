@@ -24,6 +24,7 @@ const published = {
   publishElementChanged: mock.fn(async (..._args: unknown[]) => {}),
   publishSceneChanged: mock.fn(async (..._args: unknown[]) => {}),
   publishSceneElement: mock.fn(async (..._args: unknown[]) => {}),
+  publishSceneSilenced: mock.fn(async (..._args: unknown[]) => {}),
 };
 
 let actions: typeof import("./actions");

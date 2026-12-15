@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useUser } from "@/components/auth/user-provider";
+import { AudioPlayerProvider } from "@/components/audio/audio-player";
+import { AudioSymbol } from "@/components/audio/audio-symbol";
 import type { PlayScene } from "@/lib/play-scene";
 import type { StorySession } from "@/lib/stories";
 import { SessionNotesPopover } from "@/components/sessions/session-notes-popover";
@@ -16,7 +18,9 @@ import { usePlayerView } from "@/components/play/use-player-view";
 import { DEFAULT_ELEMENT_VIEW, PLAYER_VIEWS } from "@/lib/element-view";
 import { PlayHeader } from "@/components/play/play-header";
 import { PlaySpace } from "@/components/play/play-space";
-import { usePlayScene } from "@/components/play/use-play-scene";
+import { PlayAudioProvider } from "@/components/play/play-audio-controls";
+import { usePlayAudio } from "@/components/play/use-play-audio";
+import { usePlayScene, type ScenePulseEvent } from "@/components/play/use-play-scene";
 
 // The players' table: where a story is played. It draws its own chrome
 // instead of the menu bar (PlayHeader), so its page sits under
@@ -44,6 +48,15 @@ import { usePlayScene } from "@/components/play/use-play-scene";
 // them. A storyteller or administrator gets a fourth part, the diagnostics
 // panel, which takes the chat's place while it is open and shows what comes
 // over that connection.
+//
+// The table plays what the storyteller plays for the players: each shown
+// Audio element's sound, the hidden elements' background audio, and the
+// effects their pulses (audio.state) start, all held by usePlayAudio and
+// sounded by the one player mounted around the whole table
+// (AudioPlayerProvider), so a sound goes on when its pill unmounts on a
+// change of view or a stack folding away. A pill or card carries the
+// player's own volume for its track; the speaker in the header asks for
+// the click the browser waits on and mutes the hidden sound (AudioSymbol).
 type Props = {
   idStory: number;
   /** The story being played, shown in the header. */
@@ -76,16 +89,32 @@ export function PlayTable({
   // Moved when the story's channel says the shared resources changed, so the
   // story's menu in the header reads them again.
   const [resourcesVersion, setResourcesVersion] = useState(0);
+  // The sound's pulse handler comes from usePlayAudio, which needs the scene
+  // usePlayScene returns, so the scene's handler reaches it through a ref
+  // set once the table has rendered; a pulse only ever arrives after that.
+  const onAudioPulse = useRef<((event: ScenePulseEvent) => void) | null>(null);
+  const { onPulse: onPicturePulse } = picture;
+  const onPulse = useCallback(
+    (event: ScenePulseEvent) => {
+      onPicturePulse(event);
+      onAudioPulse.current?.(event);
+    },
+    [onPicturePulse],
+  );
   const { scene, channel, setSceneText, setElementNotes, setElementStatus } = usePlayScene(
     idStory,
     initialScene,
-    picture.onPulse,
+    onPulse,
     {
       onChat: chat.receive,
       onConnect: () => void chat.refresh(),
       onResourcesChange: () => setResourcesVersion((version) => version + 1),
     },
   );
+  const audio = usePlayAudio(scene);
+  useEffect(() => {
+    onAudioPulse.current = audio.onPulse;
+  }, [audio.onPulse]);
 
   // How this player sees the table: as the storyteller has the scene, pills
   // or cards, until they choose for themselves, and then as they chose
@@ -99,80 +128,92 @@ export function PlayTable({
   const elementView = player.view === "TEXT" ? suggested : { view: player.view, size: player.size };
 
   return (
-    <TableShell
-      header={
-        // The story's title as its menu: the Storyboard and Overview for a
-        // player, and the resources the players are shown, which a guest
-        // has alone. The session's notes and lingering questions, written
-        // up beside its heading by the players as well as the storyteller.
-        // Not for a guest: every write is an account's (requireAccount), as
-        // the rest of the table's are.
-        <PlayHeader
-          title={title}
-          titleContent={
-            <StoryTitleMenu
-              idStory={idStory}
+    <AudioPlayerProvider tracks={audio.tracks}>
+      <PlayAudioProvider tracks={audio.tracks}>
+        <TableShell
+          header={
+            // The story's title as its menu: the Storyboard and Overview for a
+            // player, and the resources the players are shown, which a guest
+            // has alone. The session's notes and lingering questions, written
+            // up beside its heading by the players as well as the storyteller.
+            // Not for a guest: every write is an account's (requireAccount), as
+            // the rest of the table's are.
+            <PlayHeader
               title={title}
-              isStoryteller={false}
-              isGuest={user.isAnonymous}
-              resourcesVersion={resourcesVersion}
-              as="span"
-              size="lg"
-              fontWeight="medium"
+              titleContent={
+                <StoryTitleMenu
+                  idStory={idStory}
+                  title={title}
+                  isStoryteller={false}
+                  isGuest={user.isAnonymous}
+                  resourcesVersion={resourcesVersion}
+                  as="span"
+                  size="lg"
+                  fontWeight="medium"
+                />
+              }
+              session={session}
+              afterSession={
+                session !== null && idStorySession !== null && !user.isAnonymous ? (
+                  <SessionNotesPopover idStorySession={idStorySession} heading={session} />
+                ) : undefined
+              }
+              center={
+                <>
+                  {panels.toggles.character}
+                  {panels.toggles.chat}
+                  {panels.toggles.diagnostics}
+                </>
+              }
+              centerInMenu
+              // The speaker, while sound waits on the page's first click or
+              // the scene's hidden elements are playing.
+              end={<AudioSymbol />}
             />
           }
-          session={session}
-          afterSession={
-            session !== null && idStorySession !== null && !user.isAnonymous ? (
-              <SessionNotesPopover idStorySession={idStorySession} heading={session} />
-            ) : undefined
-          }
-          center={
-            <>
-              {panels.toggles.character}
-              {panels.toggles.chat}
-              {panels.toggles.diagnostics}
-            </>
-          }
-          centerInMenu
-        />
-      }
-      below={panels.characterPanel}
-      right={panels.rightPanel(channel)}
-      overlay={panels.chatOverlay}
-    >
-      <PlaySpace
-        variant="table"
-        idStory={idStory}
-        scene={scene}
-        elementView={elementView}
-        viewSwitch={
-          <ElementViewSwitch
-            views={PLAYER_VIEWS}
-            value={player.view}
-            size={player.size}
-            suggested={suggested}
-            onChange={(view, size) => {
-              player.choose(view, size);
-              if (view === "TEXT") router.push(`/stories/${idStory}/table`);
-            }}
+          below={panels.characterPanel}
+          right={panels.rightPanel(channel)}
+          overlay={panels.chatOverlay}
+        >
+          <PlaySpace
+            variant="table"
+            idStory={idStory}
+            scene={scene}
+            elementView={elementView}
+            viewSwitch={
+              <ElementViewSwitch
+                views={PLAYER_VIEWS}
+                value={player.view}
+                size={player.size}
+                suggested={suggested}
+                onChange={(view, size) => {
+                  player.choose(view, size);
+                  if (view === "TEXT") router.push(`/stories/${idStory}/table`);
+                }}
+              />
+            }
+            fallbackCoverUrl={storyCoverUrl}
+            // The storyteller's box from the run table, without the pencils
+            // and trashcans: only the story's owner manages its sessions, and the
+            // owner is sent to /run rather than here.
+            noSceneBox={
+              <StoryPlayingBox
+                idStory={idStory}
+                title={title}
+                sessions={sessions}
+                canManage={false}
+              />
+            }
+            status={channel.status}
+            onTextChange={setSceneText}
+            onNotesChange={setElementNotes}
+            onStatusChange={setElementStatus}
+            previewIdSceneElement={picture.idSceneElement}
+            previewPicture={picture.picture}
+            onPreviewClose={picture.close}
           />
-        }
-        fallbackCoverUrl={storyCoverUrl}
-        // The storyteller's box from the run table, without the pencils
-        // and trashcans: only the story's owner manages its sessions, and the
-        // owner is sent to /run rather than here.
-        noSceneBox={
-          <StoryPlayingBox idStory={idStory} title={title} sessions={sessions} canManage={false} />
-        }
-        status={channel.status}
-        onTextChange={setSceneText}
-        onNotesChange={setElementNotes}
-        onStatusChange={setElementStatus}
-        previewIdSceneElement={picture.idSceneElement}
-        previewPicture={picture.picture}
-        onPreviewClose={picture.close}
-      />
-    </TableShell>
+        </TableShell>
+      </PlayAudioProvider>
+    </AudioPlayerProvider>
   );
 }

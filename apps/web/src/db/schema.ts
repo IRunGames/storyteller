@@ -18,6 +18,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import type { AnnotationOp } from "@/lib/annotation-schemas";
+import type { AudioMode } from "@/lib/audio";
 import type { UserPreferenceMap } from "@/lib/user-preference-schemas";
 import type { UserStatus } from "@/lib/user-types";
 
@@ -759,6 +760,9 @@ export const elements = pgTable("elements", {
   statBlocks: jsonb("stat_blocks")
     .default(sql`'{}'::jsonb`)
     .notNull(),
+  // How an AUDIO element plays, EFFECT or BACKGROUND; NULL for every other
+  // kind (20261214182552_add_audio_elements.sql).
+  audioMode: varchar("audio_mode").$type<AudioMode>(),
   pendingAt: timestamp("pending_at", { withTimezone: true }),
   readyAt: timestamp("ready_at", { withTimezone: true }),
   inactiveAt: timestamp("inactive_at", { withTimezone: true }),
@@ -1159,6 +1163,10 @@ export const sceneElements = pgTable("scene_elements", {
   statBlocks: jsonb("stat_blocks")
     .default(sql`'{}'::jsonb`)
     .notNull(),
+  // The saved playback of the element's audio in this scene, one object, or
+  // NULL for a link never played (20261214182552_add_audio_elements.sql).
+  // Untyped as statBlocks is.
+  playbackInfo: jsonb("playback_info"),
   activityLog: jsonb("activity_log")
     .default(sql`'[]'::jsonb`)
     .notNull(),
@@ -1197,12 +1205,14 @@ export const vSceneElements = pgView("v_scene_elements", {
   url: text("url"),
   urlText: text("url_text"),
   label: text("label"),
+  playbackInfo: jsonb("playback_info"),
   createdAt: timestamp("created_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }),
   idCreatedByUser: uuid("id_created_by_user"),
   idUpdatedByUser: uuid("id_updated_by_user"),
   idStory: integer("id_story"),
   kind: varchar("kind"),
+  audioMode: varchar("audio_mode").$type<AudioMode>(),
   elementStatus: varchar("element_status"),
   initialName: text("initial_name"),
   name: text("name"),

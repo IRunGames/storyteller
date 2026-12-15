@@ -21,6 +21,11 @@ import type { SceneItem } from "@/lib/scene-elements";
 import type { StatusOption } from "@/lib/status";
 import type { StorySession } from "@/lib/stories";
 import { currentUser, mockHeader, mockNavigation, mockRouter } from "@/test/mocks";
+import { installFakeAudio } from "@/test/fake-audio";
+import type {
+  SceneAudioChange,
+  SetSceneElementAudioResult,
+} from "@/components/scene-elements/actions";
 
 const user = currentUser();
 
@@ -34,6 +39,28 @@ const scene = { idStoryScene: -15, title: "Strangers in the morning", status: "A
 const sa_openRunPlaySpace = mock.fn(async (_idStory: number): Promise<RunPlaySpace> => ({
   ...EMPTY_PLAY_SPACE,
 }));
+
+// An Audio element's controls: the link's sound as the server settles it.
+const RAIN = "https://blob.test/rain.mp3";
+const sa_setSceneElementAudio = mock.fn(
+  async (
+    _story: number,
+    _scene: number,
+    _link: number,
+    change: SceneAudioChange,
+  ): Promise<SetSceneElementAudioResult> => ({
+    ok: true,
+    audio: {
+      url: RAIN,
+      mode: "BACKGROUND",
+      startedAt: change.playing ? new Date().toISOString() : null,
+      position: change.position ?? 0,
+      loop: change.loop ?? false,
+      volume: change.volume ?? 100,
+      forPlayers: change.forPlayers ?? true,
+    },
+  }),
+);
 
 const sa_linkSceneElement = mock.fn(
   async (
@@ -382,6 +409,7 @@ describe("RunTable", () => {
         sa_setSceneElementShown: mock.fn(),
         sa_setSceneElementShowing: mock.fn(),
         sa_pulseSceneElement,
+        sa_setSceneElementAudio,
         sa_unlinkSceneElement: mock.fn(async () => ({ ok: true as const })),
         sa_updateSceneElement,
         sa_moveSceneElement: mock.fn(),
@@ -1446,6 +1474,185 @@ describe("RunTable", () => {
     expect(within(panel).queryByRole("button", { name: "Remove from scene" })).toBeNull();
   });
 
+  // A background track linked to the scene, at rest.
+  const rainInScene: SceneItem = {
+    key: "AUDIO:8:11",
+    idSceneElement: 11,
+    kind: "AUDIO",
+    label: "Rain",
+    detail: null,
+    imageUrl: null,
+    sceneTags: ["scene"],
+    sceneStatus: "READY",
+    audio: {
+      url: RAIN,
+      mode: "BACKGROUND",
+      startedAt: null,
+      position: 0,
+      loop: false,
+      volume: 100,
+      forPlayers: true,
+    },
+  };
+
+  it("plays an Audio element from its card for the table, and mutes this device from the header", async () => {
+    const fakes = installFakeAudio();
+    sa_setSceneElementAudio.mock.resetCalls();
+    try {
+      const u = userEvent.setup();
+      renderTable({}, kildealg, {
+        scene,
+        tags: ["scene"],
+        coverUrl: null,
+        inPlay: [rainInScene],
+        elementView: { view: "CARD", size: "MEDIUM" },
+      });
+      const card = screen.getByRole("article", { name: "Rain" });
+      // A card has the room for Play for players in place.
+      expect(within(card).getByRole("switch", { name: "Play for players" })).toBeChecked();
+
+      await u.click(within(card).getByRole("button", { name: "Play" }));
+      expect(sa_setSceneElementAudio.mock.calls.map((call) => call.arguments)).toEqual([
+        [-4, -15, 11, { playing: true, position: 0 }],
+      ]);
+      // The press unlocked sound, so the track plays once its length is known.
+      act(() => fakes.loadMetadata(60));
+      expect(fakes.element(RAIN).paused).toBe(false);
+      expect(await within(card).findByRole("button", { name: "Pause" })).toBeInTheDocument();
+
+      // The header's speaker silences this screen alone.
+      const mute = screen.getByRole("button", { name: "Mute this device" });
+      await u.click(mute);
+      expect(mute).toHaveAttribute("aria-pressed", "true");
+      expect(fakes.gain(RAIN)).toBe(0);
+    } finally {
+      fakes.restore();
+      window.localStorage.clear();
+    }
+  });
+
+  it("stops the table's sound when its session is suspended from the chip, with no reload", async () => {
+    const fakes = installFakeAudio();
+    sa_setSceneElementAudio.mock.resetCalls();
+    sa_setRowStatus.mock.resetCalls();
+    try {
+      const u = userEvent.setup();
+      renderTable({}, kildealg, { scene, tags: ["scene"], coverUrl: null, inPlay: [rainInScene] });
+      const space = screen.getByRole("region", { name: "Play space" });
+      await u.click(within(space).getByRole("button", { name: "Play" }));
+      act(() => fakes.loadMetadata(60));
+      expect(fakes.element(RAIN).paused).toBe(false);
+
+      const header = screen.getByRole("banner");
+      await u.click(within(header).getByRole("button", { name: "Open" }));
+      await choose(u, await screen.findByRole("menuitem", { name: "Suspended" }));
+      const ask = await screen.findByRole("dialog", { name: "Suspend this session?" });
+      await u.click(within(ask).getByRole("button", { name: "Suspend session" }));
+      await within(header).findByRole("button", { name: "Suspended" });
+
+      // Stopped here as the server paused it: nothing more is sent.
+      expect(fakes.element(RAIN).paused).toBe(true);
+      expect(within(space).getByRole("button", { name: "Play" })).toBeInTheDocument();
+      expect(sa_setSceneElementAudio.mock.callCount()).toBe(1);
+    } finally {
+      fakes.restore();
+    }
+  });
+
+  // The server pauses a completed scene's sound (sa_setRowStatus); this
+  // screen, local once the scene is complete, stops its own and sends nothing.
+  it("stops the table's sound when its scene is completed from the chip, with no reload", async () => {
+    const fakes = installFakeAudio();
+    sa_setSceneElementAudio.mock.resetCalls();
+    try {
+      const u = userEvent.setup();
+      renderTable({}, kildealg, { scene, tags: ["scene"], coverUrl: null, inPlay: [rainInScene] });
+      const space = screen.getByRole("region", { name: "Play space" });
+      await u.click(within(space).getByRole("button", { name: "Play" }));
+      act(() => fakes.loadMetadata(60));
+      expect(fakes.element(RAIN).paused).toBe(false);
+
+      const header = screen.getByRole("banner");
+      await u.click(within(header).getByRole("button", { name: "Active" }));
+      await choose(u, await screen.findByRole("menuitem", { name: "Complete" }));
+      const ask = await screen.findByRole("dialog", { name: "Complete this scene?" });
+      await u.click(within(ask).getByRole("button", { name: "Complete scene" }));
+      await within(header).findByRole("button", { name: "Complete" });
+
+      expect(fakes.elements.every((element) => element.paused)).toBe(true);
+      expect(within(space).getByRole("button", { name: "Play" })).toBeInTheDocument();
+      expect(sa_setSceneElementAudio.mock.callCount()).toBe(1);
+    } finally {
+      fakes.restore();
+    }
+  });
+
+  // Stored as playing while no session is, a track would start by itself at
+  // the players' tables once one is: so nothing reaches the table until then.
+  it("auditions here alone while the session is suspended, and starts silent once it resumes", async () => {
+    const fakes = installFakeAudio();
+    sa_setSceneElementAudio.mock.resetCalls();
+    try {
+      const u = userEvent.setup();
+      renderTable(
+        {},
+        { ...kildealg, status: "SUSPENDED" },
+        {
+          scene,
+          tags: ["scene"],
+          coverUrl: null,
+          inPlay: [rainInScene],
+        },
+      );
+      const space = screen.getByRole("region", { name: "Play space" });
+      await u.click(within(space).getByRole("button", { name: "Play" }));
+      act(() => fakes.loadMetadata(60));
+      expect(fakes.element(RAIN).paused).toBe(false);
+      expect(sa_setSceneElementAudio.mock.callCount()).toBe(0);
+      await u.click(within(space).getByRole("button", { name: "Volume" }));
+      const panel = await screen.findByRole("dialog", { name: "Volume" });
+      expect(within(panel).queryByRole("switch", { name: "Play for players" })).toBeNull();
+      await u.keyboard("{Escape}");
+
+      const header = screen.getByRole("banner");
+      await u.click(within(header).getByRole("button", { name: "Suspended" }));
+      await choose(u, await screen.findByRole("menuitem", { name: "Resumed" }));
+      await within(header).findByRole("button", { name: "Resumed" });
+
+      // The audition stops, and the link, now the table's, waits for a press.
+      expect(fakes.elements.every((element) => element.paused)).toBe(true);
+      expect(within(space).getByRole("button", { name: "Play" })).toBeInTheDocument();
+      expect(sa_setSceneElementAudio.mock.callCount()).toBe(0);
+    } finally {
+      fakes.restore();
+    }
+  });
+
+  it("auditions a complete scene's Audio element here alone", async () => {
+    const fakes = installFakeAudio();
+    sa_setSceneElementAudio.mock.resetCalls();
+    try {
+      const u = userEvent.setup();
+      renderTable({}, kildealg, {
+        scene: { ...scene, status: "COMPLETE" },
+        tags: ["scene"],
+        coverUrl: null,
+        inPlay: [rainInScene],
+      });
+      const space = screen.getByRole("region", { name: "Play space" });
+      await u.click(within(space).getByRole("button", { name: "Play" }));
+      act(() => fakes.loadMetadata(60));
+      expect(fakes.element(RAIN).paused).toBe(false);
+      expect(sa_setSceneElementAudio.mock.callCount()).toBe(0);
+      // Nothing it does reaches the players, so there is no switch for them.
+      await u.click(within(space).getByRole("button", { name: "Volume" }));
+      const panel = await screen.findByRole("dialog", { name: "Volume" });
+      expect(within(panel).queryByRole("switch", { name: "Play for players" })).toBeNull();
+    } finally {
+      fakes.restore();
+    }
+  });
+
   it("widens a stack from its expand button for every table, and shrinks it back", async () => {
     const u = userEvent.setup();
     sa_setStackWide.mock.resetCalls();
@@ -1554,6 +1761,79 @@ describe("RunTable", () => {
     }
   });
 
+  it("asks a new Audio element how it plays, and sends that and the audio file chosen from the story", async () => {
+    const file = (idAttachment: number, fileName: string, contentType: string): Attachment => ({
+      idAttachment,
+      idStory: -4,
+      kind: "STORY",
+      idExternal: -4,
+      idAttachmentUse: null,
+      status: "READY",
+      url: `https://x.test/${fileName}`,
+      isUploaded: true,
+      fileName,
+      contentType,
+      isCover: false,
+      tags: [],
+      createdAt: null,
+      updatedAt: null,
+    });
+    storyAttachments = [file(30, "Tide pool.png", "image/png"), file(41, "Wind.mp3", "audio/mpeg")];
+    try {
+      const u = userEvent.setup();
+      renderTable({}, kildealg, { scene, tags: ["scene"], coverUrl: null, inPlay: [] });
+
+      const sceneStack = screen.getByRole("region", { name: "scene" });
+      await u.click(within(sceneStack).getByRole("button", { name: "New element in scene" }));
+      const popover = await screen.findByRole("dialog", { name: "New element in scene" });
+      await within(popover).findByRole("button", { name: "In this scene: Ready" });
+      // Asked of an Audio element alone.
+      expect(within(popover).queryByRole("radiogroup", { name: "Plays as" })).toBeNull();
+      await u.selectOptions(within(popover).getByRole("combobox", { name: "Kind" }), "AUDIO");
+      const playsAs = within(popover).getByRole("radiogroup", { name: "Plays as" });
+      expect(within(playsAs).getByRole("radio", { name: "Effect" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      await u.click(within(playsAs).getByRole("radio", { name: "Background" }));
+      expect(within(playsAs).getByRole("radio", { name: "Background" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+
+      // Its picture is chosen from the story's pictures, which leave the
+      // audio file out; its file from the story's audio, which leaves the
+      // picture out.
+      const sceneBox = within(popover).getByTestId("scene-element-fields");
+      await u.click(within(sceneBox).getByRole("button", { name: "Add picture" }));
+      expect(
+        await within(sceneBox).findByRole("button", { name: "Add Tide pool.png" }),
+      ).toBeVisible();
+      expect(within(sceneBox).queryByRole("button", { name: "Add Wind.mp3" })).toBeNull();
+      await u.click(within(popover).getByRole("button", { name: "Choose from the story" }));
+      const audio = await within(popover).findByRole("list", { name: "The story's audio files" });
+      expect(
+        within(audio)
+          .getAllByRole("button")
+          .map((button) => button.getAttribute("aria-label")),
+      ).toEqual(["Use Wind.mp3"]);
+      await u.click(within(audio).getByRole("button", { name: "Use Wind.mp3" }));
+
+      await u.type(within(popover).getByRole("textbox", { name: /^Name/ }), "Wind");
+      await u.click(within(popover).getByRole("button", { name: "Add element" }));
+
+      await waitFor(() => expect(sa_createSceneElement.mock.callCount()).toBe(1));
+      expect(sa_createSceneElement.mock.calls[0].arguments[3]).toMatchObject({
+        kind: "AUDIO",
+        name: "Wind",
+        audioMode: "BACKGROUND",
+        idAudioAttachment: 41,
+      });
+    } finally {
+      storyAttachments = [];
+    }
+  });
+
   it("uploads a new element's picture from its form, into the story's attachments", async () => {
     const u = userEvent.setup();
     renderTable({}, kildealg, { scene, tags: ["scene"], coverUrl: null, inPlay: [] });
@@ -1627,6 +1907,8 @@ describe("RunTable", () => {
         privateNotes: "",
         url: "",
         urlText: "",
+        // Only an Audio element plays; any other kind has no mode.
+        audioMode: null,
         status: "READY",
         sceneStatus: "READY",
         sceneUrl: "",

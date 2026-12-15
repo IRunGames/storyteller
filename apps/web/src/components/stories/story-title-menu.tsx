@@ -14,6 +14,7 @@ import {
   ScrollText,
 } from "lucide-react";
 import { storyboardPath } from "@/lib/storyboard";
+import type { StoryResource } from "@/lib/attachments";
 import { StoryResourcesSubmenu } from "@/components/uploads/story-resources-menu";
 import { StoryPlayPopover } from "./story-play-popover";
 
@@ -32,6 +33,11 @@ type Props = {
    * table, over the story's channel), so an open menu reads them again.
    */
   resourcesVersion?: number;
+  /**
+   * A table that plays an audio resource for everyone at it; see
+   * StoryResourcesSubmenu's onPlayAudio.
+   */
+  onPlayAudio?: (resource: StoryResource) => void;
   /**
    * The element the title is drawn as: the h1 of a page about the story,
    * or a span inside another heading or a header that has its own h1.
@@ -69,6 +75,7 @@ export function StoryTitleMenu({
   isStoryteller,
   isGuest = false,
   resourcesVersion,
+  onPlayAudio,
   as = "h1",
   size = "3xl",
   fontWeight,
@@ -209,6 +216,7 @@ export function StoryTitleMenu({
               idStory={idStory}
               isStoryteller={isStoryteller}
               version={resourcesVersion}
+              onPlayAudio={onPlayAudio}
             />
           </Menu.Content>
         </Menu.Positioner>

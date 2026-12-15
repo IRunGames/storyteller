@@ -1,6 +1,6 @@
 "use server";
 
-import { and, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { idSchema, offsetSchema } from "@/lib/schemas";
 import { db, schema } from "@/db";
@@ -18,17 +18,33 @@ import {
 } from "@/db/attachment-url";
 import { setCover, storyPictureUrl } from "@/db/covers";
 import {
+  elementAudioUrl,
+  isUploadedAudio,
+  newElementAudio,
+  setElementAudio,
+} from "@/db/element-audio";
+import { soundStopOnEdit, stopSound } from "@/db/scene-audio";
+import {
+  linkAudio,
   linkedItem,
   linkedRow,
   linkedRowOf,
   linkHasStatBlocks,
   linkStatBlocks,
   spaceFor,
+  storytellerAudio,
 } from "@/db/scene-space";
 import { playerPillPicture } from "@/db/scene-items";
 import { statBlockSystems, storyTemplate } from "@/db/stat-block-systems";
 import { listStatusOptions } from "@/db/status-options";
 import { ownedScene, ownedStory, type OwnedScene } from "@/db/story-access";
+import {
+  audioPositionAt,
+  readPlaybackInfo,
+  type AudioMode,
+  type PlaybackInfo,
+  type PublicAudio,
+} from "@/lib/audio";
 import { requireAccount } from "@/lib/authorize";
 import {
   COPY_ELEMENTS_MAX,
@@ -39,25 +55,35 @@ import {
 import { isTransitionRefusal } from "@/lib/db-errors";
 import { rollTotal } from "@/lib/dice";
 import { runElementSchema, type RunElementValues } from "@/lib/element-schemas";
+import { isAudio } from "@/lib/attachments";
+import { AUDIO_TAG } from "@/lib/audio";
 import { elementColumns } from "@/lib/elements";
+import { attachmentLabel } from "@/lib/run";
 import { formErrors } from "@/lib/forms";
 import {
+  CHANGE_FAILED,
   COPY_FROM_SAME_SCENE,
+  NOT_AN_AUDIO_ELEMENT,
   NOT_A_PULSE,
   NOT_FOR_PLAYERS_YET,
   NOT_IN_THIS_SCENE,
   NOT_THAT_SCENES_ELEMENTS,
   NOT_THIS_STORY,
+  NOT_THIS_STORYS_AUDIO,
   NOT_THIS_STORYS_ELEMENT,
   NOT_THIS_STORYS_PICTURE,
+  NO_AUDIO_FILE,
   NO_SUCH_FIELD,
+  NO_SUCH_POSITION,
   NO_SUCH_STACK,
+  NO_SUCH_VOLUME,
   SCENE_COMPLETE,
   STATUS_REFUSED,
 } from "@/lib/messages";
 import { isScenePulse, scenePulseSchema, type PulsedPicture } from "@/lib/realtime/events";
 import { publishLater } from "@/lib/realtime/publish";
 import {
+  publishElementAudioGone,
   publishSceneElement,
   publishSceneElementPulse,
   publishSceneElementRemoved,
@@ -73,7 +99,8 @@ import {
 import { readStatBlocks } from "@/lib/stat-block-schemas";
 import { healthLevel, rollStartingBlocks } from "@/lib/stat-blocks";
 
-const { attachmentUses, elements, sceneElements, storyScenes, vSceneElements } = schema;
+const { attachments, attachmentUses, elements, sceneElements, storyScenes, vSceneElements } =
+  schema;
 
 // An element's link to a scene (scene_elements): what the storyteller's
 // table writes when it brings an element into the scene, changes how its
@@ -235,7 +262,9 @@ async function insertLink(tx: Tx, link: NewLink): Promise<number> {
  * the fields, from the form's Add picture, is the new element's picture, and
  * an `idSceneAttachment` the link's own picture for this scene, which the
  * pill shows over the element's; each must be one of the story's finished
- * attachments. With no tag (null) the link takes the scene's first tag, the
+ * attachments. An `idAudioAttachment`, from the form's audio field, is an
+ * Audio element's sound, and must be one of the story's finished audio
+ * files (newElementAudio). With no tag (null) the link takes the scene's first tag, the
  * first stack's, as the library's arrow does: that is what the library's +
  * sends. The Default stack of a scene with no tags sends null too, and its
  * link carries none.
@@ -267,6 +296,8 @@ export async function sa_createSceneElement(
   const pictures = await chosenPictures(scene.idStory, extras.data);
   if (!pictures.ok) return { ok: false, errors: { root: NOT_THIS_STORYS_PICTURE } };
   const { idAttachment, idSceneAttachment, showInfo } = extras.data;
+  const audio = await newElementAudio(scene.idStory, values.kind, input);
+  if (!audio.ok) return { ok: false, errors: { root: audio.error } };
 
   const { idElement, idSceneElement } = await db.transaction(async (tx) => {
     const [created] = await tx
@@ -304,6 +335,11 @@ export async function sa_createSceneElement(
         tx,
       );
     }
+    // Its sound, for an Audio element given one: the element's use of the
+    // file, tagged audio.
+    if (audio.idAttachment !== null) {
+      await setElementAudio(tx, created.idElement, audio.idAttachment, user.id);
+    }
     return { idElement: created.idElement, idSceneElement };
   });
   publishLater(() => publishSceneElement(scene.idStory, scene.idStoryScene, idSceneElement));
@@ -333,6 +369,8 @@ export async function sa_createSceneElement(
         urlText: values.urlText || null,
         sceneUrl: values.sceneUrl || null,
         sceneUrlText: values.sceneUrlText || null,
+        // An Audio element's sound, so its pill plays without a reload.
+        audio: await linkAudio(scene.idStory, idSceneElement),
       }),
     ),
   };
@@ -349,6 +387,12 @@ export async function sa_createSceneElement(
  * `root`, as does a link that is not the scene's. The link is named by its
  * own id, since an element may be in the scene more than once; the element's
  * fields are the element's, so every copy shows them.
+ *
+ * An Audio element changed to another kind stops playing: its links, in
+ * every scene, are written as paused where they stand in the same
+ * transaction; one changed between Effect and Background stops too, its
+ * links back at the start (soundStopOnEdit, stopSound). Either way the
+ * players' tables are told its sound is gone (publishElementAudioGone).
  */
 export async function sa_updateSceneElement(
   idStory: number,
@@ -370,6 +414,10 @@ export async function sa_updateSceneElement(
   const [current] = await db
     .select({
       idElement: vSceneElements.idElement,
+      // The kind and mode before the edit, for an Audio element changed to
+      // another kind or mode.
+      kind: vSceneElements.kind,
+      audioMode: vSceneElements.audioMode,
       status: vSceneElements.status,
       elementStatus: vSceneElements.elementStatus,
       tags: vSceneElements.tags,
@@ -398,17 +446,20 @@ export async function sa_updateSceneElement(
     return { ok: false, errors: { root: NOT_IN_THIS_SCENE } };
   }
   const element = current.idElement;
+  const columns = elementColumns(values);
+  const stop = soundStopOnEdit({ kind: current.kind ?? "", audioMode: current.audioMode }, columns);
 
   try {
     await db.transaction(async (tx) => {
       await tx
         .update(elements)
         .set({
-          ...elementColumns(values),
+          ...columns,
           ...(values.status !== current.elementStatus ? { status: values.status } : {}),
           idUpdatedByUser: user.id,
         })
         .where(and(eq(elements.idElement, element), eq(elements.idStory, scene.idStory)));
+      await stopSound(tx, element, stop);
       // The link's own link always; its status only when it moved, since a
       // move to the status a row holds is not a transition.
       await tx
@@ -428,6 +479,7 @@ export async function sa_updateSceneElement(
     return { ok: false, errors: { root: STATUS_REFUSED } };
   }
   publishLater(() => publishSceneElement(scene.idStory, scene.idStoryScene, link.data));
+  if (stop !== null) publishLater(() => publishElementAudioGone(scene.idStory, element));
 
   return {
     ok: true,
@@ -456,6 +508,8 @@ export async function sa_updateSceneElement(
         urlText: values.urlText || null,
         sceneUrl: values.sceneUrl || null,
         sceneUrlText: values.sceneUrlText || null,
+        // Read after the write, since the edit may have changed the kind.
+        audio: await linkAudio(scene.idStory, link.data),
       }),
     ),
   };
@@ -613,6 +667,7 @@ export async function sa_linkSceneElement(
         hasStatBlocks: link?.hasStatBlocks ?? null,
         health: healthLevel(await storyTemplate(scene.idStory), statBlocks),
         label,
+        audio: await linkAudio(scene.idStory, idSceneElement),
       }),
     ),
   };
@@ -722,7 +777,10 @@ const pulseInputSchema = scenePulseSchema.extend({ idAttachment: idSchema.option
  * (SCENE_ELEMENT_PULSES), when the scene is not this story's or the caller
  * is not its storyteller, when the link is not the scene's, and when the
  * picture named is not the link's or its element's, or its players' copy
- * is still being rendered.
+ * is still being rendered. Refused for an audio.state too, which the players'
+ * table does answer: it carries a file's address for every player to fetch,
+ * so only sa_setSceneElementAudio sends one, built from the element's own
+ * file, and a caller cannot put an address of its choosing on the topic.
  */
 export async function sa_pulseSceneElement(
   idStory: number,
@@ -737,7 +795,11 @@ export async function sa_pulseSceneElement(
   const link = idSchema.safeParse(idSceneElement);
   if (!link.success) return { ok: false, error: NOT_IN_THIS_SCENE };
   const parsed = pulseInputSchema.safeParse(custom);
-  if (!parsed.success || !isScenePulse(parsed.data.action)) {
+  if (
+    !parsed.success ||
+    !isScenePulse(parsed.data.action) ||
+    parsed.data.action === "audio.state"
+  ) {
     return { ok: false, error: NOT_A_PULSE };
   }
   const { action, idAttachment } = parsed.data;
@@ -761,6 +823,370 @@ export async function sa_pulseSceneElement(
   const pulse = picture ? { action, picture } : { action };
   publishLater(() => publishSceneElementPulse(scene.idStory, scene.idStoryScene, link.data, pulse));
   return { ok: true };
+}
+
+/** What the run screen's audio controls send: any of the five, the rest left as they are. */
+export type SceneAudioChange = {
+  /** True: play from `position`, or from where the track stands; false: pause. */
+  playing?: boolean;
+  /**
+   * Seconds into the track. With `playing` left out, a seek that keeps a
+   * background track playing or paused; an effect's playing is not kept, so
+   * a seek of one under way is sent with `playing: true`.
+   */
+  position?: number;
+  loop?: boolean;
+  /** 0 to 100. */
+  volume?: number;
+  /** The Play for players switch. */
+  forPlayers?: boolean;
+};
+
+export type SetSceneElementAudioResult =
+  { ok: true; audio: PublicAudio & { forPlayers: boolean } } | { ok: false; error: string };
+
+// Each value held to what playback_info stores (playbackInfoSchema): the
+// database no longer checks the column's contents, so this is the one guard.
+const sceneAudioChangeSchema = z.object({
+  playing: z.boolean().optional(),
+  position: z.number().min(0).optional(),
+  loop: z.boolean().optional(),
+  volume: z.number().int().min(0).max(100).optional(),
+  forPlayers: z.boolean().optional(),
+}) satisfies z.ZodType<SceneAudioChange>;
+
+/** The refusal for a change the schema turned down: the field's own words where it has a field to fix. */
+function audioChangeError(error: z.ZodError): string {
+  const field = error.issues[0]?.path[0];
+  if (field === "volume") return NO_SUCH_VOLUME;
+  if (field === "position") return NO_SUCH_POSITION;
+  return CHANGE_FAILED;
+}
+
+/** A change applied to a link's stored playback: what is saved, and where the track now stands. */
+type AppliedAudio = { saved: PlaybackInfo; startedAt: string | null; position: number };
+
+/**
+ * A change applied at `nowMs` to the playback a link has stored. Loop,
+ * volume and Play for players are saved for both modes. Background audio
+ * saves its playing as well: play starts it now from the position sent, or
+ * from where it stands (its saved position, plus the time it has played if
+ * it is playing); pause stops it at the position sent, which the run screen
+ * may send to be exact, or where it stands; a position sent alone is a seek
+ * that keeps it playing or paused. An effect saves its startedAt as null
+ * and its position as 0, whatever it is doing, and plays only when this
+ * change says so, from the position sent or the start: nothing of an
+ * effect's playing is kept to carry over (see sa_setSceneElementAudio for
+ * what is sent to the players).
+ */
+function applyAudioChange(
+  stored: PlaybackInfo,
+  mode: AudioMode,
+  change: SceneAudioChange,
+  nowMs: number,
+): AppliedAudio {
+  const settings = {
+    loop: change.loop ?? stored.loop,
+    volume: change.volume ?? stored.volume,
+    forPlayers: change.forPlayers ?? stored.forPlayers,
+  };
+  const now = new Date(nowMs).toISOString();
+  if (mode === "EFFECT") {
+    return {
+      saved: { ...settings, startedAt: null, position: 0 },
+      startedAt: change.playing === true ? now : null,
+      position: change.position ?? 0,
+    };
+  }
+  if (change.playing === undefined && change.position === undefined) {
+    const { startedAt, position } = stored;
+    return { saved: { ...settings, startedAt, position }, startedAt, position };
+  }
+  // Whether it plays, and where it stands, as every table reads the stored
+  // object, so a startedAt that is not a time is paused here as it is there.
+  const standing = audioPositionAt(stored, nowMs, null);
+  const playing = change.playing ?? standing.playing;
+  const position = change.position ?? standing.position;
+  const startedAt = playing ? now : null;
+  return { saved: { ...settings, startedAt, position }, startedAt, position };
+}
+
+/** Whether two stored playbacks are the same, key by key. */
+function samePlayback(a: PlaybackInfo, b: PlaybackInfo): boolean {
+  return (
+    a.startedAt === b.startedAt &&
+    a.position === b.position &&
+    a.loop === b.loop &&
+    a.volume === b.volume &&
+    a.forPlayers === b.forPlayers
+  );
+}
+
+/** The sound as every table is told it: PublicAudio's keys alone, spelled out, since the topic is one every player reads. */
+function toldAudio(audio: PublicAudio): PublicAudio {
+  return {
+    url: audio.url,
+    mode: audio.mode,
+    startedAt: audio.startedAt,
+    position: audio.position,
+    loop: audio.loop,
+    volume: audio.volume,
+  };
+}
+
+/**
+ * The run screen's audio controls on an Audio element's pill or card: play,
+ * pause, seek, loop, volume and Play for players, for every table. The link
+ * is read FOR UPDATE in a transaction, the change applied to its stored
+ * playback in TypeScript (applyAudioChange) and the whole object written
+ * back, so two quick changes cannot drop each other's keys; nothing is
+ * written when nothing stored would change. The sound comes back as the
+ * storyteller's pill holds it (storytellerAudio), with where the track
+ * stands, which for an effect is held nowhere else.
+ *
+ * Background audio is saved, so a table that loads the scene mid-track
+ * starts in step: its link goes to the players' tables after the write
+ * (publishSceneElement), which carries the sound while Play for players is
+ * on and leaves it out, stopping it there, once it is off. The storyteller's
+ * table plays on with it off, so its startedAt stays.
+ *
+ * An effect saves only its settings, and nothing of its playing, which the
+ * run screen holds. It is sent as an audio.state pulse
+ * (publishSceneElementPulse) only when the change carries `playing`, while
+ * Play for players is on, with the loop and volume as they now stand. A
+ * change without `playing` is a settings change alone: it writes loop,
+ * volume and Play for players, answers the state, and sends nothing, so it
+ * can never stop the effect at the players' tables. The contract with the
+ * run screen is therefore that a loop, volume or seek change made while an
+ * effect is under way is sent with `playing: true` and the `position` it has
+ * reached, so the players' tables hear the effect go on with the new
+ * settings. The one pulse sent without `playing` is a stopped one as Play
+ * for players is turned off, so a sound already going out stops. The pulse
+ * carries the element's own file and the checked values, nothing else the
+ * caller sent. Turning the switch on or off also sends the effect's link
+ * (publishSceneElement), with its sound or without it, since that is what
+ * lets a players' table hear the pulses at all.
+ *
+ * Refused, telling no one, when the scene is not this story's or the caller
+ * is not its storyteller, when it is complete, when the link is not the
+ * scene's, when its element is not an Audio element or has no file yet, and
+ * for a change out of range.
+ */
+export async function sa_setSceneElementAudio(
+  idStory: number,
+  idStoryScene: number,
+  idSceneElement: number,
+  change: SceneAudioChange,
+): Promise<SetSceneElementAudioResult> {
+  const user = await requireAccount();
+  const writable = await writableScene(user.id, idStory, idStoryScene);
+  if (!writable.ok) return writable;
+  const { scene } = writable;
+  const link = idSchema.safeParse(idSceneElement);
+  if (!link.success) return { ok: false, error: NOT_IN_THIS_SCENE };
+  const parsed = sceneAudioChangeSchema.safeParse(change);
+  if (!parsed.success) return { ok: false, error: audioChangeError(parsed.error) };
+  const asked = parsed.data;
+
+  const outcome = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({
+        kind: elements.kind,
+        audioMode: elements.audioMode,
+        playbackInfo: sceneElements.playbackInfo,
+        audioUrl: elementAudioUrl("elements"),
+      })
+      .from(sceneElements)
+      .innerJoin(elements, eq(elements.idElement, sceneElements.idElement))
+      // The element is held to the story as well, since nothing in the
+      // database holds a link's element to its scene's story.
+      .where(and(linkIn(scene.idStoryScene, link.data), eq(elements.idStory, scene.idStory)))
+      .limit(1)
+      .for("update", { of: sceneElements });
+    if (!row) return { ok: false as const, error: NOT_IN_THIS_SCENE };
+    const sound = storytellerAudio(row);
+    if (sound === undefined) return { ok: false as const, error: NOT_AN_AUDIO_ELEMENT };
+    if (sound === null) return { ok: false as const, error: NO_AUDIO_FILE };
+
+    const stored = readPlaybackInfo(row.playbackInfo);
+    const applied = applyAudioChange(stored, sound.mode, asked, Date.now());
+    const written = !samePlayback(stored, applied.saved);
+    if (written) {
+      await tx
+        .update(sceneElements)
+        .set({ playbackInfo: applied.saved, idUpdatedByUser: user.id })
+        .where(eq(sceneElements.idSceneElement, link.data));
+    }
+    // Non-null: the same element and file that `sound` was built from.
+    const audio = {
+      ...storytellerAudio({ ...row, playbackInfo: applied.saved })!,
+      startedAt: applied.startedAt,
+      position: applied.position,
+    };
+    return { ok: true as const, audio, stored, written };
+  });
+  if (!outcome.ok) return outcome;
+  const { audio, stored, written } = outcome;
+
+  if (audio.mode === "BACKGROUND") {
+    if (written) {
+      publishLater(() => publishSceneElement(scene.idStory, scene.idStoryScene, link.data));
+    }
+  } else {
+    // Only a change that says whether the effect plays is sent: without
+    // `playing` the server cannot know it is under way, so the pulse could
+    // only read as a stop. Turning Play for players off is the one other,
+    // and always a stop.
+    const turnedOff = stored.forPlayers && !audio.forPlayers;
+    const turnedOn = !stored.forPlayers && audio.forPlayers;
+    const pulse =
+      turnedOff || (audio.forPlayers && asked.playing !== undefined)
+        ? {
+            action: "audio.state",
+            audio: turnedOff ? { ...toldAudio(audio), startedAt: null } : toldAudio(audio),
+          }
+        : null;
+    // The switch also changes whether the players' copy of the link carries
+    // the sound at all (toPlayerAudio), and a players' table drops a pulse
+    // for a shown link with none: the link goes with its sound before the
+    // first play once the switch is on, and without it after the stop once
+    // it is off, so its pill loses its controls. One publish, the sends one
+    // after the other, since after() runs separate publishes side by side.
+    if (pulse || turnedOn || turnedOff) {
+      publishLater(async () => {
+        if (turnedOn) await publishSceneElement(scene.idStory, scene.idStoryScene, link.data);
+        if (pulse) {
+          await publishSceneElementPulse(scene.idStory, scene.idStoryScene, link.data, pulse);
+        }
+        if (turnedOff) await publishSceneElement(scene.idStory, scene.idStoryScene, link.data);
+      });
+    }
+  }
+  return { ok: true, audio };
+}
+
+export type AddResourceAudioResult =
+  { ok: true; item: SceneItem; added: boolean } | { ok: false; error: string };
+
+/**
+ * The run table's resources menu, pressed on an audio file: the file's sound
+ * as a link of the scene, for the table to play as it plays any Audio
+ * element's (sa_setSceneElementAudio, which the run screen calls next). The
+ * story's first Audio element that plays the file is used, and its first
+ * link to the scene, so a second press finds the pill the first one made;
+ * with no such element one is made, named after the file and Background,
+ * since a resource played from the menu is music or ambience under the
+ * scene; with no link the element is linked under the scene's first stack.
+ * A link made here is hidden from the players unless the file is one they
+ * see (shared_with_players), so a file the storyteller has not shared never
+ * shows its name at their tables; they hear it either way. Nothing is
+ * started here. `added` says a link was made, for the table to put its pill
+ * in the play space.
+ *
+ * The file's row is locked while this looks and writes, so two quick
+ * presses make one element and one link.
+ *
+ * Refused when the scene is not this story's or the caller is not its
+ * storyteller, when it is complete, and when the file is not one of the
+ * story's finished audio files marked as a resource.
+ */
+export async function sa_addResourceAudio(
+  idStory: number,
+  idStoryScene: number,
+  idAttachment: number,
+): Promise<AddResourceAudioResult> {
+  const user = await requireAccount();
+  const writable = await writableScene(user.id, idStory, idStoryScene);
+  if (!writable.ok) return writable;
+  const { scene } = writable;
+  const asked = idSchema.safeParse(idAttachment);
+  if (!asked.success) return { ok: false, error: NOT_THIS_STORYS_AUDIO };
+
+  const made = await db.transaction(async (tx) => {
+    const [file] = await tx
+      .select({
+        fileName: attachments.fileName,
+        url: attachments.url,
+        isUploaded: attachments.isUploaded,
+        contentType: attachments.contentType,
+        sharedWithPlayers: attachments.sharedWithPlayers,
+      })
+      .from(attachments)
+      .where(
+        and(
+          eq(attachments.idAttachment, asked.data),
+          eq(attachments.idStory, scene.idStory),
+          eq(attachments.status, "READY"),
+          eq(attachments.storyResource, true),
+        ),
+      )
+      .limit(1)
+      .for("update");
+    if (!file || !isAudio(file) || !isUploadedAudio(file)) return null;
+
+    const [playing] = await tx
+      .select({ idElement: elements.idElement })
+      .from(attachmentUses)
+      .innerJoin(elements, eq(elements.idElement, attachmentUses.idExternal))
+      .where(
+        and(
+          eq(attachmentUses.idAttachment, asked.data),
+          eq(attachmentUses.kind, "ELEMENT"),
+          sql`${attachmentUses.tags} @> array[${AUDIO_TAG}]::text[]`,
+          eq(elements.idStory, scene.idStory),
+          eq(elements.kind, "AUDIO"),
+        ),
+      )
+      .orderBy(asc(elements.idElement))
+      .limit(1);
+    let idElement = playing?.idElement;
+    if (idElement === undefined) {
+      const [created] = await tx
+        .insert(elements)
+        .values({
+          idStory: scene.idStory,
+          kind: "AUDIO",
+          name: attachmentLabel(file).slice(0, 200),
+          audioMode: "BACKGROUND",
+          idCreatedByUser: user.id,
+          idUpdatedByUser: user.id,
+        })
+        .returning({ idElement: elements.idElement });
+      idElement = created.idElement;
+      await setElementAudio(tx, idElement, asked.data, user.id);
+    }
+
+    const [linked] = await tx
+      .select({ idSceneElement: sceneElements.idSceneElement })
+      .from(sceneElements)
+      .where(
+        and(
+          eq(sceneElements.idStoryScene, scene.idStoryScene),
+          eq(sceneElements.idElement, idElement),
+        ),
+      )
+      .orderBy(asc(sceneElements.idSceneElement))
+      .limit(1);
+    if (linked) return { idSceneElement: linked.idSceneElement, added: false };
+    const idSceneElement = await insertLink(tx, {
+      idStoryScene: scene.idStoryScene,
+      idElement,
+      statBlocks: {},
+      // The scene's first stack, as the library's arrow files a link.
+      tags: stackTags(scene, null) ?? [],
+      ...(file.sharedWithPlayers ? {} : { status: SCENE_ELEMENT_HIDDEN }),
+      userId: user.id,
+    });
+    return { idSceneElement, added: true };
+  });
+  if (!made) return { ok: false, error: NOT_THIS_STORYS_AUDIO };
+
+  if (made.added) {
+    publishLater(() => publishSceneElement(scene.idStory, scene.idStoryScene, made.idSceneElement));
+  }
+  const row = await linkedRow(scene.idStory, scene.idStoryScene, made.idSceneElement);
+  if (!row) return { ok: false, error: NOT_IN_THIS_SCENE };
+  return { ok: true, item: linkedItem(row), added: made.added };
 }
 
 export type SetSceneElementShowingResult =

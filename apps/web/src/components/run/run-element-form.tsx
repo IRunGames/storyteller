@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { z } from "zod";
 import { Button, Field, HStack, Input, Stack, Text, Textarea } from "@chakra-ui/react";
 import { runElementSchema, type RunElementValues } from "@/lib/element-schemas";
 import type { ElementDetail } from "@/lib/run";
@@ -13,6 +14,7 @@ import { sa_updateStoryElement } from "@/components/elements/actions";
 import { sa_createSceneElement, sa_updateSceneElement } from "@/components/scene-elements/actions";
 import { sa_listStatusOptions } from "@/components/status/actions";
 import { StatusChoicePill } from "@/components/status/status-choice-pill";
+import { AudioModeChoice } from "@/components/prep/audio-mode-choice";
 import { ElementKindSelect } from "@/components/prep/element-kind-select";
 import { FormError } from "@/components/forms/form-error";
 
@@ -31,6 +33,8 @@ export type ElementFormTarget =
       /** The pictures the popover chose before the element exists: the element's own, and the link's for this scene. */
       idAttachment: number | null;
       idSceneAttachment: number | null;
+      /** The audio file the popover's audio field uploaded or chose, sent only for an Audio element. */
+      idAudioAttachment: number | null;
       /** The library's Add showing info switch: whether the players see the new element's description. */
       showInfo: boolean;
     }
@@ -53,6 +57,19 @@ type Props = {
    */
   elementPicture?: ReactNode;
   scenePicture?: ReactNode;
+  /**
+   * The new-element form's audio file field (ElementAudioField), drawn under
+   * the Audio element's Plays as choice while the kind reads Audio. An edit
+   * leaves it out: an element that exists is given its file from the
+   * element panel, at once.
+   */
+  elementAudio?: ReactNode;
+  /**
+   * The new-element form's audio file is still going up (the field's
+   * onUploading): the submit is held until it lands, since the element
+   * would be made without it.
+   */
+  audioUploading?: boolean;
 } & (
   | {
       target: Extract<ElementFormTarget, { kind: "create" | "scene" }>;
@@ -80,6 +97,8 @@ function save(idStory: number, target: ElementFormTarget, values: RunElementValu
         ...values,
         idAttachment: target.idAttachment,
         idSceneAttachment: target.idSceneAttachment,
+        // The audio field's file goes with an Audio element alone.
+        ...(values.kind === "AUDIO" ? { idAudioAttachment: target.idAudioAttachment } : {}),
         // Ephemera start with their info hidden whatever the switch says: a
         // handout is the storyteller's to give out, so its description is
         // not the players' at once. The pill's info toggle still shows it.
@@ -94,6 +113,7 @@ function save(idStory: number, target: ElementFormTarget, values: RunElementValu
 
 const FIELDS = [
   "kind",
+  "audioMode",
   "name",
   "initialName",
   "title",
@@ -130,8 +150,11 @@ export function RunElementForm({
   submitLabel,
   elementPicture,
   scenePicture,
+  elementAudio,
+  audioUploading = false,
 }: Props) {
   const inScene = target.kind !== "story";
+  const heldId = useId();
   const [options, setOptions] = useState<{
     element: StatusOption[];
     scene: StatusOption[];
@@ -146,10 +169,11 @@ export function RunElementForm({
     setValue,
     getValues,
     formState: { errors, isSubmitting },
-  } = useForm<RunElementValues>({
+  } = useForm<z.input<typeof runElementSchema>, unknown, RunElementValues>({
     resolver: zodResolver(runElementSchema),
     defaultValues: initial,
   });
+  const kindShown = useWatch({ control, name: "kind" });
 
   useEffect(() => {
     let live = true;
@@ -192,8 +216,15 @@ export function RunElementForm({
   }
   if (options === null) return <Text color="fg.muted">Loading…</Text>;
 
+  const submit = handleSubmit(onSubmit);
   return (
-    <form onSubmit={handleSubmit(onSubmit)} noValidate>
+    <form
+      onSubmit={(event) => {
+        if (audioUploading) event.preventDefault();
+        else void submit(event);
+      }}
+      noValidate
+    >
       <Stack gap="3">
         <FormError message={errors.root?.message} />
         {/* The scene's part of the element in a box of its own, darker than
@@ -279,6 +310,27 @@ export function RunElementForm({
             <Field.ErrorText>{errors.status?.message}</Field.ErrorText>
           </Field.Root>
         </HStack>
+        {/* Only an Audio element plays, so only it is asked how. */}
+        {kindShown === "AUDIO" && (
+          <>
+            <Field.Root invalid={!!errors.audioMode}>
+              <Field.Label>Plays as</Field.Label>
+              <Controller
+                control={control}
+                name="audioMode"
+                render={({ field }) => (
+                  <AudioModeChoice
+                    value={field.value ?? null}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                  />
+                )}
+              />
+              <Field.ErrorText>{errors.audioMode?.message}</Field.ErrorText>
+            </Field.Root>
+            {elementAudio}
+          </>
+        )}
         <Field.Root required invalid={!!errors.name}>
           <Field.Label>Name</Field.Label>
           <Input size="sm" autoComplete="off" {...register("name")} />
@@ -328,9 +380,23 @@ export function RunElementForm({
           <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
             Cancel
           </Button>
-          <Button type="submit" size="sm" loading={isSubmitting}>
+          {/* aria-disabled rather than disabled while the audio file goes
+              up, so it stays in reach and says why (docs/standards.md, UI);
+              the form's submit refuses meanwhile. */}
+          <Button
+            type="submit"
+            size="sm"
+            loading={isSubmitting}
+            aria-disabled={audioUploading || undefined}
+            aria-describedby={audioUploading ? heldId : undefined}
+          >
             {submitLabel}
           </Button>
+          {audioUploading && (
+            <Text id={heldId} srOnly>
+              Wait for the audio file to finish uploading.
+            </Text>
+          )}
         </HStack>
       </Stack>
     </form>

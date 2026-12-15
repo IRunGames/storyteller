@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRight, Recycle, Trash2 } from "lucide-react";
-import { isPdf, type Attachment } from "@/lib/attachments";
+import { isAudio, isPdf, type Attachment } from "@/lib/attachments";
 import { attachmentLabel, RUN_LIST_SIZE, sortAttachments, type AttachmentSort } from "@/lib/run";
 import type { LibraryItem } from "@/lib/scene-elements";
 import {
@@ -155,6 +155,12 @@ async function detach(
  * does not make it the story's cover: it attaches it to the scene as the
  * scene's cover (sa_attachAsCover). Cover on the scene's attachments
  * is the plain toggle, and the play space follows it.
+ *
+ * The story's audio files are listed by name with a music mark where a
+ * picture would be (attachmentItem). One is an Audio element's sound and
+ * nothing more, so it has no arrow (a scene takes none), no Cover, no
+ * full-size preview and so no annotation controls; its tags and its name
+ * are changed as any file's are.
  */
 export function RunAttachments({
   kind,
@@ -226,7 +232,7 @@ export function RunAttachments({
             renderArrow={(item) => {
               const row = byKey.get(item.key);
               // Only a finished attachment moves, and a story's only to a scene.
-              if (!row || row.status !== "READY" || locked) return null;
+              if (!row || row.status !== "READY" || locked || isAudio(row)) return null;
               if (kind === "STORY" && idStoryScene === null) return null;
               return kind === "STORY" ? (
                 <IconButtonWithTooltip
@@ -272,7 +278,7 @@ export function RunAttachments({
               const row = byKey.get(item.key);
               if (!row) return undefined;
               return {
-                canCover: row.status === "READY",
+                canCover: row.status === "READY" && !isAudio(row),
                 onTagsChange: (tags) => setTags(row.idAttachment, tags),
                 onCoverChange: (isCover) => changeCover(moves, row, isCover),
               };
@@ -296,7 +302,7 @@ export function RunAttachments({
                     label={item.label}
                     tags={row.tags}
                     isCover={row.isCover}
-                    canCover={row.status === "READY"}
+                    canCover={row.status === "READY" && !isAudio(row)}
                     onTagsChange={(tags) => setTags(row.idAttachment, tags)}
                     onCoverChange={(isCover) => changeCover(moves, row, isCover)}
                   />
@@ -312,7 +318,7 @@ export function RunAttachments({
                       <Trash2 />
                     </IconButtonWithTooltip>
                   )}
-                  {row.status === "READY" && (
+                  {row.status === "READY" && !isAudio(row) && (
                     <AttachmentCoverButton
                       compact
                       label={item.label}
@@ -337,18 +343,21 @@ export function RunAttachments({
 
 /**
  * One attachment as a library item. A row with no address yet says what is
- * happening to it in place of a picture, as its card does.
+ * happening to it in place of a picture, as its card does. An audio file has
+ * no picture: it is marked as audio instead, which the list draws as a
+ * music mark, and is never opened in the picture preview.
  */
 function attachmentItem(row: Attachment): LibraryItem {
+  const audio = isAudio(row);
   return {
     key: `ATTACHMENT:${row.idAttachment}`,
     kind: "ATTACHMENT",
     label: attachmentLabel(row),
     detail: row.url !== null ? null : row.status === "ERROR" ? "Upload failed" : "Uploading…",
     // An annotated picture as the players see it, once its copy is rendered.
-    imageUrl: row.url === null ? null : (row.shownUrl ?? row.url),
+    imageUrl: row.url === null || audio ? null : (row.shownUrl ?? row.url),
     ...(row.fogCovered ? { fogCovered: true } : {}),
     ...(row.fogActive ? { fogActive: true } : {}),
-    attachment: { tags: row.tags, isCover: row.isCover },
+    attachment: { tags: row.tags, isCover: row.isCover, ...(audio ? { isAudio: true } : {}) },
   };
 }

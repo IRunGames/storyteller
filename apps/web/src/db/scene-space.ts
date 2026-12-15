@@ -10,8 +10,11 @@ import {
   sceneElementFogCovered,
   sceneElementImageUrl,
 } from "./attachment-url";
+import { elementAudioUrl } from "./element-audio";
 import { sceneElements, storyScenes, vSceneElements } from "./schema";
+import { readPlaybackInfo, type AudioMode } from "@/lib/audio";
 import { ELEMENT_KINDS, isElementKind } from "@/lib/elements";
+import { toPublicAudio } from "@/lib/realtime/events";
 import {
   DEFAULT_ELEMENT_SHOWING,
   isElementShowing,
@@ -56,10 +59,22 @@ export function linkStatBlocks(source: string) {
   )`;
 }
 
+/**
+ * What a pill's sound is built from (storytellerAudio), beside the element's
+ * kind: read with everything else a pill shows (linkedColumns), and alone
+ * for a write that builds its pill from what it has in hand (linkAudio).
+ */
+const audioColumns = {
+  kind: vSceneElements.kind,
+  audioMode: vSceneElements.audioMode,
+  playbackInfo: vSceneElements.playbackInfo,
+  audioUrl: elementAudioUrl("v_scene_elements"),
+};
+
 /** Everything a pill shows, as one row of v_scene_elements carries it: the select list, used whole. */
 export const linkedColumns = {
+  ...audioColumns,
   idElement: vSceneElements.idElement,
-  kind: vSceneElements.kind,
   name: vSceneElements.name,
   initialName: vSceneElements.initialName,
   title: vSceneElements.title,
@@ -113,6 +128,10 @@ export type LinkedViewRow = {
   /** The link's stat blocks as stored, for its health drop. */
   statBlocks: unknown;
   label: string | null;
+  /** The element's audio mode, the link's saved playback, and the file's address (storytellerAudio). */
+  audioMode: AudioMode | null;
+  playbackInfo: unknown;
+  audioUrl: string | null;
 };
 
 /**
@@ -153,6 +172,12 @@ export type LinkedRow = {
   health: number | null;
   /** The link's own label (scene_elements.label), one of the fields the pill may show. */
   label: string | null;
+  /**
+   * An Audio element's playback with its Play for players switch
+   * (SceneItem.audio): null for one with no file, absent for any other kind.
+   * A write building its row by hand reads it with linkAudio.
+   */
+  audio?: SceneItem["audio"];
 };
 
 /**
@@ -223,7 +248,52 @@ export function fromViewRow(
     hasStatBlocks: row.hasStatBlocks,
     health: healthLevel(template, readStatBlocks(row.statBlocks)),
     label: row.label,
+    audio: storytellerAudio(row),
   });
+}
+
+/**
+ * An Audio element's sound as the storyteller's pill holds it: what every
+ * table is told (toPublicAudio, so an effect reads as not playing), with
+ * the link's Play for players switch as stored, since the storyteller's own
+ * table plays the sound whether the players hear it or not. Null for an
+ * Audio element with no file yet, undefined for every other kind: an
+ * element changed to another kind keeps its audio-tagged file, so the kind
+ * is checked, not the file. Exported for the playback action
+ * (sa_setSceneElementAudio), which builds the state it answers from the row
+ * it has just written rather than keeping a second copy of these rules.
+ */
+export function storytellerAudio(
+  row: Pick<LinkedViewRow, "kind" | "audioMode" | "playbackInfo" | "audioUrl">,
+): SceneItem["audio"] {
+  if (row.kind !== "AUDIO" || row.audioMode === null) return undefined;
+  if (row.audioUrl === null) return null;
+  return {
+    ...toPublicAudio(row, row.audioMode, row.audioUrl),
+    forPlayers: readPlaybackInfo(row.playbackInfo).forPlayers,
+  };
+}
+
+/**
+ * One link's sound as the storyteller's pill holds it (storytellerAudio),
+ * read as committed, for the writes that build the pill they hand back from
+ * what they have in hand (linkedRowOf) rather than reading it back whole:
+ * a new element's file is given in the same transaction, and an edit may
+ * change the kind, so the write's own values do not say it. Undefined for a
+ * link that is not the story's, as for an element that is not Audio.
+ */
+export async function linkAudio(
+  idStory: number,
+  idSceneElement: number,
+): Promise<SceneItem["audio"]> {
+  const [row] = await db
+    .select(audioColumns)
+    .from(vSceneElements)
+    .where(
+      and(eq(vSceneElements.idSceneElement, idSceneElement), eq(vSceneElements.idStory, idStory)),
+    )
+    .limit(1);
+  return row ? storytellerAudio(row) : undefined;
 }
 
 /**
@@ -273,6 +343,7 @@ export function linkedItem(row: LinkedRow): SceneItem {
     ),
     fields,
     showing,
+    ...(row.audio === undefined ? {} : { audio: row.audio }),
   };
 }
 

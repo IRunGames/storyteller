@@ -50,6 +50,18 @@ describe("attachmentFileSchema", () => {
         byteSize: 12 * 1024 * 1024,
       }).success,
     ).toBe(false);
+
+    const audio = { fileName: "rain.mp3", contentType: "audio/mpeg" };
+    expect(attachmentFileSchema.safeParse({ ...audio, byteSize: 40 * 1024 * 1024 }).success).toBe(
+      true,
+    );
+    expect(
+      attachmentFileSchema.safeParse({
+        fileName: "map.png",
+        contentType: "image/png",
+        byteSize: 11 * 1024 * 1024,
+      }).success,
+    ).toBe(false);
   });
 });
 

@@ -11,6 +11,9 @@ import { currentUser, mockNavigation } from "@/test/mocks";
 import { Toaster } from "@/components/ui/toaster";
 import { SceneItemsProvider } from "@/components/table-shell/scene-items-context";
 import { useSceneItems } from "@/components/table-shell/use-scene-items";
+import { AudioPlayerProvider } from "@/components/audio/audio-player";
+import { installFakeAudio } from "@/test/fake-audio";
+import { RunAudioProvider } from "./run-audio-context";
 import type { Attachment } from "@/lib/attachments";
 import type { ElementPanelDetail } from "@/lib/run";
 import type { PictureUp, SceneItem } from "@/lib/scene-elements";
@@ -24,6 +27,8 @@ import {
 import type { SetElementTagsResult } from "@/components/elements/actions";
 import type {
   PulseSceneElementResult,
+  SceneAudioChange,
+  SetSceneElementAudioResult,
   SetSceneElementShowingResult,
   SetSceneElementShowInfoResult,
   SetSceneElementStatusResult,
@@ -54,6 +59,27 @@ const sa_pulseSceneElement = mock.fn(
     _element: number,
     _custom: { action: string },
   ): Promise<PulseSceneElementResult> => ({ ok: true }),
+);
+
+// An Audio element's controls: the link's sound as the server settles it.
+const sa_setSceneElementAudio = mock.fn(
+  async (
+    _story: number,
+    _scene: number,
+    _element: number,
+    change: SceneAudioChange,
+  ): Promise<SetSceneElementAudioResult> => ({
+    ok: true,
+    audio: {
+      url: "https://blob.test/rain.mp3",
+      mode: "BACKGROUND",
+      startedAt: change.playing ? new Date().toISOString() : null,
+      position: change.position ?? 0,
+      loop: change.loop ?? false,
+      volume: change.volume ?? 100,
+      forPlayers: change.forPlayers ?? true,
+    },
+  }),
 );
 
 const sa_setSceneElementShowing = mock.fn(
@@ -280,6 +306,16 @@ const sa_createAttachment = mock.fn(async (input: { url?: string }) => {
   linkRows = [{ ...row, fileName: null }, ...linkRows];
   return { idAttachment: 50, status: "READY", isCover: false };
 });
+// An Audio element's file, as its panel's audio field reads and changes it.
+const sa_getElementAudio = mock.fn(async (_element: number) => ({
+  idAttachment: 41,
+  fileName: "rain.mp3",
+  url: "https://blob.test/rain.mp3",
+}));
+const sa_setElementAudio = mock.fn(async (_element: number, _attachment: number | null) => ({
+  ok: true as const,
+}));
+
 const sa_setElementImage = mock.fn(
   async (_story: number, _element: number, idAttachment: number | null) => ({
     ok: true as const,
@@ -299,6 +335,7 @@ const sa_setElementTags = mock.fn(
 );
 
 let RunPlayPill: typeof import("./run-play-pill").RunPlayPill;
+let useRunAudio: typeof import("./use-run-audio").useRunAudio;
 
 // jsdom lays nothing out, so a line never overflows on its own: the widths
 // are stubbed so that only a title longer than the pill is wider than its
@@ -389,6 +426,7 @@ describe("RunPlayPill", () => {
         sa_setSceneElementShowInfo,
         sa_pulseSceneElement,
         sa_setSceneElementShowing,
+        sa_setSceneElementAudio,
         sa_updateSceneElement,
         sa_moveSceneElement,
         sa_unlinkSceneElement,
@@ -406,6 +444,8 @@ describe("RunPlayPill", () => {
         sa_createAttachment,
         sa_setAttachmentCover,
         sa_setAttachmentFileName,
+        sa_getElementAudio,
+        sa_setElementAudio,
       },
     });
     mock.module("@/components/elements/actions", {
@@ -443,6 +483,7 @@ describe("RunPlayPill", () => {
       },
     });
     ({ RunPlayPill } = await import("./run-play-pill"));
+    ({ useRunAudio } = await import("./use-run-audio"));
   });
 
   beforeEach(() => {
@@ -450,6 +491,7 @@ describe("RunPlayPill", () => {
     sa_setSceneElementShowInfo.mock.resetCalls();
     sa_pulseSceneElement.mock.resetCalls();
     sa_setSceneElementShowing.mock.resetCalls();
+    sa_setSceneElementAudio.mock.resetCalls();
     sa_getElementDetail.mock.resetCalls();
     sa_setRowStatus.mock.resetCalls();
     sa_updateSceneElement.mock.resetCalls();
@@ -489,23 +531,29 @@ describe("RunPlayPill", () => {
   }) {
     const sceneItems = useSceneItems([start]);
     const [item] = sceneItems.items;
+    // The table's audio, as the run table mounts it around its play space.
+    const audio = useRunAudio({ idStory: -4, idStoryScene, local: false, items: sceneItems.items });
     // Which pill has its picture up is the table's state, not the item's.
     const [pictureUp, setPictureUp] = useState<PictureUp | null>(null);
     return (
       <SceneItemsProvider value={sceneItems}>
-        {item && (
-          <RunPlayPill
-            idStory={-4}
-            idStoryScene={idStoryScene}
-            item={item}
-            stackTag="scene"
-            sceneStacks={["scene", ...otherStacks]}
-            pictureUp={pictureUp}
-            onPictureUpChange={(key, up) =>
-              setPictureUp((current) => up ?? (current?.key === key ? null : current))
-            }
-          />
-        )}
+        <AudioPlayerProvider tracks={audio.tracks}>
+          <RunAudioProvider value={audio}>
+            {item && (
+              <RunPlayPill
+                idStory={-4}
+                idStoryScene={idStoryScene}
+                item={item}
+                stackTag="scene"
+                sceneStacks={["scene", ...otherStacks]}
+                pictureUp={pictureUp}
+                onPictureUpChange={(key, up) =>
+                  setPictureUp((current) => up ?? (current?.key === key ? null : current))
+                }
+              />
+            )}
+          </RunAudioProvider>
+        </AudioPlayerProvider>
       </SceneItemsProvider>
     );
   }
@@ -521,6 +569,116 @@ describe("RunPlayPill", () => {
         <Toaster />
       </>,
     );
+
+  // A background track on the same link the panel's detail reads.
+  const audioLinked = (): SceneItem => ({
+    ...linked("READY"),
+    key: "AUDIO:5:9",
+    kind: "AUDIO",
+    audio: {
+      url: "https://blob.test/rain.mp3",
+      mode: "BACKGROUND",
+      startedAt: null,
+      position: 0,
+      loop: false,
+      volume: 100,
+      forPlayers: true,
+    },
+  });
+
+  it("draws an Audio element's controls under its name, and plays it for the table", async () => {
+    const fakes = installFakeAudio();
+    try {
+      const u = userEvent.setup();
+      const { container } = render(audioLinked());
+      await u.click(within(container).getByRole("button", { name: "Play" }));
+      expect(sa_setSceneElementAudio.mock.calls.map((call) => call.arguments)).toEqual([
+        [-4, -15, 9, { playing: true, position: 0 }],
+      ]);
+      // The press unlocked sound on this device, inside the click.
+      expect(fakes.context?.resumeCount).toBe(1);
+    } finally {
+      fakes.restore();
+    }
+  });
+
+  it("offers an Audio element's Play for players in its panel, the switch its pill keeps by its volume", async () => {
+    const fakes = installFakeAudio();
+    try {
+      const u = userEvent.setup();
+      const { container } = render(audioLinked());
+      await u.click(within(container).getByRole("button", { name: "About A hooded figure" }));
+      const region = await screen.findByRole("region", { name: "About A hooded figure" });
+      const forPlayers = await within(region).findByRole("switch", { name: "Play for players" });
+      expect(forPlayers).toBeChecked();
+      await u.click(forPlayers);
+      // Paused, so the switch goes alone.
+      expect(sa_setSceneElementAudio.mock.calls.map((call) => call.arguments)).toEqual([
+        [-4, -15, 9, { forPlayers: false }],
+      ]);
+      await waitFor(() => expect(forPlayers).not.toBeChecked());
+
+      await u.click(within(container).getByRole("button", { name: "Volume" }));
+      const panel = await screen.findByRole("dialog", { name: "Volume" });
+      expect(within(panel).getByRole("switch", { name: "Play for players" })).not.toBeChecked();
+    } finally {
+      fakes.restore();
+    }
+  });
+
+  it("follows a file taken off or chosen in its panel's audio field, with no reload", async () => {
+    const fakes = installFakeAudio();
+    sa_getElementDetail.mock.mockImplementation(async () => ({
+      ...detail,
+      element: { ...detail.element, kind: "AUDIO", audioMode: "BACKGROUND" as const },
+    }));
+    sa_listAttachments.mock.mockImplementation(async (kind: string) =>
+      kind === "STORY"
+        ? [
+            {
+              ...picture(45, "storm.mp3", "STORY"),
+              url: "https://blob.test/storm.mp3",
+              contentType: "audio/mpeg",
+            },
+          ]
+        : linkRows,
+    );
+    try {
+      const u = userEvent.setup();
+      const { container } = render(audioLinked());
+      const play = within(container).getByRole("button", { name: "Play" });
+      expect(play).toHaveAttribute("aria-disabled", "false");
+      await u.click(within(container).getByRole("button", { name: "About A hooded figure" }));
+      const region = await screen.findByRole("region", { name: "About A hooded figure" });
+      const field = await within(region).findByRole("group", { name: "Audio file" });
+
+      await u.click(await within(field).findByRole("button", { name: "Remove audio" }));
+      const ask = await screen.findByRole("dialog");
+      await u.click(within(ask).getByRole("button", { name: "Remove" }));
+      await waitFor(() => expect(play).toHaveAttribute("aria-disabled", "true"));
+
+      await u.click(within(field).getByRole("button", { name: "Choose from the story" }));
+      await u.click(await within(field).findByRole("button", { name: "Use storm.mp3" }));
+      await waitFor(() => expect(play).toHaveAttribute("aria-disabled", "false"));
+      expect(sa_setElementAudio.mock.calls.map((call) => call.arguments)).toEqual([
+        [5, null],
+        [5, 45],
+      ]);
+      // The pill's sound is the new file, at rest.
+      expect(fakes.element("https://blob.test/storm.mp3").paused).toBe(true);
+    } finally {
+      fakes.restore();
+      sa_getElementDetail.mock.restore();
+      sa_listAttachments.mock.restore();
+    }
+  });
+
+  it("draws no audio controls on another kind's pill", async () => {
+    const { container } = render(linked("READY"));
+    await settle();
+    expect(within(container).queryByRole("button", { name: "Play" })).toBeNull();
+    expect(within(container).queryByRole("button", { name: "Loop" })).toBeNull();
+  });
 
   it("moves the status from the menu, whose button names and shows the status held", async () => {
     const u = userEvent.setup();
@@ -933,6 +1091,8 @@ describe("RunPlayPill", () => {
         privateNotes: "Owes the abbot.",
         url: "",
         urlText: "",
+        // Only an Audio element plays; any other kind has no mode.
+        audioMode: null,
         status: "PENDING",
         sceneStatus: "READY",
         sceneUrl: "",

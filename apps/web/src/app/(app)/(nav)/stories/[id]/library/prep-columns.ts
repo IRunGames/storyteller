@@ -9,6 +9,7 @@ export const ELEMENT_COLUMNS = [
   { title: "Things", singular: "thing", kind: "THING" },
   { title: "Other", singular: "element", kind: "OTHER" },
   { title: "Ephemera", singular: "ephemera", kind: "EPHEMERA" },
+  { title: "Audio", singular: "audio", kind: "AUDIO" },
 ] as const satisfies readonly { title: string; singular: string; kind: ElementKind }[];
 
 export type ElementColumnTitle = (typeof ELEMENT_COLUMNS)[number]["title"];
