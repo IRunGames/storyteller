@@ -4,10 +4,14 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { pause } from "@/test/act";
 import { useDebouncedSearch } from "./use-debounced-search";
 
-// Real timers, kept short: fake timers would also have to drive React's
-// scheduler, and ten milliseconds is long enough to tell "waited" from "at
-// once" without slowing the suite.
-const DELAY = 30;
+// Real timers: fake timers would also have to drive React's scheduler. A check
+// that a search waited looks after SOON, long enough for one that went out at
+// once to have gone, and finds nothing asked yet only if the debounce has not
+// run out meanwhile. The gap between the two is what a stalled runner has to
+// eat into before that check fails, so it is wide: a CI runner busy with the
+// rest of the suite has stalled for more than the 15ms it once was.
+const DELAY = 100;
+const SOON = 10;
 
 /** A promise the test settles by hand, so a slow answer can arrive after a newer search. */
 function deferred<T>() {
@@ -40,7 +44,7 @@ describe("useDebouncedSearch", () => {
     // Two more keystrokes inside the pause: only the last asks.
     rerender({ key: "ab" });
     rerender({ key: "abc" });
-    await pause(DELAY / 2);
+    await pause(SOON);
     expect(search.mock.callCount()).toBe(0);
 
     await waitFor(() => expect(results).toEqual(["found abc"]));
@@ -128,12 +132,12 @@ describe("useDebouncedSearch", () => {
 
     // A change of tab with the same text asks without the pause.
     rerender({ key: "tab2|", typed: "" });
-    await pause(DELAY / 3);
+    await pause(SOON);
     expect(search.mock.callCount()).toBe(2);
 
     // A keystroke waits.
     rerender({ key: "tab2|x", typed: "x" });
-    await pause(DELAY / 3);
+    await pause(SOON);
     expect(search.mock.callCount()).toBe(2);
     await waitFor(() => expect(search.mock.callCount()).toBe(3));
   });
