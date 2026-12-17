@@ -13,14 +13,21 @@ import {
   Text,
   Tooltip,
 } from "@chakra-ui/react";
-import { Check, ChevronDown, ExternalLink, Plus } from "lucide-react";
+import { Check, ChevronDown, ExternalLink, Plus, Presentation } from "lucide-react";
 import { WithTooltip } from "@/components/buttons/with-tooltip";
 import { scenePreviewPath } from "@/lib/scenes";
 import type { RunPlaySpace, RunScene } from "@/lib/run";
 import type { StatusOption } from "@/lib/status";
-import { sa_listRunScenes, sa_loadRunScene } from "@/components/run/actions";
+import {
+  sa_getIntroState,
+  sa_listRunScenes,
+  sa_loadRunScene,
+  sa_startIntroScene,
+  type IntroState,
+} from "@/components/run/actions";
 import { toaster } from "@/components/ui/toaster";
 import { RunNewSceneDialog } from "@/components/run/run-new-scene-dialog";
+import { RunIntroDialog } from "./run-intro-dialog";
 
 type Props = {
   idStory: number;
@@ -56,6 +63,13 @@ type Props = {
  * and in no sitting, and the play space shows it to be prepared. The
  * live-edit page has a selector of its own (LiveSceneSelect).
  *
+ * Intro mode, below Create new scene, starts the session's introduction
+ * scene (sa_startIntroScene) and puts the table on it, and needs a session
+ * being played. It asks first only when it must: when the session already
+ * has an introduction, the dialog offers to switch the table to it, and when
+ * the previous session's introduction has elements, the dialog offers to
+ * copy them (RunIntroDialog). Otherwise it starts at once.
+ *
  * At the end of each scene's row, an external-link icon, as a player pill's
  * link carries, opens the scene's preview (scenePreviewPath) in a new
  * tab: the scene as the players would see
@@ -67,6 +81,8 @@ export function RunSceneSelect({ idStory, scene, hasSession, statusOptions, onLo
   const [scenes, setScenes] = useState<RunScene[] | null>(null);
   const [creating, setCreating] = useState(false);
   const [isLoading, setLoading] = useState(false);
+  // What the intro dialog is asking about; null keeps it closed.
+  const [introState, setIntroState] = useState<IntroState | null>(null);
   const triggerId = useId();
   const current = scene?.title ?? "None";
   // Whether a listed scene can be chosen: there has to be a session to put
@@ -102,6 +118,33 @@ export function RunSceneSelect({ idStory, scene, hasSession, statusOptions, onLo
     }
   }
 
+  async function startIntro() {
+    setLoading(true);
+    try {
+      const state = await sa_getIntroState(idStory);
+      if (state === null) {
+        toaster.create({ title: "The introduction could not be started.", type: "error" });
+        return;
+      }
+      if (state.existing !== null || state.previous !== null) {
+        setIntroState(state);
+        return;
+      }
+      const result = await sa_startIntroScene(idStory, { copyPrevious: false });
+      if (result.ok) {
+        onLoaded(result.space);
+      } else if ("existing" in result) {
+        setIntroState({ existing: { idStoryScene: result.existing }, previous: null });
+      } else {
+        toaster.create({ title: result.error, type: "error" });
+      }
+    } catch {
+      toaster.create({ title: "The introduction could not be started. Try again.", type: "error" });
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
     <>
       {/* A little room on the left, so the selector stands apart from the
@@ -116,6 +159,10 @@ export function RunSceneSelect({ idStory, scene, hasSession, statusOptions, onLo
           onSelect={(details) => {
             if (details.value === "new") {
               setCreating(true);
+              return;
+            }
+            if (details.value === "intro") {
+              void startIntro();
               return;
             }
             const chosen = scenes?.find((row) => String(row.idStoryScene) === details.value);
@@ -138,6 +185,14 @@ export function RunSceneSelect({ idStory, scene, hasSession, statusOptions, onLo
                 <Menu.Item value="new">
                   <Plus />
                   Create new scene
+                </Menu.Item>
+                <Menu.Item
+                  value="intro"
+                  disabled={!hasSession}
+                  title={hasSession ? undefined : "Start a session to choose a scene"}
+                >
+                  <Presentation />
+                  Intro mode
                 </Menu.Item>
                 <Menu.Separator />
                 {scenes === null ? (
@@ -232,6 +287,14 @@ export function RunSceneSelect({ idStory, scene, hasSession, statusOptions, onLo
         open={creating}
         onClose={() => setCreating(false)}
         onCreated={onLoaded}
+      />
+      <RunIntroDialog
+        idStory={idStory}
+        state={introState}
+        idCurrentScene={scene?.idStoryScene ?? null}
+        onClose={() => setIntroState(null)}
+        onLoaded={onLoaded}
+        onExisting={(idStoryScene) => setIntroState({ existing: { idStoryScene }, previous: null })}
       />
     </>
   );

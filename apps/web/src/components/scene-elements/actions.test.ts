@@ -3,11 +3,12 @@
 // The fixture is test/scene-fixtures.ts's: a story of the test user's with a
 // scene and elements, and a story belonging to someone else; each test opens
 // the session it needs and `beforeEach` clears them.
-import { after, before, beforeEach, describe, it } from "node:test";
+import { after, before, beforeEach, describe, it, mock } from "node:test";
 import { expect } from "expect";
 import { and, eq, inArray } from "drizzle-orm";
 import { elementIdOf } from "@/lib/scene-elements";
-import { AUDIO_ONLY_ON_AUDIO_ELEMENTS } from "@/lib/messages";
+import { AUDIO_ONLY_ON_AUDIO_ELEMENTS, NOT_THAT_SCENES_ELEMENTS } from "@/lib/messages";
+import type { Tx } from "@/db/decks";
 import { describeWithDb, type Db, type Tables } from "@/test/db-suite";
 import {
   DEFAULT_TAGS,
@@ -20,6 +21,11 @@ import {
 
 const mocks = publishMocks();
 const { published } = mocks;
+
+// Run inside the copy's transaction just before copySceneLinks reads the
+// links, for the one test that takes a link away between the action's check
+// and the copy; null passes straight through to the real helper.
+let beforeLinkCopy: ((tx: Tx) => Promise<unknown>) | null = null;
 
 let actions: typeof import("./actions");
 let elementActions: typeof import("@/components/elements/actions");
@@ -43,6 +49,16 @@ describeWithDb(
     before(async () => {
       mockPublishing(mocks);
       ({ db, tables } = suite);
+      const linkCopy = await import("@/db/copy-scene-links");
+      mock.module("@/db/copy-scene-links", {
+        namedExports: {
+          copyableLinks: linkCopy.copyableLinks,
+          copySceneLinks: async (...args: Parameters<typeof linkCopy.copySceneLinks>) => {
+            await beforeLinkCopy?.(args[0]);
+            return linkCopy.copySceneLinks(...args);
+          },
+        },
+      });
       actions = await import("./actions");
       elementActions = await import("@/components/elements/actions");
       run = await import("@/components/run/actions");
@@ -1663,6 +1679,28 @@ describeWithDb(
 
         expect(result.ok && result.items).toHaveLength(1);
         expect((await linksOf(target)).map((link) => link.idElement)).toEqual([zed, zed]);
+      });
+
+      it("refuses, copying nothing, when a link named goes between the check and the copy", async () => {
+        const target = await targetWith(["foes", "vault"]);
+        // Taken out inside the copy's own transaction, after the action has
+        // counted the links named, as another request could between the two.
+        beforeLinkCopy = (tx) =>
+          tx.delete(tables.sceneElements).where(eq(tables.sceneElements.idSceneElement, abbeyLink));
+        try {
+          expect(
+            await actions.sa_copySceneElements(mine, target, source, [zedLink, abbeyLink]),
+          ).toEqual({ ok: false, error: NOT_THAT_SCENES_ELEMENTS });
+        } finally {
+          beforeLinkCopy = null;
+        }
+        expect(await rowsOf(target)).toEqual([]);
+        // The transaction was undone whole, the deletion made inside it too.
+        expect((await rowsOf(source)).map((row) => row.idSceneElement)).toEqual([
+          zedLink,
+          abbeyLink,
+        ]);
+        for (const fn of Object.values(published)) expect(fn.mock.calls).toHaveLength(0);
       });
 
       it("refuses, writing and sending nothing", async () => {

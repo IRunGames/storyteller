@@ -2,7 +2,7 @@ import type { PublicAudio } from "@/lib/audio";
 import { ELEMENT_KINDS } from "@/lib/elements";
 import type { ElementView } from "./element-view";
 import type { PublicElement, PublicSceneElement, StoryEvent } from "@/lib/realtime/events";
-import type { SceneText } from "@/lib/scenes";
+import type { SceneKind, SceneText } from "@/lib/scenes";
 import {
   DEFAULT_ELEMENT_SHOWING,
   isElementShowing,
@@ -32,7 +32,17 @@ export type PlayScene = {
   /** The session being played, or null when none is. */
   idStorySession: number | null;
   /** The scene the session is on, with its description and notes, or null when it is on none. */
-  scene: { idStoryScene: number; title: string; status: string; text: SceneText } | null;
+  scene: {
+    idStoryScene: number;
+    title: string;
+    status: string;
+    /**
+     * What sort of scene it is (story_scenes.kind). Optional as wideTags is;
+     * absent reads as STANDARD.
+     */
+    kind?: SceneKind;
+    text: SceneText;
+  } | null;
   /** The scene's tags, one stack each. */
   tags: string[];
   /**

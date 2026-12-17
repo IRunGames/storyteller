@@ -5,6 +5,8 @@
  * draws it.
  */
 
+import type { StatusOption } from "@/lib/status";
+
 /** One scene card on the board. */
 export type StoryboardScene = {
   idStoryScene: number;
@@ -56,6 +58,34 @@ export type StoryboardSession = {
    * into play, with a scene attached to the sitting but never run last.
    */
   scenes: StoryboardScene[];
+};
+
+/**
+ * What an intro scene shows above its stacks on every table: the session
+ * opened just before the intro's own, as the storyboard shows it to this
+ * viewer, for sa_getIntroRecap.
+ */
+export type IntroRecap = {
+  /**
+   * The viewer tells the story, so the session and every scene attached to
+   * it come whatever their status, and the panel works out from those
+   * statuses what the players cannot see yet.
+   */
+  isStoryteller: boolean;
+  /**
+   * The previous session with its cards, or null when there is none to show:
+   * the intro has no session, its session is the story's first, or, for
+   * anyone but the storyteller, the previous session is not done. Its link,
+   * like its notes, is the table's: null for a reader of a public story.
+   */
+  session: (StoryboardSession & { link: string | null }) | null;
+  /**
+   * The story_scenes workflow, for each card's status as a word. Sent with
+   * the recap because the display table's guest may not ask
+   * sa_listStatusOptions, an account's action; empty with no session, as
+   * there is then no card to label.
+   */
+  sceneStatusOptions: StatusOption[];
 };
 
 /** How many sittings the board loads at a time: the latest first, then earlier ones on request. */

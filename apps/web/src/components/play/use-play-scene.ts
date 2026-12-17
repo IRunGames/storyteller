@@ -22,7 +22,10 @@ export type ScenePulseEvent = Extract<StoryEvent, { type: "scene_element.custom"
  * the shared story resources changed (resources.changed) to
  * `onResourcesChange`, for the header's resources menu. A reload that fails
  * is handed to `onReloadFailed`, if given, and otherwise ignored: the next
- * message or connection loads it again.
+ * message or connection loads it again. `loads` counts the loads kept, for a
+ * panel that must read again whenever the scene was loaded, as the intro's
+ * recap does: a load answers the same scene id with a fresh object, and an
+ * element's event replaces the object too, so neither can say it.
  */
 export function usePlayScene(
   idStory: number,
@@ -34,12 +37,14 @@ export function usePlayScene(
   },
 ): {
   scene: PlayScene;
+  loads: number;
   channel: ChannelState;
   setSceneText: (text: SceneText) => void;
   setElementNotes: (idElement: number, notes: string | null) => void;
   setElementStatus: (idSceneElement: number, status: string) => void;
 } {
   const [scene, setScene] = useState(initial);
+  const [loads, setLoads] = useState(0);
   // A new story under the same table starts from that story's scene. Set
   // during render, the way React asks for state that follows a prop, so no
   // frame shows the old story's scene.
@@ -68,7 +73,10 @@ export function usePlayScene(
       onReloadFailedRef.current?.();
       return;
     }
-    if (next && number === reloads.current) setScene(next);
+    if (next && number === reloads.current) {
+      setScene(next);
+      setLoads((count) => count + 1);
+    }
   }, [idStory, onReloadFailedRef]);
 
   // The latest onPulse, held the way the scene is, so the channel's handler
@@ -145,5 +153,5 @@ export function usePlayScene(
     [],
   );
 
-  return { scene, channel, setSceneText, setElementNotes, setElementStatus };
+  return { scene, loads, channel, setSceneText, setElementNotes, setElementStatus };
 }

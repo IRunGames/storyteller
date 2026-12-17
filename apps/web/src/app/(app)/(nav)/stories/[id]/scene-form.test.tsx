@@ -125,6 +125,50 @@ describe("SceneForm", () => {
     expect(screen.queryByText(/Pictures of scene/)).not.toBeInTheDocument();
   });
 
+  it("an intro scene's session cannot be chosen", () => {
+    renderWithProviders(
+      <SceneForm
+        idStory={-15}
+        sessions={sessions}
+        scene={{
+          idStoryScene: 7,
+          status: "PENDING",
+          kind: "INTRO",
+          values: { title: "Introduction", description: "", idStorySession: 3 },
+        }}
+      />,
+    );
+
+    expect(screen.getByRole("combobox", { name: /Session/ })).toBeDisabled();
+  });
+
+  it("saves an intro with its own session although the select is disabled", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <SceneForm
+        idStory={-15}
+        sessions={sessions}
+        scene={{
+          idStoryScene: 7,
+          status: "PENDING",
+          kind: "INTRO",
+          values: { title: "Introduction", description: "", idStorySession: 3 },
+        }}
+      />,
+    );
+
+    const title = screen.getByRole("textbox", { name: /Title/ });
+    await user.clear(title);
+    await user.type(title, "Welcome");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(sa_updateStoryScene.mock.callCount()).toBe(1));
+    expect(sa_updateStoryScene.mock.calls[0].arguments).toEqual([
+      7,
+      { title: "Welcome", description: "", idStorySession: 3 },
+    ]);
+  });
+
   it("starts from the scene's values when editing, saves through the update action, and has its pictures", async () => {
     const user = userEvent.setup();
     renderWithProviders(
@@ -134,6 +178,7 @@ describe("SceneForm", () => {
         scene={{
           idStoryScene: 7,
           status: "PENDING",
+          kind: "STANDARD",
           values: { title: "The vault", description: "", idStorySession: null },
         }}
       />,
@@ -176,6 +221,7 @@ describe("SceneForm", () => {
         scene={{
           idStoryScene: 7,
           status: "PENDING",
+          kind: "STANDARD",
           values: { title: "The vault", description: "", idStorySession: null },
         }}
       />,
@@ -203,6 +249,7 @@ describe("SceneForm", () => {
         scene={{
           idStoryScene: 7,
           status: "PENDING",
+          kind: "STANDARD",
           values: { title: "The vault", description: "", idStorySession: null },
         }}
       />,
@@ -222,6 +269,7 @@ describe("SceneForm", () => {
         scene={{
           idStoryScene: 7,
           status: "PENDING",
+          kind: "STANDARD",
           values: { title: "The vault", description: "", idStorySession: null },
         }}
         returnTo="/preview/scene/7"
@@ -251,6 +299,7 @@ describe("SceneForm", () => {
         scene={{
           idStoryScene: 7,
           status: "PENDING",
+          kind: "STANDARD",
           values: { title: "The vault", description: "", idStorySession: null },
         }}
       />,
@@ -287,6 +336,7 @@ describe("SceneForm", () => {
         scene={{
           idStoryScene: 7,
           status: "PENDING",
+          kind: "STANDARD",
           values: { title: "The vault", description: "", idStorySession: null },
         }}
       />,
@@ -309,6 +359,7 @@ describe("SceneForm", () => {
         scene={{
           idStoryScene: 7,
           status: "PENDING",
+          kind: "STANDARD",
           values: { title: "The vault", description: "", idStorySession: null },
         }}
         elements={{ tags: ["elements", "scene"], items: [{}, {}] as never[] }}

@@ -17,6 +17,7 @@ import {
   Textarea,
 } from "@chakra-ui/react";
 import type { z } from "zod";
+import { SCENE_KIND_INTRO, type SceneKind } from "@/lib/scenes";
 import { sceneSchema, type SceneValues } from "@/lib/scene-schemas";
 import { type SceneSessionOption } from "@/lib/scenes";
 import { SCENE_LOCKED_STATUS } from "@/lib/status";
@@ -46,6 +47,8 @@ type Props = {
     idStoryScene: number;
     /** The status it holds, for the pill under the heading. */
     status: string;
+    /** An intro scene stays in the session it was made in, so its select is fixed. */
+    kind: SceneKind;
     values: { title: string; description: string; idStorySession: number | null };
   };
   /** The story_scenes workflow, for the edit form's pill. */
@@ -103,6 +106,7 @@ export function SceneForm({
 }: Props) {
   const [status, setStatus] = useState(scene?.status ?? null);
   const locked = status === SCENE_LOCKED_STATUS;
+  const sessionFixed = scene?.kind === SCENE_KIND_INTRO;
 
   const {
     register,
@@ -196,7 +200,7 @@ export function SceneForm({
           <Field.ErrorText>{errors.description?.message}</Field.ErrorText>
         </Field.Root>
 
-        <Field.Root invalid={!!errors.idStorySession}>
+        <Field.Root invalid={!!errors.idStorySession} disabled={sessionFixed}>
           <Field.Label>Session (optional)</Field.Label>
           <NativeSelect.Root>
             <NativeSelect.Field {...register("idStorySession")}>

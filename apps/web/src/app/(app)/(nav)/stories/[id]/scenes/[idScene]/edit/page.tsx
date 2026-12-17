@@ -70,7 +70,7 @@ export default async function EditScenePage({
         <SceneForm
           idStory={scene.idStory}
           sessions={scene.sessions}
-          scene={{ idStoryScene, status: scene.status, values: scene.values }}
+          scene={{ idStoryScene, status: scene.status, kind: scene.kind, values: scene.values }}
           statusOptions={statusOptions}
           returnTo={
             from === undefined ? undefined : safeRedirect(from, `/stories/${idStory}/library`)

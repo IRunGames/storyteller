@@ -6,7 +6,8 @@ import { Flex, HStack, Text } from "@chakra-ui/react";
 import { BookOpen, ChartNoAxesColumn, RefreshCw } from "lucide-react";
 import type { RunPlaySpace, RunScene, RunSession } from "@/lib/run";
 import type { StatusOption } from "@/lib/status";
-import { EMPTY_SCENE_TEXT } from "@/lib/scenes";
+import { EMPTY_SCENE_TEXT, SCENE_KIND_INTRO } from "@/lib/scenes";
+import { IntroRecap } from "@/components/storyboard/intro-recap";
 import { SCENE_LOCKED_STATUS, SESSION_PLAYING_STATUSES, SESSION_STATUS } from "@/lib/status";
 import type { StorySession } from "@/lib/stories";
 import { sa_openRunPlaySpace } from "@/components/run/actions";
@@ -435,6 +436,17 @@ export function RunTable({
                     }}
                   />
                 </HStack>
+              )}
+              {/* An intro scene's recap of the previous session, above its stacks;
+              it reads again with each reload of the space, and its marks
+              have the buttons that finish what the players cannot see yet. */}
+              {scene?.kind === SCENE_KIND_INTRO && (
+                <IntroRecap
+                  idStory={idStory}
+                  idStoryScene={scene.idStoryScene}
+                  version={spaceVersion}
+                  canFinish
+                />
               )}
               {/* With no scene and nothing brought in, an empty Default stack
               would only say "Nothing here yet", so the space is left to the

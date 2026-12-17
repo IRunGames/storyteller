@@ -18,7 +18,7 @@ import { formatSceneLength } from "@/lib/scenes";
 import type { StatusOption } from "@/lib/status";
 import type { StoryboardScene } from "@/lib/storyboard";
 import { SceneTextPopover } from "@/components/play/scene-text-popover";
-import { SceneElementsPanel } from "./scene-elements-panel";
+import { SceneElementsPanel } from "@/components/storyboard/scene-elements-panel";
 import { CoverBackdrop } from "@/components/covers/cover-backdrop";
 import { cssUrlValue } from "@/lib/stories";
 import { AttachmentPreview } from "@/components/uploads/attachment-preview";
@@ -30,6 +30,13 @@ type Props = {
   statusOptions: StatusOption[];
   /** The viewer tells the story: the card gets a pencil to change its words. */
   canEdit: boolean;
+  /**
+   * Drawn in the head under the status line, for a card whose host has
+   * something to say about it (the intro's recap marks a scene the players
+   * cannot see yet). The storyboard passes none, and the card is then drawn
+   * as it always was.
+   */
+  notice?: ReactNode;
 };
 
 // The least height of the face: square at its usual width, and kept when
@@ -86,7 +93,7 @@ const FACE_HEIGHT = { base: "80vw", md: "24rem" } as const;
  * Most of the viewport wide on a phone, where one card at a time is what
  * fits, so the expand button is for wider screens.
  */
-export function SceneCard({ idStory, scene, statusOptions, canEdit }: Props) {
+export function SceneCard({ idStory, scene, statusOptions, canEdit, notice }: Props) {
   const [open, setOpen] = useState(false);
   const [wide, setWide] = useState(false);
   const [showElements, setShowElements] = useState(false);
@@ -220,6 +227,7 @@ export function SceneCard({ idStory, scene, statusOptions, canEdit }: Props) {
               </Tooltip.Root>
             </HStack>
           </HStack>
+          {notice}
           <Stack gap="0">
             <Text as="h3" textStyle="xl" fontWeight="semibold">
               {words.title}

@@ -124,10 +124,34 @@ let PassiveTable: typeof import("./passive-table").PassiveTable;
 type PreferencesModule = typeof import("@/components/preferences/user-preferences-provider");
 let UserPreferencesProvider: PreferencesModule["UserPreferencesProvider"];
 
+// The recap panel's own tests are intro-recap.test.tsx; here it is a marker
+// that shows the props it was given, so a table's test can say where it is
+// drawn and with what.
+function RecapMarker(props: {
+  idStory: number;
+  idStoryScene: number;
+  version?: number;
+  canFinish?: boolean;
+  readOnly?: boolean;
+}) {
+  return (
+    <div
+      data-testid="intro-recap"
+      data-id-story={props.idStory}
+      data-id-story-scene={props.idStoryScene}
+      data-version={props.version}
+      data-can-finish={props.canFinish === undefined ? undefined : String(props.canFinish)}
+      data-read-only={props.readOnly === undefined ? undefined : String(props.readOnly)}
+    />
+  );
+}
+const recapMock = { namedExports: { IntroRecap: RecapMarker } };
+
 function renderTable(
   who: CurrentUser = member,
   isOwner = false,
   preferences: Record<string, boolean> = {},
+  initialScene: PlayScene = scene,
 ) {
   return renderWithProviders(
     <UserProvider user={who}>
@@ -136,7 +160,7 @@ function renderTable(
           idStory={7}
           title="Psychoneira"
           session="3. Kildealg"
-          initialScene={scene}
+          initialScene={initialScene}
           storyCoverUrl={null}
           isOwner={isOwner}
         />
@@ -167,6 +191,7 @@ describe("PassiveTable", () => {
         sa_leaveAsGuest,
       },
     });
+    mock.module("@/components/storyboard/intro-recap", recapMock);
     mock.module("mqtt", { defaultExport: { connect } });
 
     ({ PassiveTable } = await import("./passive-table"));
@@ -186,6 +211,33 @@ describe("PassiveTable", () => {
     expect(screen.getByRole("heading", { level: 1, name: "The docks" })).toBeInTheDocument();
     expect(screen.getByText("Psychoneira — 3. Kildealg")).toBeInTheDocument();
     expect(screen.getByText("Storyteller")).toBeInTheDocument();
+  });
+
+  it("draws the recap above the stacks, read only, for an intro scene and for no other", async () => {
+    const { unmount } = renderTable(
+      member,
+      false,
+      {},
+      {
+        ...scene,
+        scene: { ...scene.scene!, kind: "INTRO" },
+      },
+    );
+    await settle();
+    const recap = screen.getByTestId("intro-recap");
+    expect(recap).toHaveAttribute("data-id-story", "7");
+    expect(recap).toHaveAttribute("data-id-story-scene", "3");
+    expect(recap).toHaveAttribute("data-read-only", "true");
+    expect(recap).not.toHaveAttribute("data-can-finish");
+    const firstStack = screen.getByRole("region", { name: "scene" });
+    expect(
+      recap.compareDocumentPosition(firstStack) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    unmount();
+
+    renderTable();
+    await settle();
+    expect(screen.queryByTestId("intro-recap")).not.toBeInTheDocument();
   });
 
   it("shows a guest the elements large, with a picture icon in place of a picture, and nothing to press", async () => {

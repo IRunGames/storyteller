@@ -1064,6 +1064,56 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
       expect(row.idStorySession).toBeNull();
     });
 
+    it("refuses to move an intro scene to another session", async () => {
+      const [{ id }] = await written();
+      const [other] = await db
+        .insert(tables.storySessions)
+        .values({ idStory: myStory, status: "DONE", idCreatedByUser: testUser })
+        .returning({ id: tables.storySessions.idStorySession });
+      await db
+        .update(tables.storyScenes)
+        .set({ kind: "INTRO", idStorySession: mySession })
+        .where(eq(tables.storyScenes.idStoryScene, id));
+      const sessionOf = async () =>
+        (
+          await db
+            .select({ idStorySession: tables.storyScenes.idStorySession })
+            .from(tables.storyScenes)
+            .where(eq(tables.storyScenes.idStoryScene, id))
+        )[0].idStorySession;
+
+      try {
+        const refused = await actions.sa_updateStoryScene(id, {
+          title: TITLE,
+          description: "",
+          idStorySession: String(other.id),
+        });
+        expect(refused).toEqual({
+          ok: false,
+          errors: { idStorySession: expect.any(String) },
+        });
+        expect(await sessionOf()).toBe(mySession);
+
+        await redirectOf(
+          actions.sa_updateStoryScene(id, {
+            title: "Fixture renamed intro",
+            description: "",
+            idStorySession: String(mySession),
+          }),
+        );
+        expect(await sessionOf()).toBe(mySession);
+        expect((await actions.sa_getStorySceneForEdit(id))?.kind).toBe("INTRO");
+      } finally {
+        await db
+          .update(tables.storyScenes)
+          .set({ kind: "STANDARD", sceneTitle: TITLE, idStorySession: null })
+          .where(eq(tables.storyScenes.idStoryScene, id));
+        await db
+          .delete(tables.storySessions)
+          .where(eq(tables.storySessions.idStorySession, other.id));
+      }
+    });
+
     it("goes back where the form was opened from when told, and only to a path of this site", async () => {
       const [{ id }] = await written();
       const values = { title: TITLE, description: "Two guards at the door.", idStorySession: "" };

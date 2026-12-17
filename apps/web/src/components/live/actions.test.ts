@@ -72,6 +72,7 @@ describeWithDb("live scene actions", { email: TEST_USER_EMAIL }, (suite) => {
         notes: null,
         status: "PENDING",
         idStorySession: null,
+        kind: "STANDARD",
       })
       .where(eq(tables.storyScenes.idStoryScene, scene));
   });
@@ -524,6 +525,23 @@ describeWithDb("live scene actions", { email: TEST_USER_EMAIL }, (suite) => {
           .where(eq(tables.sceneElements.idStoryScene, scene)),
       ).toHaveLength(2);
       expect(publishSceneChanged.mock.callCount()).toBe(0);
+    });
+
+    it("a duplicate of an intro is a standard scene", async () => {
+      await db
+        .update(tables.storyScenes)
+        .set({ kind: "INTRO", idStorySession: second })
+        .where(eq(tables.storyScenes.idStoryScene, scene));
+
+      const result = await actions.sa_duplicateLiveScene(mine, scene);
+      expect(result).toMatchObject({ ok: true });
+      if (!result.ok) return;
+
+      const [copy] = await db
+        .select({ kind: tables.storyScenes.kind })
+        .from(tables.storyScenes)
+        .where(eq(tables.storyScenes.idStoryScene, result.idStoryScene));
+      expect(copy.kind).toBe("STANDARD");
     });
 
     it("gives each copied link the old link's stat blocks, not the element's", async () => {

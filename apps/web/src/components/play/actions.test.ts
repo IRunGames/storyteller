@@ -448,6 +448,28 @@ describeWithDb("play table actions", { email: TEST_USER_EMAIL }, (suite) => {
       return id;
     }
 
+    it("answers an intro scene with its kind", async () => {
+      const { createScene } = await import("@/db/scenes");
+      const intro = await createScene({
+        idStory: playsIn,
+        title: "Play fixture intro",
+        kind: "INTRO",
+        userId: otherUserId,
+      });
+      try {
+        await onScene(intro);
+        expect((await actions.sa_getPlayScene(playsIn))?.scene?.kind).toBe("INTRO");
+        await onScene(docks);
+        expect((await actions.sa_getPlayScene(playsIn))?.scene?.kind).toBe("STANDARD");
+      } finally {
+        await db
+          .update(tables.storySessions)
+          .set({ idStoryScene: null })
+          .where(eq(tables.storySessions.idStoryScene, intro));
+        await db.delete(tables.storyScenes).where(eq(tables.storyScenes.idStoryScene, intro));
+      }
+    });
+
     it("lets a player write up the scene being played, and no one else, and the storyteller any scene", async () => {
       const textOf = async () =>
         (

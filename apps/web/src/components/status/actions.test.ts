@@ -386,4 +386,102 @@ describeWithDb("status actions", { email: TEST_USER_EMAIL }, (suite) => {
     await db.delete(tables.storyPlayers).where(eq(tables.storyPlayers.idStory, myStory));
     await db.delete(tables.storySessions).where(eq(tables.storySessions.idStory, myStory));
   });
+
+  // A guest seated at myStory, a session to end, and another session in the
+  // status given: the story's pointer names the other, the one ended, or
+  // none. What is left of the guest is answered as their user row and their
+  // seat, each on its own. Everything is removed afterwards.
+  const endWithGuest = async (opts: {
+    ended: "SUSPENDED" | "OPEN";
+    pointed: "other" | "ended" | "none";
+    other?: "OPEN" | "SUSPENDED" | "DONE";
+  }) => {
+    const guest = await makeTestUser(db, tables, GUEST_EMAIL);
+    await db.update(tables.user).set({ isAnonymous: true }).where(eq(tables.user.id, guest));
+    await db
+      .insert(tables.storyPlayers)
+      .values({ idStory: myStory, idUser: guest, isFromLink: true });
+    const [ended] = await db
+      .insert(tables.storySessions)
+      .values({ idStory: myStory, idCreatedByUser: testUser, status: opts.ended })
+      .returning({ id: tables.storySessions.idStorySession });
+    const [other] = await db
+      .insert(tables.storySessions)
+      .values({ idStory: myStory, idCreatedByUser: testUser, status: opts.other ?? "OPEN" })
+      .returning({ id: tables.storySessions.idStorySession });
+    const pointed = { other: other.id, ended: ended.id, none: null }[opts.pointed];
+    await db
+      .update(tables.stories)
+      .set({ idStorySession: pointed })
+      .where(eq(tables.stories.idStory, myStory));
+    try {
+      const result = await actions.sa_setRowStatus("story_sessions", ended.id, "DONE");
+      const users = await db
+        .select({ id: tables.user.id })
+        .from(tables.user)
+        .where(eq(tables.user.id, guest));
+      const seats = await db
+        .select({ idUser: tables.storyPlayers.idUser })
+        .from(tables.storyPlayers)
+        .where(eq(tables.storyPlayers.idUser, guest));
+      return { result, userKept: users.length === 1, seatKept: seats.length === 1 };
+    } finally {
+      await db
+        .update(tables.stories)
+        .set({ idStorySession: null })
+        .where(eq(tables.stories.idStory, myStory));
+      await db.delete(tables.storyPlayers).where(eq(tables.storyPlayers.idStory, myStory));
+      await db.delete(tables.storySessions).where(eq(tables.storySessions.idStory, myStory));
+      await removeTestUser(db, tables, GUEST_EMAIL);
+    }
+  };
+
+  it("ending an earlier session leaves the guests of the session being played", async () => {
+    const { result, userKept, seatKept } = await endWithGuest({
+      ended: "SUSPENDED",
+      pointed: "other",
+    });
+    expect(result).toEqual({ ok: true, status: "DONE" });
+    expect(userKept).toBe(true);
+    expect(seatKept).toBe(true);
+  });
+
+  it("ending an earlier session during a break leaves the guests of the paused sitting", async () => {
+    const { result, userKept, seatKept } = await endWithGuest({
+      ended: "OPEN",
+      pointed: "other",
+      other: "SUSPENDED",
+    });
+    expect(result).toEqual({ ok: true, status: "DONE" });
+    expect(userKept).toBe(true);
+    expect(seatKept).toBe(true);
+  });
+
+  it("ending another session while the story points at a done one removes the guests", async () => {
+    const { result, userKept, seatKept } = await endWithGuest({
+      ended: "SUSPENDED",
+      pointed: "other",
+      other: "DONE",
+    });
+    expect(result).toEqual({ ok: true, status: "DONE" });
+    expect(userKept).toBe(false);
+    expect(seatKept).toBe(false);
+  });
+
+  it("ending the session being played removes its guests", async () => {
+    const { result, userKept, seatKept } = await endWithGuest({ ended: "OPEN", pointed: "ended" });
+    expect(result).toEqual({ ok: true, status: "DONE" });
+    expect(userKept).toBe(false);
+    expect(seatKept).toBe(false);
+  });
+
+  it("ending a session while none is being played removes the story's guests", async () => {
+    const { result, userKept, seatKept } = await endWithGuest({
+      ended: "SUSPENDED",
+      pointed: "none",
+    });
+    expect(result).toEqual({ ok: true, status: "DONE" });
+    expect(userKept).toBe(false);
+    expect(seatKept).toBe(false);
+  });
 });

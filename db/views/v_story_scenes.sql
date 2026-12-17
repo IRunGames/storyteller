@@ -23,7 +23,10 @@
 --   scene_number  Which finished scene of its sitting this was, in the order
 --                 they were finished. Null until a scene is finished, so a
 --                 board shows numbers against the scenes that have been
---                 played and nothing against the ones still to come.
+--                 played and nothing against the ones still to come. A
+--                 sitting's intro is scene 0 from the moment it is made, and
+--                 the finished standard scenes count from 1 without it; an
+--                 intro that belongs to no sitting has no number.
 --
 --   s_status_id   The status's place in its workflow, for ordering. Scoped to
 --                 the workflow mapped to story_scenes in _tables, since two
@@ -68,6 +71,7 @@ WITH workflow AS (SELECT s.s_status_id, s.status_key, s.description
                        sc.wide_tags,
                        sc.element_view,
                        sc.card_size,
+                       sc.kind,
                        (to_jsonb(sc) ->> (lower(sc.status) || '_at'))::timestamptz AS status_at,
                        (to_jsonb(sc) ->>
                         (lower((SELECT status_key FROM final_status)) || '_at'))::timestamptz
@@ -95,6 +99,7 @@ SELECT s.id_story_scene,
        s.wide_tags,
        s.element_view,
        s.card_size,
+       s.kind,
        s.status_at,
        s.completed_at,
        -- Ascending puts the unfinished ones last, so the finished scenes take
@@ -102,9 +107,10 @@ SELECT s.id_story_scene,
        -- have gone to scenes that are not finished. The id breaks a tie for
        -- scenes finished in the same statement, as the seed does.
        CASE
-           WHEN s.completed_at IS NOT NULL
+           WHEN s.kind = 'INTRO' AND s.id_story_session IS NOT NULL THEN 0
+           WHEN s.kind <> 'INTRO' AND s.completed_at IS NOT NULL
                THEN row_number()
-                    OVER (PARTITION BY s.id_story_session ORDER BY s.completed_at, s.id_story_scene)
+                    OVER (PARTITION BY s.id_story_session, s.kind ORDER BY s.completed_at, s.id_story_scene)
            END                                                    AS scene_number,
        w.s_status_id,
        w.description                                              AS status_description,

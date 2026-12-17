@@ -3,7 +3,7 @@
 // The fixture is test/scene-fixtures.ts's: a story of the test user's with a
 // scene and elements, and a story belonging to someone else; each test opens
 // the session it needs and `beforeEach` clears them.
-import { after, before, beforeEach, it } from "node:test";
+import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { expect } from "expect";
 import { and, eq, inArray } from "drizzle-orm";
 import { elementIdOf } from "@/lib/scene-elements";
@@ -73,6 +73,7 @@ describeWithDb("run table actions", { email: "run-actions@example.test" }, (suit
       idStoryScene: ids[10],
       title: "Fixture listed scene 11",
       status: "PENDING",
+      kind: "STANDARD",
       sessionHeading: null,
     });
     expect(listed.map((row) => row.idStoryScene)).not.toContain(ids[0]);
@@ -96,6 +97,71 @@ describeWithDb("run table actions", { email: "run-actions@example.test" }, (suit
     await db.delete(tables.storyScenes).where(eq(tables.storyScenes.idStoryScene, played));
   });
 
+  it("answers an intro scene with its kind", async () => {
+    const { createScene } = await import("@/db/scenes");
+    const intro = await createScene({
+      idStory: mine,
+      title: "Fixture intro scene",
+      kind: "INTRO",
+      userId: testUser,
+    });
+    const standard = await sceneIn("PENDING", "Fixture standard scene");
+
+    const listed = await actions.sa_listRunScenes(mine);
+    expect(listed.find((row) => row.idStoryScene === intro)?.kind).toBe("INTRO");
+    expect(listed.find((row) => row.idStoryScene === standard)?.kind).toBe("STANDARD");
+
+    await db
+      .delete(tables.storyScenes)
+      .where(inArray(tables.storyScenes.idStoryScene, [intro, standard]));
+  });
+
+  it("loads an orphaned intro without taking the session when the session has one", async () => {
+    const { createScene } = await import("@/db/scenes");
+    const session = await openSession(mine, null);
+    const kept = await createScene({
+      idStory: mine,
+      title: "Fixture kept intro",
+      kind: "INTRO",
+      idStorySession: session,
+      userId: testUser,
+    });
+    const orphan = await createScene({
+      idStory: mine,
+      title: "Fixture orphaned intro",
+      kind: "INTRO",
+      userId: testUser,
+    });
+
+    const result = await actions.sa_loadRunScene(mine, orphan);
+
+    expect(result.ok).toBe(true);
+    expect((await sceneRow(orphan)).idStorySession).toBeNull();
+    expect(await currentSceneOf(session)).toBe(orphan);
+
+    await db
+      .delete(tables.storyScenes)
+      .where(inArray(tables.storyScenes.idStoryScene, [kept, orphan]));
+  });
+
+  it("gives an orphaned intro the session when it has none", async () => {
+    const { createScene } = await import("@/db/scenes");
+    const session = await openSession(mine, null);
+    const orphan = await createScene({
+      idStory: mine,
+      title: "Fixture orphaned intro",
+      kind: "INTRO",
+      userId: testUser,
+    });
+
+    const result = await actions.sa_loadRunScene(mine, orphan);
+
+    expect(result.ok).toBe(true);
+    expect((await sceneRow(orphan)).idStorySession).toBe(session);
+
+    await db.delete(tables.storyScenes).where(eq(tables.storyScenes.idStoryScene, orphan));
+  });
+
   it("lists no scenes for anyone but the storyteller", async () => {
     expect(await actions.sa_listRunScenes(theirs)).toEqual([]);
   });
@@ -113,6 +179,7 @@ describeWithDb("run table actions", { email: "run-actions@example.test" }, (suit
           idStoryScene: pending,
           title: "Fixture pending scene",
           status: "ACTIVE",
+          kind: "STANDARD",
           text: { description: null, notes: null },
         },
         tags: DEFAULT_TAGS,
@@ -219,6 +286,7 @@ describeWithDb("run table actions", { email: "run-actions@example.test" }, (suit
         idStoryScene: pending,
         title: "Fixture pending scene",
         status: "PENDING",
+        kind: "STANDARD",
         text: { description: null, notes: null },
       },
       tags: DEFAULT_TAGS,
@@ -288,6 +356,7 @@ describeWithDb("run table actions", { email: "run-actions@example.test" }, (suit
       idStoryScene: scene,
       title: "Fixture scene at the docks",
       status: "PENDING",
+      kind: "STANDARD",
       text: { description: null, notes: null },
     });
     expect(space.tags).toEqual(DEFAULT_TAGS);
@@ -364,6 +433,7 @@ describeWithDb("run table actions", { email: "run-actions@example.test" }, (suit
       idStoryScene: older,
       title: "Fixture older active scene, touched",
       status: "ACTIVE",
+      kind: "STANDARD",
       text: { description: null, notes: null },
     });
     expect(await currentSceneOf(session)).toBe(older);
@@ -741,5 +811,233 @@ describeWithDb("run table actions", { email: "run-actions@example.test" }, (suit
         saveForStory: false,
       }),
     ).toEqual({ ok: false, errors: { tags: "That stack is no longer one of the scene's tags." } });
+  });
+
+  describe("intro scene", () => {
+    const introsOf = (idStory: number) =>
+      db
+        .select({
+          idStoryScene: tables.storyScenes.idStoryScene,
+          kind: tables.storyScenes.kind,
+          status: tables.storyScenes.status,
+          idStorySession: tables.storyScenes.idStorySession,
+          title: tables.storyScenes.sceneTitle,
+          tags: tables.storyScenes.tags,
+          wideTags: tables.storyScenes.wideTags,
+          elementView: tables.storyScenes.elementView,
+          cardSize: tables.storyScenes.cardSize,
+        })
+        .from(tables.storyScenes)
+        .where(and(eq(tables.storyScenes.idStory, idStory), eq(tables.storyScenes.kind, "INTRO")));
+
+    // A finished session with an intro of two links in two stacks, then the
+    // session being played.
+    async function previousWithIntro(withLinks: boolean) {
+      const before = await openSession(mine, null, "DONE");
+      const [intro] = await db
+        .insert(tables.storyScenes)
+        .values({
+          idStory: mine,
+          sceneTitle: "Introduction",
+          kind: "INTRO",
+          idStorySession: before,
+          tags: ["", "Handouts"],
+          wideTags: ["Handouts"],
+          elementView: "CARD",
+          cardSize: "LARGE",
+          idCreatedByUser: testUser,
+        })
+        .returning({ id: tables.storyScenes.idStoryScene });
+      if (withLinks) {
+        await db.insert(tables.sceneElements).values([
+          { idStoryScene: intro.id, idElement: zed, tags: [""], idCreatedByUser: testUser },
+          {
+            idStoryScene: intro.id,
+            idElement: abbey,
+            tags: ["Handouts"],
+            idCreatedByUser: testUser,
+          },
+        ]);
+      }
+      const playing = await openSession(mine, null);
+      return { intro: intro.id, playing };
+    }
+
+    // The scenes are left behind by clearSessions, which only deletes sessions.
+    afterEach(async () => {
+      await db
+        .delete(tables.storyScenes)
+        .where(and(eq(tables.storyScenes.idStory, mine), eq(tables.storyScenes.kind, "INTRO")));
+    });
+
+    it("starts an intro scene in the session being played, active and titled Introduction", async () => {
+      const session = await openSession(mine, null);
+
+      const result = await actions.sa_startIntroScene(mine, { copyPrevious: false });
+
+      if (!result.ok || !("space" in result)) throw new Error(`refused: ${JSON.stringify(result)}`);
+      const [row] = await introsOf(mine);
+      expect(row).toMatchObject({
+        kind: "INTRO",
+        status: "ACTIVE",
+        idStorySession: session,
+        title: "Introduction",
+      });
+      expect(await currentSceneOf(session)).toBe(row.idStoryScene);
+    });
+
+    it("answers with the existing intro and makes nothing when the session has one", async () => {
+      await openSession(mine, null);
+      const first = await actions.sa_startIntroScene(mine, { copyPrevious: false });
+      const [made] = await introsOf(mine);
+
+      expect(first.ok).toBe(true);
+      expect(await actions.sa_startIntroScene(mine, { copyPrevious: false })).toEqual({
+        ok: false,
+        existing: made.idStoryScene,
+      });
+      expect(await introsOf(mine)).toHaveLength(1);
+    });
+
+    it("two starts at once leave one intro", async () => {
+      await openSession(mine, null);
+
+      const results = await Promise.all([
+        actions.sa_startIntroScene(mine, { copyPrevious: false }),
+        actions.sa_startIntroScene(mine, { copyPrevious: false }),
+      ]);
+
+      const [made] = await introsOf(mine);
+      expect(await introsOf(mine)).toHaveLength(1);
+      expect(results.filter((result) => result.ok)).toHaveLength(1);
+      expect(results.find((result) => !result.ok)).toEqual({
+        ok: false,
+        existing: made.idStoryScene,
+      });
+    });
+
+    it("never throws when several starts race for fresh sessions, and leaves one intro each time", async () => {
+      // Whether a start finds the intro in its look beforehand or meets the
+      // database's unique index at the insert depends on timing, so the race
+      // is run for several fresh sessions with three starts each.
+      for (let round = 0; round < 10; round++) {
+        await fx.clearSessions();
+        await openSession(mine, null);
+
+        const settled = await Promise.allSettled([
+          actions.sa_startIntroScene(mine, { copyPrevious: false }),
+          actions.sa_startIntroScene(mine, { copyPrevious: false }),
+          actions.sa_startIntroScene(mine, { copyPrevious: false }),
+        ]);
+
+        expect(settled.map((one) => one.status)).toEqual(["fulfilled", "fulfilled", "fulfilled"]);
+        const results = settled.map((one) => (one as PromiseFulfilledResult<unknown>).value);
+        const [made] = (await introsOf(mine)).filter((row) => row.status === "ACTIVE");
+        expect(results.filter((result) => (result as { ok: boolean }).ok)).toHaveLength(1);
+        expect(results.filter((result) => !(result as { ok: boolean }).ok)).toEqual([
+          { ok: false, existing: made.idStoryScene },
+          { ok: false, existing: made.idStoryScene },
+        ]);
+        await db
+          .delete(tables.storyScenes)
+          .where(and(eq(tables.storyScenes.idStory, mine), eq(tables.storyScenes.kind, "INTRO")));
+      }
+    });
+
+    it("copies the previous intro's links, stacks and element view when asked", async () => {
+      await previousWithIntro(true);
+
+      const result = await actions.sa_startIntroScene(mine, { copyPrevious: true });
+
+      expect(result.ok).toBe(true);
+      const made = (await introsOf(mine)).find((row) => row.status === "ACTIVE")!;
+      expect(made).toMatchObject({
+        tags: ["", "Handouts"],
+        wideTags: ["Handouts"],
+        elementView: "CARD",
+        cardSize: "LARGE",
+      });
+      const copied = await linksOf(made.idStoryScene);
+      expect(copied.map((link) => [link.idElement, link.tags])).toEqual([
+        [zed, [""]],
+        [abbey, ["Handouts"]],
+      ]);
+    });
+
+    it("leaves the previous intro's links and stacks behind when told not to copy", async () => {
+      await previousWithIntro(true);
+
+      const result = await actions.sa_startIntroScene(mine, { copyPrevious: false });
+
+      expect(result.ok).toBe(true);
+      const made = (await introsOf(mine)).find((row) => row.status === "ACTIVE")!;
+      expect(made.tags).toEqual(DEFAULT_TAGS);
+      expect(await linksOf(made.idStoryScene)).toEqual([]);
+    });
+
+    it("makes the intro with the story's standard tags when there is nothing to copy", async () => {
+      await openSession(mine, null);
+      expect((await actions.sa_startIntroScene(mine, { copyPrevious: true })).ok).toBe(true);
+      const [alone] = await introsOf(mine);
+      expect(alone.tags).toEqual(DEFAULT_TAGS);
+      await db
+        .delete(tables.storyScenes)
+        .where(and(eq(tables.storyScenes.idStory, mine), eq(tables.storyScenes.kind, "INTRO")));
+      await fx.clearSessions();
+
+      await previousWithIntro(false);
+      expect((await actions.sa_startIntroScene(mine, { copyPrevious: true })).ok).toBe(true);
+      const made = (await introsOf(mine)).find((row) => row.status === "ACTIVE")!;
+      expect(made.tags).toEqual(DEFAULT_TAGS);
+    });
+
+    it("refuses with no session being played, and anyone but the storyteller", async () => {
+      expect(await actions.sa_startIntroScene(mine, { copyPrevious: false })).toMatchObject({
+        ok: false,
+        error: expect.any(String),
+      });
+      await openSession(theirs, null);
+      expect(await actions.sa_startIntroScene(theirs, { copyPrevious: false })).toMatchObject({
+        ok: false,
+        error: expect.any(String),
+      });
+      expect(await introsOf(mine)).toHaveLength(0);
+      expect(await introsOf(theirs)).toHaveLength(0);
+    });
+
+    it("tells the intro state: nothing with no session, existing once started, previous to copy", async () => {
+      expect(await actions.sa_getIntroState(mine)).toBeNull();
+      expect(await actions.sa_getIntroState(theirs)).toBeNull();
+
+      // An older session with an intro of its own, which is not the one just before.
+      const older = await openSession(mine, null, "DONE");
+      const [olderIntro] = await db
+        .insert(tables.storyScenes)
+        .values({
+          idStory: mine,
+          sceneTitle: "Introduction",
+          kind: "INTRO",
+          idStorySession: older,
+          idCreatedByUser: testUser,
+        })
+        .returning({ id: tables.storyScenes.idStoryScene });
+      await db
+        .insert(tables.sceneElements)
+        .values({ idStoryScene: olderIntro.id, idElement: zed, idCreatedByUser: testUser });
+      const { intro } = await previousWithIntro(true);
+      expect(await actions.sa_getIntroState(mine)).toEqual({
+        existing: null,
+        previous: { idStoryScene: intro, elementCount: 2 },
+      });
+
+      await actions.sa_startIntroScene(mine, { copyPrevious: false });
+      const state = await actions.sa_getIntroState(mine);
+      expect(state?.existing).not.toBeNull();
+    });
+
+    it("tells no previous intro when it has no links", async () => {
+      await previousWithIntro(false);
+      expect(await actions.sa_getIntroState(mine)).toEqual({ existing: null, previous: null });
+    });
   });
 });

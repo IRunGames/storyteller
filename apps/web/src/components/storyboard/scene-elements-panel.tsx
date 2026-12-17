@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Alert, Box, Center, Spinner } from "@chakra-ui/react";
 import type { PlayScene } from "@/lib/play-scene";
-import { sa_getStoryboardScene } from "./actions";
+import { sa_getStoryboardScene } from "@/components/storyboard/actions";
 import { PlaySpace } from "@/components/play/play-space";
 
 type Props = {

@@ -133,13 +133,29 @@ export async function sa_setRowStatus(
   // moving it touches no playback: ending it must not stop the sitting being
   // played. Asked before the move, since a session suspended or ended is no
   // longer named.
+  const playedSession =
+    name === "story_sessions" && SESSION_STOPS_SOUND.includes(next)
+      ? (await currentScene(row.idStory))?.idStorySession
+      : undefined;
   const stopsSound =
     name === "story_sessions" &&
     (SESSION_STOPS_SOUND.includes(next)
-      ? (await currentScene(row.idStory))?.idStorySession === rowId
+      ? playedSession === rowId
       : SESSION_PLAYING_STATUSES.includes(next) &&
         !SESSION_PLAYING_STATUSES.includes(row.status) &&
         (await shownSession(user.id, row.idStory))?.idStorySession === rowId);
+
+  // Whether ending this session spares the story's guests, which gates their
+  // removal after the move: it does when the story's pointer names another
+  // session that is not done, being played or paused for a break, since a
+  // guest's seat is for that sitting and it has not ended. Ending the pointed
+  // session itself, or any session while the pointer names none or a done
+  // one, removes them. Read before the move, apart from the sound's read
+  // above, which only knows a session being played.
+  const sparesGuests =
+    name === "story_sessions" && next === SESSION_STATUS.DONE
+      ? await pointerSparesGuests(row.idStory, rowId)
+      : false;
 
   // Completing a scene stops its sound: a complete scene is the record of
   // what was played, and its controls reach no one any more, so a track
@@ -169,8 +185,10 @@ export async function sa_setRowStatus(
     // guest's table reloading on the news finds itself signed out. The
     // session has ended either way, so a failure here is logged rather than
     // reported as the move failing; the daily sweep (api/cron/guest-sweep)
-    // takes the guests once their sessions run out.
-    if (name === "story_sessions" && next === SESSION_STATUS.DONE) {
+    // takes the guests once their sessions run out. Ending an earlier
+    // session, while the story's sitting is on another, spares them
+    // (sparesGuests).
+    if (name === "story_sessions" && next === SESSION_STATUS.DONE && !sparesGuests) {
       await removeGuestsFrom(row.idStory).catch((error: unknown) =>
         console.error("Could not remove the guests of a finished session", rowId, error),
       );
@@ -194,6 +212,25 @@ export async function sa_setRowStatus(
     if (!isTransitionRefusal(error)) throw error;
     return { ok: false, error: "The database refused that change." };
   }
+}
+
+/**
+ * Whether the story's pointer (stories.id_story_session) names a session
+ * other than `idEnded` that is not done: the sitting a guest's seat is for,
+ * being played or paused. No owner check: sa_setRowStatus has made its own.
+ */
+async function pointerSparesGuests(idStory: number, idEnded: number): Promise<boolean> {
+  const [pointed] = await db
+    .select({ idStorySession: storySessions.idStorySession, status: storySessions.status })
+    .from(stories)
+    .innerJoin(storySessions, eq(storySessions.idStorySession, stories.idStorySession))
+    .where(eq(stories.idStory, idStory))
+    .limit(1);
+  return (
+    pointed !== undefined &&
+    pointed.idStorySession !== idEnded &&
+    pointed.status !== SESSION_STATUS.DONE
+  );
 }
 
 /** A row as sa_setRowStatus reads it before the move, with where it hangs off its story. */

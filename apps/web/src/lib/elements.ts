@@ -86,10 +86,10 @@ export type StoryElement = {
 };
 
 /**
- * Whether a link an element carries is a web address a pill can offer: one
- * the browser can parse, on http or https. Anything else is kept as typed
- * but never linked, so a half-typed address or a javascript: one goes
- * nowhere.
+ * Whether a link an element carries, or a session's on the intro recap, is a
+ * web address that can be offered: one the browser can parse, on http or
+ * https. Anything else is kept as typed but never linked, so a half-typed
+ * address or a javascript: one goes nowhere.
  */
 export function isWebUrl(url: string): boolean {
   try {

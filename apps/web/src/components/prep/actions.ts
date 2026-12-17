@@ -34,8 +34,10 @@ import { safeRedirect } from "@/lib/safe-redirect";
 import { elementSchema } from "@/lib/element-schemas";
 import { sceneSchema, type SceneValues } from "@/lib/scene-schemas";
 import {
+  SCENE_KIND_INTRO,
   SCENES_PAGE_SIZE,
   type SceneElementInfo,
+  type SceneKind,
   type SceneSessionOption,
   type StoryScene,
   type StorySceneDetail,
@@ -578,6 +580,7 @@ export async function sa_createStoryScene(idStory: number, input: unknown): Prom
 export async function sa_getStorySceneForEdit(idStoryScene: number): Promise<{
   idStory: number;
   status: string;
+  kind: SceneKind;
   locked: boolean;
   values: { title: string; description: string; idStorySession: number | null };
   sessions: SceneSessionOption[];
@@ -595,6 +598,7 @@ export async function sa_getStorySceneForEdit(idStoryScene: number): Promise<{
   return {
     idStory: row.idStory,
     status: row.status,
+    kind: row.kind,
     locked: row.status === SCENE_LOCKED_STATUS,
     // "" rather than null for the textarea, as sa_getStoryForEdit does.
     values: {
@@ -636,6 +640,13 @@ export async function sa_updateStoryScene(
   if (!("values" in parsed)) return parsed;
 
   const { values } = parsed;
+  // An intro opens the session it was made in, so it is not moved to another.
+  if (row.kind === SCENE_KIND_INTRO && values.idStorySession !== row.idStorySession) {
+    return {
+      ok: false,
+      errors: { idStorySession: "An introduction stays in the session it was made in." },
+    };
+  }
   const updated = await db
     .update(storyScenes)
     .set({

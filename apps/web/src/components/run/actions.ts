@@ -1,16 +1,20 @@
 "use server";
 
-import { and, desc, eq, isNull, ne, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, notExists, notInArray, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { z } from "zod";
 import { idSchema } from "@/lib/schemas";
 import { db, schema } from "@/db";
 import { insertChat } from "@/db/chats";
 import { pauseSceneAudio } from "@/db/scene-audio";
 import { spaceFor } from "@/db/scene-space";
+import { copyableLinks, copySceneLinks } from "@/db/copy-scene-links";
 import { createScene } from "@/db/scenes";
 import { ownedScene, ownedStory, playingSession, shownSession } from "@/db/story-access";
 import { requireAccount } from "@/lib/authorize";
 import { elementViewOf, sceneElementViewSchema, type ElementView } from "@/lib/element-view";
 import { sceneEntryText } from "@/lib/chat";
+import { isUniqueViolation } from "@/lib/db-errors";
 import { formErrors } from "@/lib/forms";
 import {
   CHANGE_FAILED,
@@ -18,6 +22,7 @@ import {
   NO_SESSION_FOR_SCENE,
   NO_SUCH_STACK,
   SCENE_COMPLETE,
+  SESSION_NOT_BEING_PLAYED,
 } from "@/lib/messages";
 import type { PublicChat } from "@/lib/realtime/chat-events";
 import { publishChat, publishLater } from "@/lib/realtime/publish";
@@ -30,7 +35,12 @@ import {
 } from "@/lib/run";
 import { stackKey, withStackWide } from "@/lib/scene-elements";
 import { runSceneSchema, sceneTextWithTitleSchema } from "@/lib/scene-schemas";
-import { type SetSceneTextResult } from "@/lib/scenes";
+import {
+  INTRO_SCENE_TITLE,
+  SCENE_KIND_INTRO,
+  type SceneKind,
+  type SetSceneTextResult,
+} from "@/lib/scenes";
 import { sceneStacksSchema, stackWideSchema } from "@/lib/stack-schemas";
 import { SCENE_LOCKED_STATUS } from "@/lib/status";
 import { sessionHeadingOf } from "@/lib/stories";
@@ -98,6 +108,9 @@ export async function sa_setSceneText(
   return title === undefined ? { ok: true, text } : { ok: true, text, title };
 }
 
+// The scenes of the session already holding an intro, for putSessionOn.
+const intros = alias(storyScenes, "intros");
+
 /**
  * Makes a scene of the story the one the session is on: moves it to ACTIVE
  * unless it already is (the workflow stamps active_at as it does), records
@@ -157,6 +170,20 @@ async function putSessionOn(
           eq(storyScenes.idStoryScene, idStoryScene),
           isNull(storyScenes.idStorySession),
           ne(storyScenes.status, SCENE_LOCKED_STATUS),
+          // A session holds one intro (story_scenes_one_intro_per_session), so
+          // an orphaned intro joins the session only while it has none; the
+          // check sits in this UPDATE so it holds inside the transaction.
+          or(
+            ne(storyScenes.kind, SCENE_KIND_INTRO),
+            notExists(
+              tx
+                .select({ one: sql`1` })
+                .from(intros)
+                .where(
+                  and(eq(intros.idStorySession, idStorySession), eq(intros.kind, SCENE_KIND_INTRO)),
+                ),
+            ),
+          ),
         ),
       );
     await tx
@@ -268,6 +295,7 @@ export async function sa_listRunScenes(idStory: number): Promise<RunScene[]> {
       idStoryScene: vStoryScenes.idStoryScene,
       title: vStoryScenes.sceneTitle,
       status: vStoryScenes.status,
+      kind: vStoryScenes.kind,
       idStorySession: vStoryScenes.idStorySession,
       sessionNumber: vStoryScenes.sessionNumber,
       sessionTitle: vStoryScenes.sessionTitle,
@@ -280,6 +308,9 @@ export async function sa_listRunScenes(idStory: number): Promise<RunScene[]> {
     idStoryScene: row.idStoryScene!,
     title: row.title!,
     status: row.status!,
+    // The view's column is untyped, but the table's story_scenes_kind enum
+    // holds it to SceneKind.
+    kind: row.kind as SceneKind,
     sessionHeading: sessionHeadingOf(row),
   }));
 }
@@ -396,6 +427,156 @@ export async function sa_createRunScene(
     publishEntry(id.data, entry);
   }
   return { ok: true, space: await spaceFor(id.data, idStoryScene) };
+}
+
+/** The intro scene of a session, or null when it has none. */
+async function introOf(idStorySession: number): Promise<number | null> {
+  const [row] = await db
+    .select({ idStoryScene: storyScenes.idStoryScene })
+    .from(storyScenes)
+    .where(
+      and(eq(storyScenes.idStorySession, idStorySession), eq(storyScenes.kind, SCENE_KIND_INTRO)),
+    )
+    .limit(1);
+  return row?.idStoryScene ?? null;
+}
+
+/**
+ * The intro of the session played just before this one, in the order
+ * v_story_sessions.session_number counts in (created_at, then the id), with
+ * the number of links it has to copy. Null when that session has no intro or
+ * the intro has no links.
+ */
+async function previousIntro(
+  idStory: number,
+  idStorySession: number,
+): Promise<{ idStoryScene: number; elementCount: number } | null> {
+  const [previous] = await db
+    .select({ idStorySession: storySessions.idStorySession })
+    .from(storySessions)
+    .where(
+      and(
+        eq(storySessions.idStory, idStory),
+        sql`(${storySessions.createdAt}, ${storySessions.idStorySession}) < (
+          select s.created_at, s.id_story_session from story_sessions s
+          where s.id_story_session = ${idStorySession})`,
+      ),
+    )
+    .orderBy(desc(storySessions.createdAt), desc(storySessions.idStorySession))
+    .limit(1);
+  if (!previous) return null;
+  const idStoryScene = await introOf(previous.idStorySession);
+  if (idStoryScene === null) return null;
+  const elementCount = (await copyableLinks(idStory, idStoryScene, null)).length;
+  return elementCount === 0 ? null : { idStoryScene, elementCount };
+}
+
+export type IntroState = {
+  existing: { idStoryScene: number } | null;
+  previous: { idStoryScene: number; elementCount: number } | null;
+};
+
+/**
+ * What the run page's Intro mode needs to know: the intro the session being
+ * played already has, and the previous session's intro that could be copied.
+ * Null for anyone but the storyteller, and with no session being played.
+ */
+export async function sa_getIntroState(idStory: number): Promise<IntroState | null> {
+  const user = await requireAccount();
+  const id = idSchema.safeParse(idStory);
+  if (!id.success || (await ownedStory(user.id, id.data)) === null) return null;
+  const session = await playingSession(user.id, id.data);
+  if (session === null) return null;
+  const existing = await introOf(session);
+  return {
+    existing: existing === null ? null : { idStoryScene: existing },
+    previous: await previousIntro(id.data, session),
+  };
+}
+
+export type StartIntroSceneResult =
+  | { ok: true; space: RunPlaySpace }
+  | { ok: false; existing: number }
+  | { ok: false; error: string };
+
+const startIntroSchema = z.object({ copyPrevious: z.boolean() });
+
+/**
+ * Makes the session's intro scene and puts the table on it, active. With
+ * copyPrevious the previous session's intro lends its stacks, wide stacks,
+ * element view and card size, and its links are copied in. A session holds
+ * one intro: when it has one, or two starts race and the database refuses the
+ * second, nothing is made and the existing intro's id comes back for the
+ * caller to load instead.
+ */
+export async function sa_startIntroScene(
+  idStory: number,
+  input: { copyPrevious: boolean },
+): Promise<StartIntroSceneResult> {
+  const user = await requireAccount();
+  const id = idSchema.safeParse(idStory);
+  if (!id.success || (await ownedStory(user.id, id.data)) === null) {
+    return { ok: false, error: NOT_THIS_STORY };
+  }
+  const parsed = startIntroSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: CHANGE_FAILED };
+  const session = await playingSession(user.id, id.data);
+  if (session === null) return { ok: false, error: SESSION_NOT_BEING_PLAYED };
+
+  const already = await introOf(session);
+  if (already !== null) return { ok: false, existing: already };
+
+  const previous = parsed.data.copyPrevious ? await previousIntro(id.data, session) : null;
+  let made: { idStoryScene: number; entry: PublicChat | null };
+  try {
+    made = await db.transaction(async (tx) => {
+      const idStoryScene = await createScene(
+        {
+          idStory: id.data,
+          title: INTRO_SCENE_TITLE,
+          kind: SCENE_KIND_INTRO,
+          idStorySession: session,
+          userId: user.id,
+        },
+        tx,
+      );
+      if (previous) {
+        const [source] = await tx
+          .select({
+            tags: storyScenes.tags,
+            wideTags: storyScenes.wideTags,
+            elementView: storyScenes.elementView,
+            cardSize: storyScenes.cardSize,
+          })
+          .from(storyScenes)
+          .where(eq(storyScenes.idStoryScene, previous.idStoryScene));
+        await tx
+          .update(storyScenes)
+          .set({ ...source, idUpdatedByUser: user.id })
+          .where(eq(storyScenes.idStoryScene, idStoryScene));
+        await copySceneLinks(tx, {
+          idStory: id.data,
+          idTargetScene: idStoryScene,
+          idSourceScene: previous.idStoryScene,
+          idSceneElements: null,
+          userId: user.id,
+        });
+      }
+      return { idStoryScene, entry: await putSessionOn(user.id, session, idStoryScene, tx) };
+    });
+  } catch (error) {
+    // The transaction is rolled back, so the intro that won the race is
+    // read afresh.
+    if (isUniqueViolation(error)) {
+      const existing = await introOf(session);
+      if (existing !== null) return { ok: false, existing };
+    }
+    throw error;
+  }
+
+  publishLater(() => publishSceneChanged(id.data));
+  publishEntry(id.data, made.entry);
+  return { ok: true, space: await spaceFor(id.data, made.idStoryScene) };
 }
 
 export type SetSceneStacksResult =

@@ -7,6 +7,7 @@ import { renderWithProviders } from "@/test/render";
 import { clearToasts } from "@/test/act";
 import { Toaster } from "@/components/ui/toaster";
 import type { RunPlaySpace, RunScene } from "@/lib/run";
+import type { IntroState } from "@/components/run/actions";
 import type { StatusOption } from "@/lib/status";
 
 const options: StatusOption[] = [
@@ -45,6 +46,24 @@ const sa_createRunScene = mock.fn(
   }),
 );
 
+const sa_getIntroState = mock.fn(async (_idStory: number): Promise<IntroState | null> => ({
+  existing: null,
+  previous: null,
+}));
+const sa_startIntroScene = mock.fn(
+  async (
+    _idStory: number,
+    _input: { copyPrevious: boolean },
+  ): Promise<
+    | { ok: true; space: RunPlaySpace }
+    | { ok: false; existing: number }
+    | { ok: false; error: string }
+  > => ({
+    ok: true,
+    space: spaceFor({ idStoryScene: 8, title: "Introduction", status: "ACTIVE" }),
+  }),
+);
+
 let RunSceneSelect: typeof import("./run-scene-select").RunSceneSelect;
 
 // The menu selects only the highlighted item, and a single synthetic hover
@@ -68,6 +87,8 @@ describe("RunSceneSelect", () => {
         sa_listRunScenes,
         sa_loadRunScene,
         sa_createRunScene,
+        sa_getIntroState,
+        sa_startIntroScene,
       },
     });
     ({ RunSceneSelect } = await import("./run-scene-select"));
@@ -77,6 +98,8 @@ describe("RunSceneSelect", () => {
     sa_listRunScenes.mock.resetCalls();
     sa_loadRunScene.mock.resetCalls();
     sa_createRunScene.mock.resetCalls();
+    sa_getIntroState.mock.resetCalls();
+    sa_startIntroScene.mock.resetCalls();
   });
 
   afterEach(clearToasts);
@@ -135,9 +158,10 @@ describe("RunSceneSelect", () => {
 
     await user.click(screen.getByRole("button", { name: "Scene: The docks" }));
 
-    await waitFor(() => expect(screen.getAllByRole("menuitem")).toHaveLength(4));
+    await waitFor(() => expect(screen.getAllByRole("menuitem")).toHaveLength(5));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Create new scene",
+      "Intro mode",
       "The docksActive",
       "The abbeyPending",
       // The sitting it was played in, under its title.
@@ -151,7 +175,7 @@ describe("RunSceneSelect", () => {
     render();
 
     await user.click(screen.getByRole("button", { name: "Scene: The docks" }));
-    await waitFor(() => expect(screen.getAllByRole("menuitem")).toHaveLength(4));
+    await waitFor(() => expect(screen.getAllByRole("menuitem")).toHaveLength(5));
 
     const previews = screen.getAllByRole("link", { name: /^Preview / });
     expect(previews.map((link) => link.getAttribute("aria-label"))).toEqual([
@@ -178,7 +202,7 @@ describe("RunSceneSelect", () => {
 
     await user.click(screen.getByRole("button", { name: "Scene: The abbey" }));
 
-    await waitFor(() => expect(screen.getAllByRole("menuitem")).toHaveLength(4));
+    await waitFor(() => expect(screen.getAllByRole("menuitem")).toHaveLength(5));
     const current = screen
       .getAllByRole("menuitem")
       .filter((item) => item.getAttribute("aria-current") === "true");
@@ -236,5 +260,93 @@ describe("RunSceneSelect", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "New scene" })).not.toBeInTheDocument(),
     );
+  });
+
+  it("Intro mode stands between Create new scene and the scene list", async () => {
+    const user = userEvent.setup();
+    render();
+    await user.click(screen.getByRole("button", { name: "Scene: The docks" }));
+    await waitFor(() => expect(screen.getAllByRole("menuitem")).toHaveLength(5));
+    const names = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(names.slice(0, 3)).toEqual(["Create new scene", "Intro mode", "The docksActive"]);
+  });
+
+  it("Intro mode cannot be chosen with no session", async () => {
+    const user = userEvent.setup();
+    render({ hasSession: false, scene: null });
+    await user.click(screen.getByRole("button", { name: "Scene: None" }));
+    expect(await screen.findByRole("menuitem", { name: "Intro mode" })).toHaveAttribute(
+      "data-disabled",
+    );
+  });
+
+  it("starts an intro at once when there is none and nothing to copy", async () => {
+    const user = userEvent.setup();
+    const onLoaded = mock.fn<(space: RunPlaySpace) => void>();
+    render({}, onLoaded);
+    await user.click(screen.getByRole("button", { name: "Scene: The docks" }));
+    await choose(user, "Intro mode");
+    await waitFor(() => expect(onLoaded.mock.callCount()).toBe(1));
+    expect(sa_startIntroScene.mock.calls[0].arguments).toEqual([-4, { copyPrevious: false }]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("asks before copying the previous intro's elements", async () => {
+    sa_getIntroState.mock.mockImplementationOnce(async () => ({
+      existing: null,
+      previous: { idStoryScene: 5, elementCount: 3 },
+    }));
+    const user = userEvent.setup();
+    render();
+    await user.click(screen.getByRole("button", { name: "Scene: The docks" }));
+    await choose(user, "Intro mode");
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(sa_startIntroScene.mock.callCount()).toBe(0);
+  });
+
+  it("offers the existing intro when the session has one", async () => {
+    sa_getIntroState.mock.mockImplementationOnce(async () => ({
+      existing: { idStoryScene: 7 },
+      previous: null,
+    }));
+    const user = userEvent.setup();
+    render();
+    await user.click(screen.getByRole("button", { name: "Scene: The docks" }));
+    await choose(user, "Intro mode");
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Switch/ })).toBeInTheDocument();
+    expect(sa_startIntroScene.mock.callCount()).toBe(0);
+  });
+
+  it("the copy dialog's Start, finding an intro already made, offers to switch to it", async () => {
+    sa_getIntroState.mock.mockImplementationOnce(async () => ({
+      existing: null,
+      previous: { idStoryScene: 5, elementCount: 3 },
+    }));
+    sa_startIntroScene.mock.mockImplementationOnce(async () => ({ ok: false, existing: 2 }));
+    const user = userEvent.setup();
+    const onLoaded = mock.fn<(space: RunPlaySpace) => void>();
+    render({}, onLoaded);
+    await user.click(screen.getByRole("button", { name: "Scene: The docks" }));
+    await choose(user, "Intro mode");
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Start" }));
+
+    const switchTo = await within(dialog).findByRole("button", { name: /^Switch/ });
+    expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
+    await user.click(switchTo);
+    await waitFor(() => expect(onLoaded.mock.callCount()).toBe(1));
+    expect(sa_loadRunScene.mock.calls.map((call) => call.arguments)).toEqual([[-4, 2]]);
+    expect(sa_startIntroScene.mock.callCount()).toBe(1);
+  });
+
+  it("offers the existing intro when the start finds one", async () => {
+    sa_startIntroScene.mock.mockImplementationOnce(async () => ({ ok: false, existing: 7 }));
+    const user = userEvent.setup();
+    render();
+    await user.click(screen.getByRole("button", { name: "Scene: The docks" }));
+    await choose(user, "Intro mode");
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Switch/ })).toBeInTheDocument();
   });
 });

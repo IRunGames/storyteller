@@ -15,7 +15,7 @@ import {
 import { Maximize2, Minimize2 } from "lucide-react";
 import { toPlayItem, type PlayScene } from "@/lib/play-scene";
 import { isStackWide, playStacks, stackKey } from "@/lib/scene-elements";
-import { type SceneText } from "@/lib/scenes";
+import { SCENE_KIND_INTRO, type SceneText } from "@/lib/scenes";
 import { SCENE_LOCKED_STATUS, SCENE_PENDING_STATUS } from "@/lib/status";
 import { useUser } from "@/components/auth/user-provider";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
@@ -29,6 +29,7 @@ import { BackgroundToggle } from "./background-toggle";
 import { PlayCard } from "./play-card";
 import { PlayPill } from "./play-pill";
 import { SceneStateOverlay } from "@/components/table-shell/scene-state-overlay";
+import { IntroRecap } from "@/components/storyboard/intro-recap";
 import { SceneTextPopover } from "./scene-text-popover";
 import type { ChannelStatus } from "./use-story-channel";
 
@@ -83,6 +84,11 @@ type Variant =
        * the story's box (StoryPlayingBox), as the storyteller's table shows it.
        */
       noSceneBox: ReactNode;
+      /**
+       * Grows each time the table loads its scene again (usePlayScene's
+       * `loads`); an intro scene's recap reads again with it.
+       */
+      recapVersion?: number;
     }
   | {
       variant: "preview";
@@ -331,63 +337,72 @@ export function PlaySpace(props: Props) {
             <Text color="fg.muted">The storyteller has not chosen a scene yet.</Text>
           )
         ) : (
-          <Flex gap="3" wrap="wrap" align="flex-start" justify="space-between">
-            {/* Each stack as the storyteller's table draws it (PlayStackFrame):
-                the heading with its halo, the expand button that widens the
-                stack to the whole space with its pills in columns, and the
-                pills. Wide as the storyteller set it, or as the player has
-                since (useStackWidths). */}
-            {playStacks(scene.tags, items).map((stack) => {
-              const wide = widths.isWide(stack.tag);
-              return (
-                <PlayStackFrame
-                  key={stack.title}
-                  title={stack.title}
-                  size="table"
-                  wide={wide}
-                  controls={
-                    <IconButtonWithTooltip
-                      label={wide ? `Shrink ${stack.title}` : `Expand ${stack.title}`}
-                      onClick={() => widths.toggle(stack.tag)}
-                    >
-                      {wide ? <Minimize2 /> : <Maximize2 />}
-                    </IconButtonWithTooltip>
-                  }
-                  empty={
-                    <Text fontSize="sm" color="fg.muted" textShadow={HALO}>
-                      Nothing here yet.
-                    </Text>
-                  }
-                  items={stack.items}
-                  cards={cardSize !== null}
-                  renderItem={(item) => {
-                    const pill = {
-                      idStory,
-                      idStoryScene: scene.scene!.idStoryScene,
-                      item,
-                      onNotesChange,
-                      onStatusChange,
-                      readOnly: lookOnly,
-                      withHistory,
-                      canAnnotate,
-                    };
-                    return cardSize === null ? (
-                      <PlayPill {...pill} />
-                    ) : (
-                      <PlayCard
-                        {...pill}
-                        size={cardSize}
-                        pinned={
-                          pinnedIdSceneElement !== null &&
-                          item.idSceneElement === pinnedIdSceneElement
-                        }
-                      />
-                    );
-                  }}
-                />
-              );
-            })}
-          </Flex>
+          <>
+            {atTable && scene.scene.kind === SCENE_KIND_INTRO && (
+              <IntroRecap
+                idStory={idStory}
+                idStoryScene={scene.scene.idStoryScene}
+                version={props.recapVersion}
+              />
+            )}
+            <Flex gap="3" wrap="wrap" align="flex-start" justify="space-between">
+              {/* Each stack as the storyteller's table draws it (PlayStackFrame):
+                  the heading with its halo, the expand button that widens the
+                  stack to the whole space with its pills in columns, and the
+                  pills. Wide as the storyteller set it, or as the player has
+                  since (useStackWidths). */}
+              {playStacks(scene.tags, items).map((stack) => {
+                const wide = widths.isWide(stack.tag);
+                return (
+                  <PlayStackFrame
+                    key={stack.title}
+                    title={stack.title}
+                    size="table"
+                    wide={wide}
+                    controls={
+                      <IconButtonWithTooltip
+                        label={wide ? `Shrink ${stack.title}` : `Expand ${stack.title}`}
+                        onClick={() => widths.toggle(stack.tag)}
+                      >
+                        {wide ? <Minimize2 /> : <Maximize2 />}
+                      </IconButtonWithTooltip>
+                    }
+                    empty={
+                      <Text fontSize="sm" color="fg.muted" textShadow={HALO}>
+                        Nothing here yet.
+                      </Text>
+                    }
+                    items={stack.items}
+                    cards={cardSize !== null}
+                    renderItem={(item) => {
+                      const pill = {
+                        idStory,
+                        idStoryScene: scene.scene!.idStoryScene,
+                        item,
+                        onNotesChange,
+                        onStatusChange,
+                        readOnly: lookOnly,
+                        withHistory,
+                        canAnnotate,
+                      };
+                      return cardSize === null ? (
+                        <PlayPill {...pill} />
+                      ) : (
+                        <PlayCard
+                          {...pill}
+                          size={cardSize}
+                          pinned={
+                            pinnedIdSceneElement !== null &&
+                            item.idSceneElement === pinnedIdSceneElement
+                          }
+                        />
+                      );
+                    }}
+                  />
+                );
+              })}
+            </Flex>
+          </>
         )}
       </Stack>
       {withStateOverlay && !detailsHidden && <SceneStateOverlay status={scene.scene?.status} />}

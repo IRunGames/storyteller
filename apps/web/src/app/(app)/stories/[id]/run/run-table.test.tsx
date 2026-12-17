@@ -233,6 +233,29 @@ const sa_pulseSceneElement = mock.fn(
   }),
 );
 
+// The recap panel's own tests are intro-recap.test.tsx; here it is a marker
+// that shows the props it was given, so a table's test can say where it is
+// drawn and with what.
+function RecapMarker(props: {
+  idStory: number;
+  idStoryScene: number;
+  version?: number;
+  canFinish?: boolean;
+  readOnly?: boolean;
+}) {
+  return (
+    <div
+      data-testid="intro-recap"
+      data-id-story={props.idStory}
+      data-id-story-scene={props.idStoryScene}
+      data-version={props.version}
+      data-can-finish={props.canFinish === undefined ? undefined : String(props.canFinish)}
+      data-read-only={props.readOnly === undefined ? undefined : String(props.readOnly)}
+    />
+  );
+}
+const recapMock = { namedExports: { IntroRecap: RecapMarker } };
+
 let RunTable: typeof import("./run-table").RunTable;
 type PreferencesModule = typeof import("@/components/preferences/user-preferences-provider");
 let UserPreferencesProvider: PreferencesModule["UserPreferencesProvider"];
@@ -440,6 +463,7 @@ describe("RunTable", () => {
         sa_deleteChat: mock.fn(),
       },
     });
+    mock.module("@/components/storyboard/intro-recap", recapMock);
     mock.module("mqtt", { defaultExport: { connect } });
     mock.module("@/components/prep/actions", {
       namedExports: { sa_listStoryElements },
@@ -936,6 +960,54 @@ describe("RunTable", () => {
     expect(
       within(stack).getByRole("button", { name: "New element in Default" }),
     ).toBeInTheDocument();
+  });
+
+  it("draws the recap above the stacks for an intro scene, with finish buttons", async () => {
+    renderTable({}, kildealg, {
+      scene: { ...scene, kind: "INTRO" },
+      tags: ["scene"],
+      coverUrl: null,
+      inPlay: [],
+    });
+    await settle();
+    const space = screen.getByRole("region", { name: "Play space" });
+
+    const recap = within(space).getByTestId("intro-recap");
+    expect(recap).toHaveAttribute("data-id-story", "-4");
+    expect(recap).toHaveAttribute("data-id-story-scene", String(scene.idStoryScene));
+    expect(recap).toHaveAttribute("data-can-finish", "true");
+    expect(recap).not.toHaveAttribute("data-read-only");
+    const firstStack = within(space).getByRole("region", { name: "scene" });
+    expect(
+      recap.compareDocumentPosition(firstStack) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("draws no recap for a standard scene", async () => {
+    renderTable({}, kildealg, { scene, tags: ["scene"], coverUrl: null, inPlay: [] });
+    await settle();
+    expect(screen.queryByTestId("intro-recap")).not.toBeInTheDocument();
+  });
+
+  it("gives the recap a newer version each time the scene is reloaded", async () => {
+    const u = userEvent.setup();
+    const intro: RunPlaySpace = {
+      scene: { ...scene, kind: "INTRO" },
+      tags: ["scene"],
+      coverUrl: null,
+      inPlay: [],
+    };
+    sa_openRunPlaySpace.mock.mockImplementation(async () => intro);
+    renderTable({}, kildealg, intro);
+    await settle();
+    const before = Number(screen.getByTestId("intro-recap").getAttribute("data-version"));
+
+    await u.click(screen.getByRole("button", { name: "Reload the scene" }));
+    await waitFor(() =>
+      expect(
+        Number(screen.getByTestId("intro-recap").getAttribute("data-version")),
+      ).toBeGreaterThan(before),
+    );
   });
 
   it("links a library element to the scene, into the first stack", async () => {

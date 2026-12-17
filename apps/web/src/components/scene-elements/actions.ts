@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { idSchema, offsetSchema } from "@/lib/schemas";
 import { db, schema } from "@/db";
@@ -16,6 +16,7 @@ import {
   sceneElementFogCovered,
   sceneElementImageUrl,
 } from "@/db/attachment-url";
+import { copyableLinks, copySceneLinks } from "@/db/copy-scene-links";
 import { setCover, storyPictureUrl } from "@/db/covers";
 import {
   elementAudioUrl,
@@ -49,7 +50,6 @@ import { requireAccount } from "@/lib/authorize";
 import {
   COPY_ELEMENTS_MAX,
   COPY_SCENES_PAGE_SIZE,
-  copiedTags,
   type CopySourceScene,
 } from "@/lib/copy-scene-elements";
 import { isTransitionRefusal } from "@/lib/db-errors";
@@ -1371,6 +1371,9 @@ export async function sa_listSceneLinks(
   return { tags: space.tags, items: space.inPlay };
 }
 
+/** Thrown inside sa_copySceneElements's transaction to undo a copy that came up short. */
+class CopyCameUpShort extends Error {}
+
 // The links one copy names: at least one, and no more than a request may ask for.
 const copiedLinksSchema = z.array(idSchema).min(1).max(COPY_ELEMENTS_MAX);
 
@@ -1424,82 +1427,30 @@ export async function sa_copySceneElements(
   if (!named.success) return { ok: false, error: NOT_THAT_SCENES_ELEMENTS };
   const ids = [...new Set(named.data)];
 
-  const links = await db
-    .select({
-      idSceneElement: sceneElements.idSceneElement,
-      idElement: sceneElements.idElement,
-      status: sceneElements.status,
-      tags: sceneElements.tags,
-      elementShowing: sceneElements.elementShowing,
-      showInfo: sceneElements.showInfo,
-      url: sceneElements.url,
-      urlText: sceneElements.urlText,
-      label: sceneElements.label,
-      privateNotes: sceneElements.privateNotes,
-      statBlocks: sceneElements.statBlocks,
-    })
-    .from(sceneElements)
-    // The element is held to the story as well, since nothing in the
-    // database holds a link's element to its scene's story.
-    .innerJoin(elements, eq(elements.idElement, sceneElements.idElement))
-    .where(
-      and(
-        eq(sceneElements.idStoryScene, from.data),
-        inArray(sceneElements.idSceneElement, ids),
-        eq(elements.idStory, scene.idStory),
-      ),
-    )
-    .orderBy(sceneElements.idSceneElement);
+  const links = await copyableLinks(scene.idStory, from.data, ids);
   if (links.length !== ids.length) return { ok: false, error: NOT_THAT_SCENES_ELEMENTS };
 
-  const copied = await db.transaction(async (tx) => {
-    // Which new link stands for which old one, for the links' pictures. One
-    // insert per link, as the duplicate does: an element may be named more
-    // than once, so the element cannot say which copy is which.
-    const made = new Map<number, number>();
-    for (const { idSceneElement, tags, ...link } of links) {
-      const [row] = await tx
-        .insert(sceneElements)
-        .values({
-          ...link,
-          idStoryScene: scene.idStoryScene,
-          tags: copiedTags(tags, source.scene.tags, scene.tags),
-          showImage: false,
-          idCreatedByUser: user.id,
-          idUpdatedByUser: user.id,
-        })
-        .returning({ idSceneElement: sceneElements.idSceneElement });
-      made.set(idSceneElement, row.idSceneElement);
-    }
-
-    // The links' own pictures, each use on the copy of its link with its
-    // place among them kept. id_story is the trigger's to fill.
-    const uses = await tx
-      .select({
-        idAttachment: attachmentUses.idAttachment,
-        idExternal: attachmentUses.idExternal,
-        sortOrder: attachmentUses.sortOrder,
-        tags: attachmentUses.tags,
-      })
-      .from(attachmentUses)
-      .where(
-        and(eq(attachmentUses.kind, "SCENE_ELEMENT"), inArray(attachmentUses.idExternal, ids)),
-      );
-    if (uses.length > 0) {
-      await tx.insert(attachmentUses).values(
-        uses.map((use) => ({
-          idAttachment: use.idAttachment,
-          kind: "SCENE_ELEMENT",
-          idExternal: made.get(use.idExternal)!,
-          sortOrder: use.sortOrder,
-          tags: use.tags,
-          idCreatedByUser: user.id,
-          idUpdatedByUser: user.id,
-        })),
-      );
-    }
-    return [...made.values()];
-  });
+  // copySceneLinks reads the links again in the transaction, so a link taken
+  // out since the check above would be left out without a word. A copy short
+  // of what was named is thrown back, undoing it whole, and refused as the
+  // check refuses.
+  let copied: number[];
+  try {
+    copied = await db.transaction(async (tx) => {
+      const made = await copySceneLinks(tx, {
+        idStory: scene.idStory,
+        idTargetScene: scene.idStoryScene,
+        idSourceScene: from.data,
+        idSceneElements: ids,
+        userId: user.id,
+      });
+      if (made.length !== ids.length) throw new CopyCameUpShort();
+      return made;
+    });
+  } catch (error) {
+    if (error instanceof CopyCameUpShort) return { ok: false, error: NOT_THAT_SCENES_ELEMENTS };
+    throw error;
+  }
 
   const items: SceneItem[] = [];
   for (const idSceneElement of copied) {

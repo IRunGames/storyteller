@@ -101,7 +101,7 @@ export function PlayTable({
     },
     [onPicturePulse],
   );
-  const { scene, channel, setSceneText, setElementNotes, setElementStatus } = usePlayScene(
+  const { scene, loads, channel, setSceneText, setElementNotes, setElementStatus } = usePlayScene(
     idStory,
     initialScene,
     onPulse,
@@ -193,6 +193,7 @@ export function PlayTable({
               />
             }
             fallbackCoverUrl={storyCoverUrl}
+            recapVersion={loads}
             // The storyteller's box from the run table, without the pencils
             // and trashcans: only the story's owner manages its sessions, and the
             // owner is sent to /run rather than here.

@@ -125,9 +125,33 @@ const scene: PlayScene = {
   hiddenAudio: [],
 };
 
+// The recap panel's own tests are intro-recap.test.tsx; here it is a marker
+// that shows the props it was given, so a table's test can say where it is
+// drawn and with what.
+function RecapMarker(props: {
+  idStory: number;
+  idStoryScene: number;
+  version?: number;
+  canFinish?: boolean;
+  readOnly?: boolean;
+}) {
+  return (
+    <div
+      data-testid="intro-recap"
+      data-id-story={props.idStory}
+      data-id-story-scene={props.idStoryScene}
+      data-version={props.version}
+      data-can-finish={props.canFinish === undefined ? undefined : String(props.canFinish)}
+      data-read-only={props.readOnly === undefined ? undefined : String(props.readOnly)}
+    />
+  );
+}
+const recapMock = { namedExports: { IntroRecap: RecapMarker } };
+
 // Static imports are hoisted, so the module under test can only be loaded
 // after the mocks are registered — hence the dynamic import in `before`.
 let PlayTable: typeof import("./play-table").PlayTable;
+let PlaySpace: typeof import("@/components/play/play-space").PlaySpace;
 let router: ReturnType<typeof mockNavigation>;
 
 // jsdom lays nothing out, so a line never overflows on its own: the widths
@@ -269,9 +293,11 @@ describe("PlayTable", () => {
         sa_deleteChat: mock.fn(),
       },
     });
+    mock.module("@/components/storyboard/intro-recap", recapMock);
     mock.module("mqtt", { defaultExport: { connect } });
 
     ({ PlayTable } = await import("./play-table"));
+    ({ PlaySpace } = await import("@/components/play/play-space"));
     ({ UserPreferencesProvider } =
       await import("@/components/preferences/user-preferences-provider"));
   });
@@ -288,6 +314,50 @@ describe("PlayTable", () => {
   });
 
   afterEach(clearToasts);
+
+  describe("the recap of an intro scene", () => {
+    const intro: PlayScene = { ...scene, scene: { ...scene.scene!, kind: "INTRO" } };
+
+    it("is drawn at the table for an intro scene, as a reader's, and for no other scene", async () => {
+      const { unmount } = renderTable({}, "3. Kildealg", user, intro);
+      await settle();
+      const recap = screen.getByTestId("intro-recap");
+      expect(recap).toHaveAttribute("data-id-story", "7");
+      expect(recap).toHaveAttribute("data-id-story-scene", "3");
+      expect(recap).not.toHaveAttribute("data-can-finish");
+      expect(recap).not.toHaveAttribute("data-read-only");
+      unmount();
+
+      renderTable();
+      await settle();
+      expect(screen.queryByTestId("intro-recap")).not.toBeInTheDocument();
+    });
+
+    it("is not drawn in the preview or the card variants of the same scene", async () => {
+      for (const variant of ["preview", "card"] as const) {
+        const { unmount } = renderWithProviders(
+          <UserProvider user={user}>
+            <PlaySpace variant={variant} idStory={7} scene={intro} />
+          </UserProvider>,
+        );
+        await settle();
+        expect(screen.queryByTestId("intro-recap")).not.toBeInTheDocument();
+        unmount();
+      }
+    });
+
+    it("gets a newer version after the scene is loaded again", async () => {
+      renderTable({}, "3. Kildealg", user, intro);
+      await connected();
+      const version = () => Number(screen.getByTestId("intro-recap").getAttribute("data-version"));
+      await settle();
+      const first = version();
+
+      sa_getPlayScene.mock.mockImplementation(async () => structuredClone(intro));
+      await deliver(changed);
+      await waitFor(() => expect(version()).toBeGreaterThan(first));
+    });
+  });
 
   it("offers the session's notes beside its heading, for the players to write up", async () => {
     const u = userEvent.setup();

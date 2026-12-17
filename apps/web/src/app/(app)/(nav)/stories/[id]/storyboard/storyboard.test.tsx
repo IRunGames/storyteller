@@ -214,8 +214,9 @@ let Storyboard: typeof import("./storyboard").Storyboard;
 describe("Storyboard", () => {
   before(async () => {
     mock.module("./actions", {
-      namedExports: { sa_getStoryboardScene, sa_getStoryboardSessions, sa_getStoryboardUnplayed },
+      namedExports: { sa_getStoryboardSessions, sa_getStoryboardUnplayed },
     });
+    mock.module("@/components/storyboard/actions", { namedExports: { sa_getStoryboardScene } });
     // The pills reach for the players' table's actions and the element
     // history's; neither is called from a read-only board, so each is
     // mocked empty and a stray call fails loudly.
@@ -384,6 +385,20 @@ describe("Storyboard", () => {
     expect(within(abbey).getByText("Scene 1 · 45 minutes")).toBeInTheDocument();
     expect(within(abbey).queryByRole("button", { name: /^Preview/ })).not.toBeInTheDocument();
     expect(within(abbey).queryByRole("button", { name: "Details" })).not.toBeInTheDocument();
+  });
+
+  it("shows Scene 0 for an intro card, as it does a numbered one", () => {
+    render({
+      ...board,
+      sessions: [
+        {
+          ...board.sessions[0],
+          scenes: [{ ...board.sessions[0].scenes[0], title: "Introduction", sceneNumber: 0 }],
+        },
+      ],
+    });
+    const card = screen.getByRole("article", { name: "Introduction" });
+    expect(within(card).getByText("Scene 0 · 45 minutes")).toBeInTheDocument();
   });
 
   it("opens a card's words from its Details line, the description and the table's notes, and closes them again", async () => {

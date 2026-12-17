@@ -9,7 +9,7 @@ import {
   type ElementSort,
 } from "@/lib/elements";
 import type { RunLibrarySource, SceneItem } from "@/lib/scene-elements";
-import type { SceneText } from "@/lib/scenes";
+import type { SceneKind, SceneText } from "@/lib/scenes";
 
 // The storyteller's table, /stories/[id]/run: the pieces its library panel
 // and play space share. The player's table is /stories/[id]/play; see
@@ -38,6 +38,12 @@ export type RunScene = {
   title: string;
   /** As the database has it, a story_scenes workflow key. */
   status: string;
+  /**
+   * What sort of scene it is (story_scenes.kind). Optional as wideTags is, so
+   * a scene built by hand need not say; the loaders always do, and absent
+   * reads as STANDARD.
+   */
+  kind?: SceneKind;
   /**
    * Its description and notes, for the panel behind its title. Carried by
    * the scene the table is on (sa_openRunPlaySpace, sa_loadRunScene); the

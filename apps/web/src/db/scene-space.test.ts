@@ -124,6 +124,18 @@ describeWithDb(
       return new Map(inPlay.map((item) => [item.idSceneElement!, item]));
     }
 
+    it("answers an intro scene with its kind", async () => {
+      const { createScene } = await import("./scenes");
+      const intro = await createScene({
+        idStory: storyId,
+        title: "Fixture intro scene",
+        kind: "INTRO",
+        userId: suite.testUser,
+      });
+      expect((await scenes.spaceFor(storyId, intro)).scene?.kind).toBe("INTRO");
+      expect((await scenes.spaceFor(storyId, sceneId)).scene?.kind).toBe("STANDARD");
+    });
+
     it("gives a track's saved playback and whether the players hear it, as stored", async () => {
       const kept = (await pills()).get(rainKept)!;
       expect(kept.audio).toEqual({

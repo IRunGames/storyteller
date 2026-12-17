@@ -1,4 +1,5 @@
 import { db } from "./index";
+import type { SceneKind } from "@/lib/scenes";
 import { storyScenes } from "./schema";
 
 /** Anything that can run an insert: the pool, or the transaction a caller is already inside. */
@@ -27,6 +28,8 @@ export type NewScene = {
    */
   elementView?: string;
   cardSize?: string;
+  /** Left to the column's default, STANDARD, unless given: the session's intro is made INTRO. */
+  kind?: SceneKind;
   userId: string;
 };
 
@@ -51,6 +54,7 @@ export async function createScene(values: NewScene, executor: Executor = db): Pr
       ...(values.tags === undefined ? {} : { tags: values.tags }),
       ...(values.elementView === undefined ? {} : { elementView: values.elementView }),
       ...(values.cardSize === undefined ? {} : { cardSize: values.cardSize }),
+      ...(values.kind === undefined ? {} : { kind: values.kind }),
       idCreatedByUser: values.userId,
       idUpdatedByUser: values.userId,
     })

@@ -439,6 +439,8 @@ export const vStoryScenes = pgView("v_story_scenes", {
   length: integer("length"),
   // When the scene last went into play: the workflow restamps it each time.
   activeAt: timestamp("active_at", { withTimezone: true }),
+  // STANDARD or INTRO; an intro is scene 0 of its session (sceneNumber).
+  kind: varchar("kind"),
   // The status's place in its workflow. The seed numbers statuses downwards,
   // so this descends through the workflow's own order.
   idStatus: bigint("s_status_id", { mode: "number" }),
@@ -509,6 +511,10 @@ export const tablesMeta = pgTable("_tables", {
   }).array(),
 });
 
+// The story_scenes_kind enum the database builds from kind_values, declared
+// here rather than with the other kind enums below because the table uses it.
+export const storyScenesKind = pgEnum("story_scenes_kind", ["STANDARD", "INTRO"]);
+
 // A scene of a story: a card in the Scenes column of the Prep Work board,
 // written during prep and run at the table. status runs through the
 // story_scenes workflow, which lives in s_statuses and nowhere else: a CHECK
@@ -561,6 +567,10 @@ export const storyScenes = pgTable("story_scenes", {
   // player is shown until they choose a view of their own.
   elementView: varchar("element_view").notNull().default("PILL"),
   cardSize: varchar("card_size").notNull().default("MEDIUM"),
+  // STANDARD or INTRO, the story_scenes_kind enum the database builds from
+  // kind_values (SCENE_KINDS in lib/scenes.ts). A session takes one INTRO, a
+  // partial unique index, and it is scene 0 of the session.
+  kind: storyScenesKind("kind").notNull().default("STANDARD"),
   activityLog: jsonb("activity_log")
     .default(sql`'[]'::jsonb`)
     .notNull(),

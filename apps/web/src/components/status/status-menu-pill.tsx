@@ -136,33 +136,55 @@ export function StatusMenuPill({ label, value, moves, onChoose, tooltip, confirm
       positioning={{ placement: "bottom-start" }}
     >
       <Popover.Anchor display="inline-flex">{menu}</Popover.Anchor>
-      <Portal>
-        <Popover.Positioner>
-          <Popover.Content w="xs">
-            <Popover.Arrow />
-            <Popover.Body>
-              <Popover.Title fontWeight="semibold">{pending?.ask.title}</Popover.Title>
-              <Text textStyle="sm" color="fg.muted" mt="1">
-                {pending?.ask.body}
-              </Text>
-              <HStack gap="2" mt="3" justify="flex-end">
-                <Button size="sm" variant="outline" onClick={() => setPending(null)}>
-                  Cancel
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    if (pending) onChoose(pending.next);
-                    setPending(null);
-                  }}
-                >
-                  {pending?.ask.confirmLabel}
-                </Button>
-              </HStack>
-            </Popover.Body>
-          </Popover.Content>
-        </Popover.Positioner>
-      </Portal>
+      <StatusConfirmationContent
+        ask={pending?.ask ?? null}
+        onCancel={() => setPending(null)}
+        onConfirm={() => {
+          if (pending) onChoose(pending.next);
+          setPending(null);
+        }}
+      />
     </Popover.Root>
+  );
+}
+
+/**
+ * The question a status move asks before it is made, for a Popover.Root the
+ * caller holds open: what `ask` says, Cancel, and the button that alone
+ * makes the move. The pill asks it after a choice in its menu; the intro
+ * recap's finish buttons (components/storyboard/intro-recap.tsx) ask it
+ * before finishing a session or a scene, so the recap asks as the pill does.
+ */
+export function StatusConfirmationContent({
+  ask,
+  onCancel,
+  onConfirm,
+}: {
+  ask: StatusConfirmation | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Portal>
+      <Popover.Positioner>
+        <Popover.Content w="xs">
+          <Popover.Arrow />
+          <Popover.Body>
+            <Popover.Title fontWeight="semibold">{ask?.title}</Popover.Title>
+            <Text textStyle="sm" color="fg.muted" mt="1">
+              {ask?.body}
+            </Text>
+            <HStack gap="2" mt="3" justify="flex-end">
+              <Button size="sm" variant="outline" onClick={onCancel}>
+                Cancel
+              </Button>
+              <Button size="sm" onClick={onConfirm}>
+                {ask?.confirmLabel}
+              </Button>
+            </HStack>
+          </Popover.Body>
+        </Popover.Content>
+      </Popover.Positioner>
+    </Portal>
   );
 }

@@ -26,8 +26,11 @@ import {
 // What a guest's pages call: the display table and its waiting room read
 // the story, the scene, the sessions, the chat and the live channel, and
 // keep the guest's presence, and say when the guest leaves or their page
-// goes; the (app) layout reads their preferences. Nothing here writes
-// anything but the guest's own seat and presence.
+// goes; the (app) layout reads their preferences. On an intro scene the
+// display table also reads the previous session's recap and a recap card's
+// Elements, which a guest is given as a player is, at the story they are
+// seated at and no other. Nothing here writes anything but the guest's own
+// seat and presence.
 const GUEST_ACTIONS = new Set([
   "components/play/actions.ts sa_getPlayStory",
   "components/play/actions.ts sa_waitForSession",
@@ -45,6 +48,8 @@ const GUEST_ACTIONS = new Set([
   "components/stories/actions.ts sa_getStorySession",
   "components/stories/actions.ts sa_getStorySessionNeighbours",
   "components/stories/actions.ts sa_listStorySessions",
+  "components/storyboard/actions.ts sa_getIntroRecap",
+  "components/storyboard/actions.ts sa_getStoryboardScene",
   "components/preferences/actions.ts sa_getUserPreferences",
   "app/(public)/join/[code]/actions.ts sa_joinByLink",
   // A visitor who already holds a session, a guest's included, is seated as

@@ -4,6 +4,14 @@ import { plural } from "./plural";
 /** Scenes per fetch in the Prep Work board's Scenes column. */
 export const SCENES_PAGE_SIZE = 10;
 
+/** What sort of scene it is; the database holds the same list as the story_scenes_kind enum. */
+export const SCENE_KINDS = ["STANDARD", "INTRO"] as const;
+export type SceneKind = (typeof SCENE_KINDS)[number];
+/** The scene a session opens with; a session takes one, and it is scene 0. */
+export const SCENE_KIND_INTRO: SceneKind = "INTRO";
+/** What the intro is called, wherever it is made. */
+export const INTRO_SCENE_TITLE = "Introduction";
+
 /** One card in the Scenes column. */
 export type StoryScene = {
   idStoryScene: number;

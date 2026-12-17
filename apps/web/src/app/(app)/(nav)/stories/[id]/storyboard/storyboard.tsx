@@ -28,7 +28,7 @@ import type {
 import { sa_getStoryboardSessions, sa_getStoryboardUnplayed } from "./actions";
 import { LocalDate } from "@/components/dates/local-date";
 import { StoryTitleMenu } from "@/components/stories/story-title-menu";
-import { SceneCard } from "./scene-card";
+import { SceneCard } from "@/components/storyboard/scene-card";
 import { SessionEditPopover } from "./session-edit-popover";
 import { CoverBackdrop } from "@/components/covers/cover-backdrop";
 

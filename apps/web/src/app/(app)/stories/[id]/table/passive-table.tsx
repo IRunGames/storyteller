@@ -38,6 +38,8 @@ import { PulsedPicture, usePulsedPicture } from "@/components/table-shell/pulsed
 import { STATUS_NOTES } from "@/components/table-shell/status-notes";
 import { toPlayItem, type PlayScene } from "@/lib/play-scene";
 import { isStackWide, playStacks } from "@/lib/scene-elements";
+import { SCENE_KIND_INTRO } from "@/lib/scenes";
+import { IntroRecap } from "@/components/storyboard/intro-recap";
 import { withRedirect } from "@/lib/safe-redirect";
 import { LogoMark } from "@/components/nav/brand-mark";
 import { BackgroundToggle } from "@/components/play/background-toggle";
@@ -148,7 +150,7 @@ export function PassiveTable({
     },
     [onPicturePulse],
   );
-  const { scene, channel, setElementNotes } = usePlayScene(idStory, initialScene, onPulse, {
+  const { scene, loads, channel, setElementNotes } = usePlayScene(idStory, initialScene, onPulse, {
     onChat: chat.receive,
     onConnect: () => void chat.refresh(),
     onReloadFailed: user.isAnonymous ? leaveIfSignedOut : undefined,
@@ -309,32 +311,42 @@ export function PassiveTable({
                   The storyteller has not chosen a scene yet.
                 </Text>
               ) : (
-                <Flex gap="6" wrap="wrap" align="flex-start" justify="space-between">
-                  {/* A stack the storyteller has widened takes the whole width
-                  here too, its pills in columns as on their table, so the
-                  room sees what they see. */}
-                  {playStacks(scene.tags, items).map((stack) => (
-                    <PlayStackFrame
-                      key={stack.title}
-                      title={stack.title}
-                      size="display"
-                      wide={isStackWide(scene.wideTags, stack.tag)}
-                      items={stack.items}
-                      renderItem={(item) => (
-                        <PassivePill
-                          idStory={idStory}
-                          item={item}
-                          onPreview={
-                            user.isAnonymous
-                              ? undefined
-                              : () => picture.open(item.idSceneElement ?? null)
-                          }
-                          onNotesChange={user.isAnonymous ? undefined : setElementNotes}
-                        />
-                      )}
+                <>
+                  {scene.scene.kind === SCENE_KIND_INTRO && (
+                    <IntroRecap
+                      idStory={idStory}
+                      idStoryScene={scene.scene.idStoryScene}
+                      version={loads}
+                      readOnly
                     />
-                  ))}
-                </Flex>
+                  )}
+                  <Flex gap="6" wrap="wrap" align="flex-start" justify="space-between">
+                    {/* A stack the storyteller has widened takes the whole width
+                        here too, its pills in columns as on their table, so the
+                        room sees what they see. */}
+                    {playStacks(scene.tags, items).map((stack) => (
+                      <PlayStackFrame
+                        key={stack.title}
+                        title={stack.title}
+                        size="display"
+                        wide={isStackWide(scene.wideTags, stack.tag)}
+                        items={stack.items}
+                        renderItem={(item) => (
+                          <PassivePill
+                            idStory={idStory}
+                            item={item}
+                            onPreview={
+                              user.isAnonymous
+                                ? undefined
+                                : () => picture.open(item.idSceneElement ?? null)
+                            }
+                            onNotesChange={user.isAnonymous ? undefined : setElementNotes}
+                          />
+                        )}
+                      />
+                    ))}
+                  </Flex>
+                </>
               )}
             </Box>
 

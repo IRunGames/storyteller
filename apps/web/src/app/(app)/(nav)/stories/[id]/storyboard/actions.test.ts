@@ -12,6 +12,7 @@ const TEST_USER_EMAIL = "storyboard-actions@example.test";
 let testUser = "";
 
 let actions: typeof import("./actions");
+let sceneActions: typeof import("@/components/storyboard/actions");
 
 let db: Db;
 let tables: Tables;
@@ -41,6 +42,7 @@ describeWithDb("storyboard actions", { email: TEST_USER_EMAIL }, (suite) => {
     testUser = suite.testUser;
     suite.caller = testUser;
     actions = await import("./actions");
+    sceneActions = await import("@/components/storyboard/actions");
 
     tellerId = await suite.makeUser("storyboard-fixture@example.test", {
       name: "Storyboard Fixture",
@@ -391,7 +393,7 @@ describeWithDb("storyboard actions", { email: TEST_USER_EMAIL }, (suite) => {
 
   describe("sa_getStoryboardScene", () => {
     it("shows a player a completed scene of a done sitting as the players' table would, hidden elements left out", async () => {
-      const scene = await actions.sa_getStoryboardScene(docks);
+      const scene = await sceneActions.sa_getStoryboardScene(docks);
       expect(scene).toMatchObject({
         idStorySession: null,
         scene: {
@@ -437,7 +439,8 @@ describeWithDb("storyboard actions", { email: TEST_USER_EMAIL }, (suite) => {
           playerUrl: "https://abc.public.blob.vercel-storage.com/annotations/zed-copy.webp",
           idCreatedByUser: tellerId,
         });
-        const zedOf = async () => (await actions.sa_getStoryboardScene(docks))?.items[0].element;
+        const zedOf = async () =>
+          (await sceneActions.sa_getStoryboardScene(docks))?.items[0].element;
         expect(await zedOf()).not.toHaveProperty("imageFogActive");
         suite.caller = tellerId;
         expect((await zedOf())?.imageFogActive).toBe(true);
@@ -449,20 +452,20 @@ describeWithDb("storyboard actions", { email: TEST_USER_EMAIL }, (suite) => {
     });
 
     it("gives a reader of a public story the scene's description but not the table's notes", async () => {
-      const scene = await actions.sa_getStoryboardScene(chapel);
+      const scene = await sceneActions.sa_getStoryboardScene(chapel);
       expect(scene?.scene?.text).toEqual({ description: "A chapel in the hills.", notes: null });
     });
 
     it("keeps a sitting still open, and a scene never run, from a player", async () => {
-      expect(await actions.sa_getStoryboardScene(ford)).toBeNull();
-      expect(await actions.sa_getStoryboardScene(wharf)).toBeNull();
-      expect(await actions.sa_getStoryboardScene(crossing)).toBeNull();
+      expect(await sceneActions.sa_getStoryboardScene(ford)).toBeNull();
+      expect(await sceneActions.sa_getStoryboardScene(wharf)).toBeNull();
+      expect(await sceneActions.sa_getStoryboardScene(crossing)).toBeNull();
     });
 
     it("shows the storyteller any scene of theirs", async () => {
       suite.caller = tellerId;
-      expect((await actions.sa_getStoryboardScene(ford))?.scene?.title).toBe("Fixture ford");
-      expect((await actions.sa_getStoryboardScene(crossing))?.scene?.title).toBe(
+      expect((await sceneActions.sa_getStoryboardScene(ford))?.scene?.title).toBe("Fixture ford");
+      expect((await sceneActions.sa_getStoryboardScene(crossing))?.scene?.title).toBe(
         "Fixture crossing",
       );
     });
@@ -477,8 +480,8 @@ describeWithDb("storyboard actions", { email: TEST_USER_EMAIL }, (suite) => {
           idCreatedByUser: tellerId,
         })
         .returning({ id: tables.storyScenes.idStoryScene });
-      expect(await actions.sa_getStoryboardScene(elsewhere.id)).toBeNull();
-      expect(await actions.sa_getStoryboardScene(2 ** 40)).toBeNull();
+      expect(await sceneActions.sa_getStoryboardScene(elsewhere.id)).toBeNull();
+      expect(await sceneActions.sa_getStoryboardScene(2 ** 40)).toBeNull();
     });
   });
 });

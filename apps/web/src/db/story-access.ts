@@ -1,4 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm";
+import type { SceneKind } from "@/lib/scenes";
 import { db } from "@/db";
 import type { AudioMode } from "@/lib/audio";
 import type { DbUser } from "@/lib/authorize";
@@ -184,6 +185,7 @@ export type OwnedScene = {
   elementView: string;
   cardSize: string;
   idStorySession: number | null;
+  kind: SceneKind;
 };
 
 /**
@@ -232,6 +234,7 @@ export async function ownedScene(
       elementView: storyScenes.elementView,
       cardSize: storyScenes.cardSize,
       idStorySession: storyScenes.idStorySession,
+      kind: storyScenes.kind,
     })
     .from(storyScenes)
     .innerJoin(stories, eq(stories.idStory, storyScenes.idStory))
@@ -501,6 +504,7 @@ export async function writableScene(
       elementView: storyScenes.elementView,
       cardSize: storyScenes.cardSize,
       idStorySession: storyScenes.idStorySession,
+      kind: storyScenes.kind,
     })
     .from(storyScenes)
     .where(and(eq(storyScenes.idStoryScene, idStoryScene), eq(storyScenes.idStory, idStory)))
