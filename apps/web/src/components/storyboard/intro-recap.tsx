@@ -257,6 +257,7 @@ export function IntroRecap({ idStory, idStoryScene, version, canFinish, readOnly
                   scene={scene}
                   statusOptions={recap.sceneStatusOptions}
                   canEdit={marks}
+                  roomy
                   notice={
                     marks && sessionDone && scene.status !== SCENE_LOCKED_STATUS ? (
                       <Mark

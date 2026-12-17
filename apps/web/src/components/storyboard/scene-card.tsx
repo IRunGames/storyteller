@@ -37,6 +37,14 @@ type Props = {
    * as it always was.
    */
   notice?: ReactNode;
+  /**
+   * Two rem wider than the board's card, for the intro recap. A stack in the
+   * Elements panel is 22rem, which is all of the board's card inside its
+   * padding, so the panel's own scrollbar, once the stacks are taller than
+   * the panel, leaves the stack wider than what is left and the panel
+   * scrolls sideways. The extra width is room for that scrollbar.
+   */
+  roomy?: boolean;
 };
 
 // The least height of the face: square at its usual width, and kept when
@@ -93,7 +101,7 @@ const FACE_HEIGHT = { base: "80vw", md: "24rem" } as const;
  * Most of the viewport wide on a phone, where one card at a time is what
  * fits, so the expand button is for wider screens.
  */
-export function SceneCard({ idStory, scene, statusOptions, canEdit, notice }: Props) {
+export function SceneCard({ idStory, scene, statusOptions, canEdit, notice, roomy }: Props) {
   const [open, setOpen] = useState(false);
   const [wide, setWide] = useState(false);
   const [showElements, setShowElements] = useState(false);
@@ -144,7 +152,7 @@ export function SceneCard({ idStory, scene, statusOptions, canEdit, notice }: Pr
       gap="0"
       overflow="hidden"
       rounded="xl"
-      w={{ base: "80vw", md: wide ? "80vw" : "24rem" }}
+      w={{ base: "80vw", md: wide ? "80vw" : roomy ? "26rem" : "24rem" }}
       flexShrink="0"
       alignSelf="start"
       _hover={{ boxShadow: "lg" }}
