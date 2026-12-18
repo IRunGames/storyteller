@@ -583,7 +583,7 @@ export type SetSceneStacksResult =
   { ok: true; tags: string[] } | { ok: false; errors: Record<string, string> };
 
 /**
- * Manage stacks and the In select's Create new stack: the scene's stacks,
+ * Manage stacks and the stack select's Create new stack: the scene's stacks,
  * which are its tags, in the order given. With `saveForStory` they also
  * become the story's standard_tags, which every scene made afterwards starts
  * with (standard_tags_for_story); scenes already made keep their own.

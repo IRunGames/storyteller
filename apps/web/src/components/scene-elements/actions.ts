@@ -526,7 +526,7 @@ export type LinkSceneElementResult =
 
 /**
  * Links one of the story's elements to the scene, from the library's arrow,
- * under `tag`, the stack the library's In select names, or with none under
+ * under `tag`, the stack the library's stack select names, or with none under
  * the scene's first tag, the first stack's: every link carries the tag of
  * the stack it is in, so where it is filed is in the database and not only
  * on the page. Only a scene with no tags, whose one stack is the page's

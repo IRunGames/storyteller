@@ -1,7 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { Box, Heading, HStack, SegmentGroup, Separator, Stack, Switch } from "@chakra-ui/react";
+import {
+  Box,
+  Heading,
+  HStack,
+  SegmentGroup,
+  Separator,
+  Stack,
+  Switch,
+  Text,
+} from "@chakra-ui/react";
 import { Settings } from "lucide-react";
 import {
   DEFAULT_ATTACHMENT_SORT,
@@ -59,18 +68,19 @@ type Props = {
  * far end (how and what the library lists; with no scene at the table there
  * is only All), the library itself (RunLibrary), and under a rule, outside
  * the list's scroll so it stays in reach however far the list has scrolled,
- * how and where the library adds: on the left hidden or not and with or
- * without its info, on the right which stack, with the gear beside it for
- * the stacks themselves (RunManageStacksDialog). The stack controls need a
- * scene that is not complete.
+ * how and where the library adds, on one line: a small Add as, then on the
+ * left hidden or not and with or without its info, on the right which
+ * stack, with the gear beside it for the stacks themselves
+ * (RunManageStacksDialog). The stack controls need a scene that is not
+ * complete.
  *
  * The switches and sorts are the storyteller's preferences, the same on
- * both tables since the library is the same one. The In select is held as
+ * both tables since the library is the same one. The stack select is held as
  * a name and checked against the scene's stacks on every render, so a new
  * scene, or the chosen stack taken off this one, falls back to the first
  * stack without anything having to reset it.
  *
- * The library's arrow links an element to the scene under the In select's
+ * The library's arrow links an element to the scene under the stack select's
  * stack (sa_linkSceneElement), and it goes into the play space as the link
  * came back (useSceneItemsContext). An element already in the scene goes in
  * again as a copy, with its own link, and the storyteller is warned: a
@@ -94,6 +104,7 @@ export function TableLibraryPanel({
   const preferences = useUserPreferences();
   const { put, renameTags } = useSceneItemsContext();
   const headingId = `${id}-heading`;
+  const addAsId = `${id}-add-as`;
   // The library's tab, held here for the sort menu beside its heading.
   const [libraryTab, setLibraryTab] = useState<RunLibrarySource>("ATTACHMENT");
   const [chosenStack, setChosenStack] = useState<string | null>(null);
@@ -230,8 +241,28 @@ export function TableLibraryPanel({
       </Box>
       <Stack gap="3" flexShrink="0">
         <Separator />
-        <HStack justify="space-between" gap="2" minW="0">
+        {/* Wraps where the panel is too narrow for one line (the run table's),
+            the stack controls going under the switches at the right, so the
+            stack's name is not squeezed down to its arrow. */}
+        <HStack
+          role="group"
+          aria-labelledby={addAsId}
+          justify="space-between"
+          gap="2"
+          wrap="wrap"
+          minW="0"
+        >
           <HStack gap="3" wrap="wrap" flexShrink="0">
+            <Text
+              id={addAsId}
+              textStyle="xs"
+              fontWeight="medium"
+              textTransform="uppercase"
+              letterSpacing="wider"
+              color="fg.muted"
+            >
+              Add as
+            </Text>
             <Switch.Root
               checked={addInvisible}
               onCheckedChange={(details) => preferences.set(RUN_ADD_INVISIBLE, details.checked)}
@@ -243,7 +274,7 @@ export function TableLibraryPanel({
               <Switch.Control>
                 <Switch.Thumb />
               </Switch.Control>
-              <Switch.Label>Add as invisible</Switch.Label>
+              <Switch.Label>Invisible</Switch.Label>
             </Switch.Root>
             <Switch.Root
               checked={addShowInfo}
@@ -254,11 +285,11 @@ export function TableLibraryPanel({
               <Switch.Control>
                 <Switch.Thumb />
               </Switch.Control>
-              <Switch.Label>Add showing info</Switch.Label>
+              <Switch.Label>Show info</Switch.Label>
             </Switch.Root>
           </HStack>
           {scene !== null && !locked && (
-            <HStack gap="0" minW="0">
+            <HStack gap="0" minW="0" ml="auto">
               <RunStackSelect
                 idStory={idStory}
                 idStoryScene={scene.idStoryScene}

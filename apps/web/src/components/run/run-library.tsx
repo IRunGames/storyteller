@@ -38,7 +38,7 @@ type Props = {
   sceneOnly: boolean;
   /** Called with an element when its arrow is pressed, to put it in the play space. */
   onAdd: (item: LibraryItem) => void;
-  /** The footer's In select: the stack a tab's + files the new element under. */
+  /** The footer's stack select: the stack a tab's + files the new element under. */
   stackTag: string | null;
   /** The scene's stacks, in order, for the info popover's stacks menu. */
   sceneStacks: string[];

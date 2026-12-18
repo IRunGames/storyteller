@@ -75,7 +75,7 @@ type Props = {
 // brought into it (sa_openRunPlaySpace), in one stack per scene tag with the
 // scene's cover behind them. A stack's + makes a new element filed under
 // its tag, and the library's arrow links an element to the scene under the
-// In select's tag (TableLibraryPanel); both are saved, tag and all, so a
+// stack select's tag (TableLibraryPanel); both are saved, tag and all, so a
 // reload puts each back in its stack. The scene selector in the header,
 // beside the session and its status chip, moves the table to another scene,
 // which replaces the play space with that scene's; the scene's status chip

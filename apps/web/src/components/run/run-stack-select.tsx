@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button, chakra, Menu, Portal } from "@chakra-ui/react";
 import { ChevronDown, Plus } from "lucide-react";
+import { WithTooltip } from "@/components/buttons/with-tooltip";
 import { RunNewStackDialog } from "./run-new-stack-dialog";
 
 type Props = {
@@ -18,7 +19,7 @@ type Props = {
 };
 
 /**
- * The library footer's In select: which stack what the library adds goes
+ * The library footer's stack select: which stack what the library adds goes
  * in, by the arrow or the +. A menu of the scene's stacks and Create new
  * stack, which opens RunNewStackDialog and chooses the stack it makes. A
  * scene with no stacks has only its Default one, so the menu lists none
@@ -33,16 +34,24 @@ export function RunStackSelect({
   onTagsChange,
 }: Props) {
   const [creating, setCreating] = useState(false);
+  // The menu and the tooltip share the button, so they share its id
+  // (WithTooltip). The menu opens upward, where the tooltip is, so the
+  // tooltip stays away while the menu is open.
+  const triggerId = useId();
+  const [menuOpen, setMenuOpen] = useState(false);
 
   return (
     <>
       <Menu.Root
+        ids={{ trigger: triggerId }}
+        open={menuOpen}
+        onOpenChange={(details) => setMenuOpen(details.open)}
         positioning={{ placement: "top-end" }}
         onSelect={(details) => {
           if (details.value === "new") setCreating(true);
         }}
       >
-        <Menu.Trigger asChild>
+        <WithTooltip tooltip="Add to selected stack" menuTrigger={triggerId} disabled={menuOpen}>
           {/* Shrinks before the switch beside it does, its name truncating. */}
           <Button
             size="xs"
@@ -52,15 +61,12 @@ export function RunStackSelect({
             overflow="hidden"
             aria-label={`Add to the ${value ?? "Default"} stack`}
           >
-            <chakra.span color="fg.muted" flexShrink="0">
-              In:
-            </chakra.span>
             <chakra.span truncate minW="0">
               {value ?? "Default"}
             </chakra.span>
             <ChevronDown />
           </Button>
-        </Menu.Trigger>
+        </WithTooltip>
         <Portal>
           <Menu.Positioner>
             <Menu.Content>

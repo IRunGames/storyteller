@@ -1032,13 +1032,13 @@ describe("RunTable", () => {
     ]);
   });
 
-  it("adds from the library into the stack the In select names, the first by default", async () => {
+  it("adds from the library into the stack the stack select names, the first by default", async () => {
     const u = userEvent.setup();
     renderTable({}, kildealg, { scene, tags: ["elements", "scene"], coverUrl: null, inPlay: [] });
     const library = screen.getByRole("region", { name: "Library" });
 
     const select = within(library).getByRole("button", { name: "Add to the elements stack" });
-    expect(select).toHaveTextContent("In:elements");
+    expect(select).toHaveTextContent("elements");
     await u.click(select);
     await choose(u, await screen.findByRole("menuitemradio", { name: "scene" }));
     expect(
@@ -1057,7 +1057,7 @@ describe("RunTable", () => {
     expect(await within(sceneStack).findByText("Dafydd")).toBeInTheDocument();
   });
 
-  it("makes a new stack from the In select and chooses it", async () => {
+  it("makes a new stack from the stack select and chooses it", async () => {
     const u = userEvent.setup();
     renderTable({}, kildealg, { scene, tags: ["elements", "scene"], coverUrl: null, inPlay: [] });
     const library = screen.getByRole("region", { name: "Library" });
@@ -1080,7 +1080,7 @@ describe("RunTable", () => {
     ).toBeInTheDocument();
   });
 
-  it("renames a stack in Manage stacks, taking its pills and the In select with it", async () => {
+  it("renames a stack in Manage stacks, taking its pills and the stack select with it", async () => {
     const u = userEvent.setup();
     const inPlay: SceneItem[] = [
       {
@@ -1167,7 +1167,7 @@ describe("RunTable", () => {
       expect(screen.queryByRole("region", { name: "elements" })).not.toBeInTheDocument(),
     );
     expect(screen.getByRole("region", { name: "Docks" })).toBeInTheDocument();
-    // The In select falls back to the first stack, its own having gone.
+    // The stack select falls back to the first stack, its own having gone.
     expect(screen.getByRole("button", { name: "Add to the scene stack" })).toBeInTheDocument();
   });
 
@@ -2015,7 +2015,7 @@ describe("RunTable", () => {
     await choose(u, await screen.findByRole("menuitem", { name: "Ready" }));
     await u.click(within(popover).getByRole("button", { name: "Add element" }));
 
-    // Filed under the In select's stack, the first by default.
+    // Filed under the stack select's stack, the first by default.
     expect(sa_createSceneElement.mock.calls[0].arguments.slice(0, 3)).toEqual([-4, -15, "scene"]);
     const sceneStack = screen.getByRole("region", { name: "scene" });
     expect(await within(sceneStack).findByText("The tide pool")).toBeInTheDocument();
@@ -2030,7 +2030,7 @@ describe("RunTable", () => {
       inPlay: [],
     });
     const library = screen.getByRole("region", { name: "Library" });
-    expect(within(library).getByRole("switch", { name: "Add as invisible" })).toBeChecked();
+    expect(within(library).getByRole("switch", { name: "Invisible" })).toBeChecked();
 
     await u.click(screen.getByRole("tab", { name: "People" }));
     await u.click(await screen.findByRole("button", { name: "Add Dafydd to the play space" }));
@@ -2058,7 +2058,7 @@ describe("RunTable", () => {
       inPlay: [],
     });
     const library = screen.getByRole("region", { name: "Library" });
-    expect(within(library).getByRole("switch", { name: "Add showing info" })).toBeChecked();
+    expect(within(library).getByRole("switch", { name: "Show info" })).toBeChecked();
 
     await u.click(screen.getByRole("tab", { name: "People" }));
     await u.click(await screen.findByRole("button", { name: "Add Dafydd to the play space" }));
@@ -2099,7 +2099,7 @@ describe("RunTable", () => {
     const u = userEvent.setup();
     renderTable();
 
-    await u.click(screen.getByRole("switch", { name: "Add showing info" }));
+    await u.click(screen.getByRole("switch", { name: "Show info" }));
 
     expect(sa_setUserPreference.mock.calls[0].arguments[0]).toEqual({
       key: "run.addShowInfo",
@@ -2111,7 +2111,7 @@ describe("RunTable", () => {
     const u = userEvent.setup();
     renderTable();
 
-    await u.click(screen.getByRole("switch", { name: "Add as invisible" }));
+    await u.click(screen.getByRole("switch", { name: "Invisible" }));
 
     expect(sa_setUserPreference.mock.calls[0].arguments[0]).toEqual({
       key: "run.addInvisible",
@@ -2126,7 +2126,7 @@ describe("RunTable", () => {
 
     // The switch comes after the list, outside the part that scrolls.
     const tabs = within(library).getByRole("tablist");
-    const toggle = within(library).getByRole("switch", { name: "Add as invisible" });
+    const toggle = within(library).getByRole("switch", { name: "Invisible" });
     expect(tabs.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     await u.click(within(library).getByRole("radio", { name: "Scene only" }));

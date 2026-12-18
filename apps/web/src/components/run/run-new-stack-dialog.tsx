@@ -28,7 +28,7 @@ type Props = {
 };
 
 /**
- * The In select's Create new stack: a name, added to the end of the scene's
+ * The stack select's Create new stack: a name, added to the end of the scene's
  * stacks (sa_setSceneStacks) and chosen in the select, so what the library
  * adds next goes in it. For the scene only; Manage stacks is where the
  * story's default stacks are set.
