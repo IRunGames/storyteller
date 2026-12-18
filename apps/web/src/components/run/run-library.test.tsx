@@ -273,7 +273,7 @@ describe("RunLibrary", () => {
     });
     mockNavigation();
     mock.module("@/components/prep/actions", {
-      namedExports: { sa_listStoryElements },
+      namedExports: { sa_listStoryElements, sa_createAudioElementFromFile: mock.fn() },
     });
     // An element's info button asks for the element and its workflow.
     mock.module("@/components/elements/actions", {
@@ -373,6 +373,7 @@ describe("RunLibrary", () => {
     locked = false,
     attachmentSort: AttachmentSort = "updated",
     elementSort: ElementSort = "name",
+    uploadsAudio = false,
   ) => (
     <UserProvider user={user}>
       <UserPreferencesProvider preferences={{}}>
@@ -388,6 +389,7 @@ describe("RunLibrary", () => {
             stackTag={null}
             sceneStacks={["elements", "scene"]}
             locked={locked}
+            uploadsAudio={uploadsAudio}
           />
         </SceneItemsProvider>
       </UserPreferencesProvider>
@@ -402,7 +404,7 @@ describe("RunLibrary", () => {
 
     expect(screen.getByRole("searchbox", { name: "Search the library" })).toBeInTheDocument();
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Attachments",
+      "Pix",
       "People",
       "Places",
       "Things",
@@ -410,16 +412,13 @@ describe("RunLibrary", () => {
       "Ephemera",
       "Audio",
     ]);
-    expect(screen.getByRole("tab", { name: "Attachments" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(screen.getByRole("tab", { name: "Pix" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("lists the story's first ten ready attachments but its cover, each with an arrow to the scene", async () => {
     render();
 
-    const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+    const panel = await screen.findByRole("tabpanel", { name: "Pix" });
     await within(panel).findByText("Handout 1");
     expect(within(panel).getAllByRole("button", { name: /^Attach .* to the scene$/ })).toHaveLength(
       10,
@@ -440,7 +439,7 @@ describe("RunLibrary", () => {
     try {
       render();
 
-      const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+      const panel = await screen.findByRole("tabpanel", { name: "Pix" });
       const row = (await within(panel).findByText("Broken upload")).closest("li")!;
       expect(within(row).queryByRole("button", { name: /to the scene$/ })).not.toBeInTheDocument();
       // A ready attachment has no delete button here.
@@ -457,7 +456,7 @@ describe("RunLibrary", () => {
     }
   });
 
-  it("lists a story's audio file by name with no picture, and nothing that would make it a picture", async () => {
+  it("leaves a story's audio file out of the pictures: the Audio tab lists it with its element", async () => {
     const sound: Attachment = {
       ...attachment(97, "Rain", "https://x.test/rain.mp3"),
       contentType: "audio/mpeg",
@@ -468,23 +467,39 @@ describe("RunLibrary", () => {
     try {
       render();
 
-      const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
-      const row = (await within(panel).findByText("Rain")).closest("li")!;
-      // No picture to open, no arrow into the scene and no Cover; its tags are any file's.
-      expect(within(row).queryByRole("button", { name: "Preview Rain" })).toBeNull();
-      expect(within(row).queryByRole("img")).toBeNull();
-      expect(within(row).queryByRole("button", { name: "Attach Rain to the scene" })).toBeNull();
-      expect(within(row).queryByRole("button", { name: "Cover Rain" })).toBeNull();
-      expect(within(row).getByRole("button", { name: "Tags for Rain" })).toBeInTheDocument();
-      // A picture beside it still has all three.
-      const picture = within(panel).getByText("Handout 1").closest("li")!;
-      expect(
-        within(picture).getByRole("button", { name: "Attach Handout 1 to the scene" }),
-      ).toBeInTheDocument();
-      expect(within(picture).getByRole("button", { name: "Cover Handout 1" })).toBeInTheDocument();
-      expect(
-        within(picture).getByRole("button", { name: "Preview Handout 1" }),
-      ).toBeInTheDocument();
+      const panel = await screen.findByRole("tabpanel", { name: "Pix" });
+      // A picture beside it is listed as ever.
+      await within(panel).findByText("Handout 1");
+      expect(within(panel).queryByText("Rain")).toBeNull();
+    } finally {
+      sa_listAttachments.mock.mockImplementation(async (kind: string) =>
+        kind === "STORY_SCENE" ? sceneAttachments : kind === "STORY" ? attachments : [],
+      );
+    }
+  });
+
+  it("lists a story's PDF as a link that opens it, with its tags and nothing that would make it a picture", async () => {
+    const rules: Attachment = {
+      ...attachment(98, "Rules", "https://x.test/rules.pdf"),
+      contentType: "application/pdf",
+      previewUrl: "https://x.test/rules-page-1.png",
+    };
+    sa_listAttachments.mock.mockImplementation(async (kind: string) =>
+      kind === "STORY" ? [rules, ...attachments] : kind === "STORY_SCENE" ? sceneAttachments : [],
+    );
+    try {
+      render();
+
+      const panel = await screen.findByRole("tabpanel", { name: "Pix" });
+      const row = (await within(panel).findByText("Rules")).closest("li")!;
+      const link = within(row).getByRole("link", { name: "Open Rules" });
+      expect(link).toHaveAttribute("href", "https://x.test/rules.pdf");
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(within(row).getByRole("button", { name: "Tags for Rules" })).toBeInTheDocument();
+      // No preview, no arrow into the scene and no Cover.
+      expect(within(row).queryByRole("button", { name: "Preview Rules" })).toBeNull();
+      expect(within(row).queryByRole("button", { name: "Attach Rules to the scene" })).toBeNull();
+      expect(within(row).queryByRole("button", { name: "Cover Rules" })).toBeNull();
     } finally {
       sa_listAttachments.mock.mockImplementation(async (kind: string) =>
         kind === "STORY_SCENE" ? sceneAttachments : kind === "STORY" ? attachments : [],
@@ -495,7 +510,7 @@ describe("RunLibrary", () => {
   it("sorts the attachments as the table asks before taking the first ten", async () => {
     render(() => {}, 15, false, false, "created");
 
-    const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+    const panel = await screen.findByRole("tabpanel", { name: "Pix" });
     await within(panel).findByText("Handout 12");
     const labels = within(panel)
       .getAllByRole("listitem")
@@ -549,7 +564,7 @@ describe("RunLibrary", () => {
   it("names the previewed file at the top, and moves through the pictures with the arrow keys", async () => {
     const user = userEvent.setup();
     render();
-    const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+    const panel = await screen.findByRole("tabpanel", { name: "Pix" });
 
     await user.click(await within(panel).findByRole("button", { name: "Preview Handout 2" }));
     let preview = await screen.findByRole("dialog", { name: "Handout 2" });
@@ -583,7 +598,7 @@ describe("RunLibrary", () => {
   it("opens an attachment's picture full size, with its tags, as the library page does", async () => {
     const user = userEvent.setup();
     render();
-    const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+    const panel = await screen.findByRole("tabpanel", { name: "Pix" });
 
     await user.click(await within(panel).findByRole("button", { name: "Preview Handout 2" }));
 
@@ -599,7 +614,7 @@ describe("RunLibrary", () => {
     const user = userEvent.setup();
     sa_setAnnotated.mock.resetCalls();
     render();
-    const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+    const panel = await screen.findByRole("tabpanel", { name: "Pix" });
 
     await user.click(await within(panel).findByRole("button", { name: "Preview Handout 2" }));
     const preview = await screen.findByRole("dialog", { name: "Handout 2" });
@@ -616,7 +631,7 @@ describe("RunLibrary", () => {
   it("adds an attachment from its +, as the library page does, and lists it at once", async () => {
     const u = userEvent.setup();
     render();
-    const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+    const panel = await screen.findByRole("tabpanel", { name: "Pix" });
     await within(panel).findByText("Handout 1");
     // The + floats at the foot of the tab, outside the list that scrolls.
     const plus = screen.getByRole("button", { name: "New attachment" });
@@ -653,7 +668,7 @@ describe("RunLibrary", () => {
   it("lists the story's attachments with All, and the scene's with Scene only", async () => {
     const u = userEvent.setup();
     const { rerender } = render();
-    const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+    const panel = await screen.findByRole("tabpanel", { name: "Pix" });
     await within(panel).findByText("Handout 1");
     // The library's own switch decides; the tab has none of its own.
     expect(within(panel).queryByRole("radio")).not.toBeInTheDocument();
@@ -681,7 +696,7 @@ describe("RunLibrary", () => {
 
   it("lists the story's attachments with Scene only but no scene at the table", async () => {
     render(() => {}, null, true);
-    const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+    const panel = await screen.findByRole("tabpanel", { name: "Pix" });
 
     expect(await within(panel).findByText("Handout 1")).toBeInTheDocument();
     expect(sa_listAttachments.mock.calls.at(-1)?.arguments).toEqual(["STORY", -4]);
@@ -691,7 +706,7 @@ describe("RunLibrary", () => {
     const u = userEvent.setup();
     // With no scene at the table, Cover is the card's own toggle.
     render(() => {}, null);
-    const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+    const panel = await screen.findByRole("tabpanel", { name: "Pix" });
     await within(panel).findByText("Handout 1");
 
     await u.click(within(panel).getByRole("button", { name: "Tags for Handout 2" }));
@@ -717,7 +732,7 @@ describe("RunLibrary", () => {
   it("attaches a story attachment to the scene as its cover while the table is on one", async () => {
     const u = userEvent.setup();
     render();
-    const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+    const panel = await screen.findByRole("tabpanel", { name: "Pix" });
 
     await u.click(await within(panel).findByRole("button", { name: "Cover Handout 2" }));
 
@@ -734,7 +749,7 @@ describe("RunLibrary", () => {
   it("makes one of the scene's own attachments its cover, and tells the play space", async () => {
     const u = userEvent.setup();
     render(() => {}, 15, true);
-    const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+    const panel = await screen.findByRole("tabpanel", { name: "Pix" });
 
     await u.click(await within(panel).findByRole("button", { name: "Cover Docks map" }));
 
@@ -747,7 +762,7 @@ describe("RunLibrary", () => {
   it("edits the tags from the full-size preview too", async () => {
     const u = userEvent.setup();
     render();
-    const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+    const panel = await screen.findByRole("tabpanel", { name: "Pix" });
 
     await u.click(await within(panel).findByRole("button", { name: "Preview Handout 2" }));
     const preview = await screen.findByRole("dialog", { name: "Handout 2" });
@@ -765,7 +780,7 @@ describe("RunLibrary", () => {
   it("renames an upload from its name in the list and from its full-size preview", async () => {
     const u = userEvent.setup();
     render();
-    const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+    const panel = await screen.findByRole("tabpanel", { name: "Pix" });
 
     await u.click(await within(panel).findByRole("button", { name: "Rename Handout 2" }));
     let rename = await screen.findByRole("dialog", { name: "Rename file" });
@@ -795,7 +810,7 @@ describe("RunLibrary", () => {
   it("narrows the attachments to what the search finds", async () => {
     const user = userEvent.setup();
     render();
-    const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+    const panel = await screen.findByRole("tabpanel", { name: "Pix" });
     await within(panel).findByText("Handout 1");
 
     await user.type(screen.getByRole("searchbox", { name: "Search the library" }), "map");
@@ -831,7 +846,7 @@ describe("RunLibrary", () => {
   it("attaches a story attachment to the scene with its arrow, keeping it in the list", async () => {
     const u = userEvent.setup();
     render();
-    const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+    const panel = await screen.findByRole("tabpanel", { name: "Pix" });
 
     await u.click(
       await within(panel).findByRole("button", { name: "Attach Handout 3 to the scene" }),
@@ -846,7 +861,7 @@ describe("RunLibrary", () => {
   it("takes a scene attachment off the scene from its Recycle, asking first, its cover leaving the play space", async () => {
     const u = userEvent.setup();
     render(() => {}, 15, true);
-    const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+    const panel = await screen.findByRole("tabpanel", { name: "Pix" });
 
     await u.click(
       await within(panel).findByRole("button", { name: "Remove Docks map from the scene" }),
@@ -876,7 +891,7 @@ describe("RunLibrary", () => {
 
   it("gives a story attachment no arrow with no scene to move it to", async () => {
     render(() => {}, null);
-    const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+    const panel = await screen.findByRole("tabpanel", { name: "Pix" });
     await within(panel).findByText("Handout 1");
 
     expect(within(panel).queryByRole("button", { name: /^Move / })).not.toBeInTheDocument();
@@ -1187,7 +1202,7 @@ describe("RunLibrary", () => {
 
   it("gives attachments no info button", async () => {
     render();
-    const panel = await screen.findByRole("tabpanel", { name: "Attachments" });
+    const panel = await screen.findByRole("tabpanel", { name: "Pix" });
     await within(panel).findByText("Handout 1");
 
     expect(within(panel).queryByRole("button", { name: /^About / })).not.toBeInTheDocument();
@@ -1198,7 +1213,7 @@ describe("RunLibrary", () => {
     render(() => {}, 15, false, true);
 
     // The story's attachments cannot move into the scene.
-    const attachments = await screen.findByRole("tabpanel", { name: "Attachments" });
+    const attachments = await screen.findByRole("tabpanel", { name: "Pix" });
     await within(attachments).findByText("Handout 1");
     expect(within(attachments).queryByRole("button", { name: /^Move / })).not.toBeInTheDocument();
 
@@ -1215,6 +1230,27 @@ describe("RunLibrary", () => {
     const dialog = await screen.findByRole("dialog", { name: "Dafydd" });
     expect(await within(dialog).findByText("Shell seller")).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Remove from scene" })).toBeNull();
+  });
+
+  it("gives the Audio tab an upload button in place of its + where audio is uploaded", async () => {
+    const u = userEvent.setup();
+    renderWithProviders(library(() => {}, 15, false, false, "updated", "name", true));
+
+    await u.click(screen.getByRole("tab", { name: "Audio" }));
+    await screen.findByRole("tabpanel", { name: "Audio" });
+    const upload = screen.getByRole("button", { name: "Upload audio" });
+    expect(
+      screen.queryByRole("button", { name: "New element in the scene" }),
+    ).not.toBeInTheDocument();
+    expect(upload).toHaveAttribute("aria-expanded", "false");
+
+    await u.click(upload);
+    expect(screen.getByRole("button", { name: "Close" })).toHaveAttribute("aria-expanded", "true");
+
+    // The other element tabs keep their +.
+    await u.click(screen.getByRole("tab", { name: "Places" }));
+    await screen.findByRole("tabpanel", { name: "Places" });
+    expect(screen.getByRole("button", { name: "New element in the scene" })).toBeInTheDocument();
   });
 
   it("gives an element tab a + for a new element in the scene, and none with no scene", async () => {

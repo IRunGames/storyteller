@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import { attachmentOrFirstUrl, attachmentUrl } from "@/db/attachment-url";
 import { storyAccess } from "@/db/story-access";
 import { SCENE_LOCKED_STATUS } from "@/lib/status";
+import type { SceneKind } from "@/lib/scenes";
 import type { StoryboardScene, StoryboardSession } from "@/lib/storyboard";
 
 const { stories, storyScenes, vStoryScenes, vStorySessions } = schema;
@@ -66,6 +67,7 @@ export function sceneRows(board: Board, where: SQL | undefined, offset = 0, limi
       description: vStoryScenes.sceneDescription,
       notes: storyScenes.notes,
       status: sql<string>`${vStoryScenes.status}`,
+      kind: vStoryScenes.kind,
       imageUrl: attachmentOrFirstUrl("STORY_SCENE", "v_story_scenes", "id_story_scene"),
       sceneNumber: vStoryScenes.sceneNumber,
       length: vStoryScenes.length,
@@ -142,6 +144,9 @@ export function card(
     // The scene's notes are the table's too, as sa_getStoryboardScene keeps them.
     notes: board.atTheTable ? scene.notes : null,
     status: scene.status,
+    // The view's column is untyped, but the table's story_scenes_kind enum
+    // holds it to SceneKind.
+    kind: scene.kind as SceneKind,
     imageUrl: scene.imageUrl,
     sceneNumber: scene.sceneNumber,
     length: scene.length,

@@ -70,3 +70,6 @@ export const DRAWING_TOO_LONG = "The drawing has as many steps as it can hold.";
 // action answers (hooks/use-optimistic-action.ts).
 export const STATUS_CHANGE_FAILED = "That status could not be changed.";
 export const CHANGE_FAILED = "That could not be changed. Try again.";
+
+/** A session holds one introduction scene, and this would make a second. */
+export const SESSION_HAS_INTRO = "That session already has an introduction.";

@@ -6,6 +6,7 @@
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { expect } from "expect";
 import { and, eq, inArray } from "drizzle-orm";
+import { SESSION_HAS_INTRO } from "@/lib/messages";
 import { elementIdOf } from "@/lib/scene-elements";
 import { describeWithDb, type Db, type Tables } from "@/test/db-suite";
 import {
@@ -1038,6 +1039,63 @@ describeWithDb("run table actions", { email: "run-actions@example.test" }, (suit
     it("tells no previous intro when it has no links", async () => {
       await previousWithIntro(false);
       expect(await actions.sa_getIntroState(mine)).toEqual({ existing: null, previous: null });
+    });
+
+    it("makes a standard scene an introduction, and a standard scene again", async () => {
+      const session = await openSession(mine, null);
+      const idStoryScene = await sceneIn("ACTIVE", "Fixture scene to promote");
+      await db
+        .update(tables.storyScenes)
+        .set({ idStorySession: session })
+        .where(eq(tables.storyScenes.idStoryScene, idStoryScene));
+
+      const promoted = await actions.sa_setSceneIntro(mine, idStoryScene, true);
+      if (!promoted.ok) throw new Error(`refused: ${JSON.stringify(promoted)}`);
+      expect(promoted.space.scene).toMatchObject({ idStoryScene, kind: "INTRO" });
+      expect(await introsOf(mine)).toMatchObject([
+        { idStoryScene, status: "ACTIVE", idStorySession: session },
+      ]);
+
+      const back = await actions.sa_setSceneIntro(mine, idStoryScene, false);
+      if (!back.ok) throw new Error(`refused: ${JSON.stringify(back)}`);
+      expect(back.space.scene).toMatchObject({ idStoryScene, kind: "STANDARD" });
+      expect(await introsOf(mine)).toHaveLength(0);
+    });
+
+    it("refuses a second introduction in a session, a complete scene and another's story", async () => {
+      const session = await openSession(mine, null);
+      await actions.sa_startIntroScene(mine, { copyPrevious: false });
+      const idStoryScene = await sceneIn("PENDING", "Fixture scene not to promote");
+      await db
+        .update(tables.storyScenes)
+        .set({ idStorySession: session })
+        .where(eq(tables.storyScenes.idStoryScene, idStoryScene));
+
+      expect(await actions.sa_setSceneIntro(mine, idStoryScene, true)).toEqual({
+        ok: false,
+        error: SESSION_HAS_INTRO,
+      });
+      expect(await introsOf(mine)).toHaveLength(1);
+      expect(await actions.sa_setSceneIntro(theirs, idStoryScene, true)).toMatchObject({
+        ok: false,
+      });
+
+      const done = await sceneIn("COMPLETE", "Fixture finished scene");
+      expect(await actions.sa_setSceneIntro(mine, done, true)).toMatchObject({ ok: false });
+      expect(await introsOf(mine)).toHaveLength(1);
+    });
+
+    it("promotes a scene in no session, whatever introductions the sessions have", async () => {
+      await openSession(mine, null);
+      await actions.sa_startIntroScene(mine, { copyPrevious: false });
+      const idStoryScene = await sceneIn("PENDING", "Fixture prepared introduction");
+      await db
+        .update(tables.storyScenes)
+        .set({ idStorySession: null })
+        .where(eq(tables.storyScenes.idStoryScene, idStoryScene));
+
+      expect((await actions.sa_setSceneIntro(mine, idStoryScene, true)).ok).toBe(true);
+      expect(await introsOf(mine)).toHaveLength(2);
     });
   });
 });

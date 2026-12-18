@@ -21,7 +21,7 @@ import { justNow, useAttachmentUploads } from "./use-attachment-uploads";
 import type { PictureState } from "@/lib/annotations";
 import { announceStoryResourcesChanged } from "@/lib/story-resources-events";
 import type { ResourceState } from "./attachment-resource-boxes";
-import type { Attachment, AttachmentKind } from "@/lib/attachments";
+import { isAudio, type Attachment, type AttachmentKind } from "@/lib/attachments";
 
 type Props = {
   kind: AttachmentKind;
@@ -79,6 +79,13 @@ type Props = {
   shownIds?: ReadonlySet<number> | null;
   /** Leaves the cover out of the cards, for the Prep Work board's Covers switch. */
   hideCovers?: boolean;
+  /**
+   * Leaves the audio files out of the cards and the count, for the Prep Work
+   * board's Attachments column: there each is an Audio element's sound, and
+   * the Audio column lists it. One added here still shows until the list is
+   * next read, as any row added here does.
+   */
+  hideAudio?: boolean;
   /**
    * Says so in words when there is nothing to show, once the rows have
    * loaded: "No attachments yet" for an object with none, "No matches" when
@@ -169,6 +176,9 @@ export type AttachmentRowsView = {
   isAddedHere: (idAttachment: number) => boolean;
 };
 
+/** A row the board's Attachments column counts: anything but an audio file. */
+const notAudio = (row: Attachment) => !isAudio(row);
+
 /**
  * A controlled list of attachment ids for a story, session or scene. Unlike
  * ImageUploadField's single value, each row is its own attachment row from
@@ -194,6 +204,7 @@ export function AttachmentListField({
   addTarget,
   shownIds = null,
   hideCovers = false,
+  hideAudio = false,
   showEmpty = false,
   onCountChange,
   renderRows,
@@ -202,7 +213,14 @@ export function AttachmentListField({
   picturesOnly = false,
 }: Props) {
   const router = useRouter();
-  const attachmentRows = useAttachmentRows({ kind, idExternal, value, onChange, onCountChange });
+  const attachmentRows = useAttachmentRows({
+    kind,
+    idExternal,
+    value,
+    onChange,
+    onCountChange,
+    counted: hideAudio ? notAudio : undefined,
+  });
   // The refs stay on attachmentRows rather than being taken off it: the
   // handlers below read them, and the hooks lint takes a bare ref captured
   // by a function handed to renderRows for one read during render.
@@ -439,7 +457,8 @@ export function AttachmentListField({
       (shownIds === null ||
         shownIds.has(row.idAttachment) ||
         attachmentRows.addedHere.current.has(row.idAttachment)) &&
-      !(hideCovers && row.isCover),
+      !(hideCovers && row.isCover) &&
+      !(hideAudio && isAudio(row) && !attachmentRows.addedHere.current.has(row.idAttachment)),
   );
   // How many of those are drawn, when the page asked for pages: back to the
   // first whenever the search or the Covers switch changes what is drawn.

@@ -13,20 +13,22 @@ import {
   Text,
   Tooltip,
 } from "@chakra-ui/react";
-import { Check, ChevronDown, ExternalLink, Plus, Presentation } from "lucide-react";
+import { ArrowUpDown, Check, ChevronDown, ExternalLink, Plus, Presentation } from "lucide-react";
 import { WithTooltip } from "@/components/buttons/with-tooltip";
-import { scenePreviewPath } from "@/lib/scenes";
+import { SCENE_KIND_INTRO, scenePreviewPath } from "@/lib/scenes";
 import type { RunPlaySpace, RunScene } from "@/lib/run";
 import type { StatusOption } from "@/lib/status";
 import {
   sa_getIntroState,
   sa_listRunScenes,
   sa_loadRunScene,
+  sa_setSceneIntro,
   sa_startIntroScene,
   type IntroState,
 } from "@/components/run/actions";
 import { toaster } from "@/components/ui/toaster";
 import { RunNewSceneDialog } from "@/components/run/run-new-scene-dialog";
+import { IntroBadge } from "@/components/storyboard/intro-badge";
 import { RunIntroDialog } from "./run-intro-dialog";
 
 type Props = {
@@ -69,6 +71,11 @@ type Props = {
  * has an introduction, the dialog offers to switch the table to it, and when
  * the previous session's introduction has elements, the dialog offers to
  * copy them (RunIntroDialog). Otherwise it starts at once.
+ *
+ * Under Intro mode, Make this an intro scene turns the scene the table is on
+ * into an introduction as it stands (sa_setSceneIntro), and on an
+ * introduction it reads Make this a standard scene and turns it back. It
+ * needs a scene on the table, and one that is not complete.
  *
  * At the end of each scene's row, an external-link icon, as a player pill's
  * link carries, opens the scene's preview (scenePreviewPath) in a new
@@ -145,6 +152,24 @@ export function RunSceneSelect({ idStory, scene, hasSession, statusOptions, onLo
     }
   }
 
+  const isIntro = scene?.kind === SCENE_KIND_INTRO;
+
+  async function setIntro(target: RunScene, intro: boolean) {
+    setLoading(true);
+    try {
+      const result = await sa_setSceneIntro(idStory, target.idStoryScene, intro);
+      if (result.ok) {
+        onLoaded(result.space);
+      } else {
+        toaster.create({ title: result.error, type: "error" });
+      }
+    } catch {
+      toaster.create({ title: "The scene could not be changed. Try again.", type: "error" });
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
     <>
       {/* A little room on the left, so the selector stands apart from the
@@ -163,6 +188,10 @@ export function RunSceneSelect({ idStory, scene, hasSession, statusOptions, onLo
             }
             if (details.value === "intro") {
               void startIntro();
+              return;
+            }
+            if (details.value === "kind") {
+              if (scene) void setIntro(scene, !isIntro);
               return;
             }
             const chosen = scenes?.find((row) => String(row.idStoryScene) === details.value);
@@ -193,6 +222,10 @@ export function RunSceneSelect({ idStory, scene, hasSession, statusOptions, onLo
                 >
                   <Presentation />
                   Intro mode
+                </Menu.Item>
+                <Menu.Item value="kind" disabled={scene === null}>
+                  <ArrowUpDown />
+                  {isIntro ? "Make this a standard scene" : "Make this an intro scene"}
                 </Menu.Item>
                 <Menu.Separator />
                 {scenes === null ? (
@@ -243,14 +276,12 @@ export function RunSceneSelect({ idStory, scene, hasSession, statusOptions, onLo
                                 )}
                               </Stack>
                             </HStack>
-                            <Text
-                              textStyle="xs"
-                              fontWeight="normal"
-                              color="fg.muted"
-                              flexShrink="0"
-                            >
-                              {statusLabel(row.status)}
-                            </Text>
+                            <HStack gap="2" flexShrink="0">
+                              <IntroBadge kind={row.kind} size="xs" />
+                              <Text textStyle="xs" fontWeight="normal" color="fg.muted">
+                                {statusLabel(row.status)}
+                              </Text>
+                            </HStack>
                           </HStack>
                         </Menu.Item>
                         <Tooltip.Root openDelay={200} positioning={{ placement: "top" }}>

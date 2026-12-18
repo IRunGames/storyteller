@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { idSchema, searchSchema } from "@/lib/schemas";
 import { db, schema } from "@/db";
@@ -13,9 +13,15 @@ import { likeContains } from "@/lib/filter-text";
 import type { RunPlaySpace, RunScene } from "@/lib/run";
 import { publishLater } from "@/lib/realtime/publish";
 import { publishSceneChanged } from "@/lib/realtime/publish-scene";
-import { liveSceneTextSchema, runSceneSchema } from "@/lib/scene-schemas";
-import { duplicateSceneTitle, type SetSceneTextResult } from "@/lib/scenes";
+import { liveNewSceneSchema, liveSceneTextSchema } from "@/lib/scene-schemas";
+import {
+  duplicateSceneTitle,
+  SCENE_KIND_INTRO,
+  type SceneKind,
+  type SetSceneTextResult,
+} from "@/lib/scenes";
 import { sessionHeadingOf } from "@/lib/stories";
+import { isUniqueViolation } from "@/lib/db-errors";
 import { formErrors } from "@/lib/forms";
 import { SCENE_LOCKED_STATUS, SCENE_PENDING_STATUS } from "@/lib/status";
 import {
@@ -23,6 +29,7 @@ import {
   NOT_THIS_STORY,
   NOT_THIS_STORYS_SESSION,
   SCENE_COMPLETE,
+  SESSION_HAS_INTRO,
 } from "@/lib/messages";
 
 const { attachmentUses, sceneElements, storyScenes, storySessions, vStoryScenes } = schema;
@@ -88,7 +95,9 @@ export type SetLiveSceneSessionResult =
  * storyteller, for a session of another story, and for no session on a
  * complete scene, which was played somewhere. A complete scene's sitting
  * may otherwise be changed: where it was played is a fact about the record,
- * not the record itself.
+ * not the record itself. An introduction is refused a session that already
+ * has one: a session holds one (story_scenes_one_intro_per_session), and the
+ * index's own refusal, should two changes race, is answered the same way.
  */
 export async function sa_setLiveSceneSession(
   idStory: number,
@@ -119,10 +128,30 @@ export async function sa_setLiveSceneSession(
     if (!row) return { ok: false, error: NOT_THIS_STORYS_SESSION };
   }
 
-  await db
-    .update(storyScenes)
-    .set({ idStorySession: session.data, idUpdatedByUser: user.id })
-    .where(and(eq(storyScenes.idStoryScene, scene.data), eq(storyScenes.idStory, story.data)));
+  if (session.data !== null && owned.scene.kind === SCENE_KIND_INTRO) {
+    const [other] = await db
+      .select({ idStoryScene: storyScenes.idStoryScene })
+      .from(storyScenes)
+      .where(
+        and(
+          eq(storyScenes.idStorySession, session.data),
+          eq(storyScenes.kind, SCENE_KIND_INTRO),
+          ne(storyScenes.idStoryScene, scene.data),
+        ),
+      )
+      .limit(1);
+    if (other) return { ok: false, error: SESSION_HAS_INTRO };
+  }
+
+  try {
+    await db
+      .update(storyScenes)
+      .set({ idStorySession: session.data, idUpdatedByUser: user.id })
+      .where(and(eq(storyScenes.idStoryScene, scene.data), eq(storyScenes.idStory, story.data)));
+  } catch (error) {
+    if (isUniqueViolation(error)) return { ok: false, error: SESSION_HAS_INTRO };
+    throw error;
+  }
   return { ok: true, idStorySession: session.data };
 }
 
@@ -302,7 +331,10 @@ export type CreateLiveSceneResult =
  * to be prepared rather than played: in the workflow's default and in no
  * sitting, whether or not a session is being played, and with the session
  * left on whatever scene it was on, unlike the run table's sa_createRunScene.
- * The page then goes to the new scene's own live-edit page.
+ * The page then goes to the new scene's own live-edit page. With `intro`
+ * the scene is made an introduction (kind INTRO); in no sitting, it joins
+ * the session whose table is first put on it, when that session has no
+ * introduction yet (putSessionOn).
  *
  * Field errors come back for the form, and a story the caller does not tell
  * as `root`.
@@ -317,13 +349,14 @@ export async function sa_createLiveScene(
     return { ok: false, errors: { root: NOT_THIS_STORY } };
   }
 
-  const parsed = runSceneSchema.safeParse(input);
+  const parsed = liveNewSceneSchema.safeParse(input);
   if (!parsed.success) return { ok: false, errors: formErrors(parsed.error) };
 
   const idStoryScene = await createScene({
     idStory: id.data,
     title: parsed.data.title,
     description: parsed.data.description,
+    kind: parsed.data.intro ? SCENE_KIND_INTRO : undefined,
     userId: user.id,
   });
   return { ok: true, space: await spaceFor(id.data, idStoryScene) };
@@ -374,6 +407,7 @@ export async function sa_searchLiveScenes(
       idStoryScene: vStoryScenes.idStoryScene,
       title: vStoryScenes.sceneTitle,
       status: vStoryScenes.status,
+      kind: vStoryScenes.kind,
       idStorySession: vStoryScenes.idStorySession,
       sessionNumber: vStoryScenes.sessionNumber,
       sessionTitle: vStoryScenes.sessionTitle,
@@ -402,6 +436,9 @@ export async function sa_searchLiveScenes(
     idStoryScene: row.idStoryScene!,
     title: row.title!,
     status: row.status!,
+    // The view's column is untyped, but the table's story_scenes_kind enum
+    // holds it to SceneKind.
+    kind: row.kind as SceneKind,
     sessionHeading: sessionHeadingOf(row),
   }));
 }

@@ -28,6 +28,7 @@ import { PrepAttachments } from "@/app/(app)/(nav)/stories/[id]/prep-attachments
 import { prepBoardPreferenceKey } from "@/lib/preference-keys";
 import { readPrepBoardState, writePrepBoardState, type PrepBoardState } from "./prep-board-state";
 import { PrepColumn } from "./prep-column";
+import { RunAudioUploads } from "@/components/run/run-audio-uploads";
 import { PrepCreateDialog, type PrepCreating } from "./prep-create-dialog";
 import { PrepElements } from "./prep-elements";
 import { PrepScenes } from "./prep-scenes";
@@ -135,6 +136,10 @@ export function PrepBoard({
   // The Attachments column's + opens the link input and dropzone at the top of
   // the column, over the cards, and closes them again.
   const [addingAttachments, setAddingAttachments] = useState(false);
+  // The Audio column's + is an upload too: it opens the dropzone the
+  // live-edit page's library has on its Audio tab (RunAudioUploads), where
+  // each audio file dropped becomes an Audio element.
+  const [addingAudio, setAddingAudio] = useState(false);
   // What the + of the Scenes or an element column has opened the dialog to
   // create, or null while it is shut.
   const [creating, setCreating] = useState<PrepCreating | null>(null);
@@ -231,7 +236,11 @@ export function PrepBoard({
 
       {/* The columns keep their width and overflow sideways, and each one
           runs as tall as its rows, so the page scrolls down past them. */}
-      <Flex flex="1" overflowX="auto" align="stretch">
+      {/* Positioned, so the columns' visually hidden labels, which are
+          absolutely placed, scroll with the board. Left to the page, each
+          kept its place across the full width of the columns and gave the
+          window a sideways scrollbar of its own. */}
+      <Flex position="relative" flex="1" overflowX="auto" align="stretch">
         {visible.map((column, index) => {
           const mode = modes[column.title] as Exclude<PrepColumnMode, "hidden">;
           return (
@@ -249,11 +258,28 @@ export function PrepBoard({
               expandable={column.expandable}
               creatable={column.creatable}
               bordered={index > 0}
-              creating={column.title === "Attachments" ? addingAttachments : undefined}
-              createIcon={column.title === "Attachments" ? <Upload /> : undefined}
+              creating={
+                column.title === "Attachments"
+                  ? addingAttachments
+                  : column.title === "Audio"
+                    ? addingAudio
+                    : undefined
+              }
+              createIcon={
+                column.title === "Attachments" || column.title === "Audio" ? <Upload /> : undefined
+              }
               aboveFilters={
                 column.title === "Attachments" && addingAttachments ? (
                   <Box ref={setAttachmentAdderSlot} data-testid="attachment-adder" />
+                ) : column.title === "Audio" && column.creatable ? (
+                  // Kept in place while the column is, open or shut, so a
+                  // file still going up becomes its element all the same.
+                  <RunAudioUploads
+                    idStory={story.idStory}
+                    showDropzone={addingAudio}
+                    showProgress
+                    onCreated={() => created("Audio")}
+                  />
                 ) : undefined
               }
               // Scenes are written on a page of their own, which comes back
@@ -266,6 +292,8 @@ export function PrepBoard({
               onCreate={() => {
                 if (column.title === "Attachments") {
                   setAddingAttachments((open) => !open);
+                } else if (column.title === "Audio") {
+                  setAddingAudio((open) => !open);
                 } else if (column.title === "Timeline") {
                   void createSession();
                 } else if (column.title === "Scenes") {
@@ -318,6 +346,7 @@ export function PrepBoard({
                       idStory={story.idStory}
                       filter={filter.query}
                       showCovers={filter.statuses.includes(COVERS_FILTER.key)}
+                      hideAudio
                       showAdd={addingAttachments}
                       addTarget={attachmentAdderSlot}
                       onCountChange={setAttachmentCount}

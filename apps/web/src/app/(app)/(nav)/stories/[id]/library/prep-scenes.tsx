@@ -26,6 +26,7 @@ import { IconLink } from "@/components/links/icon-link";
 import { DeleteSceneButton } from "./delete-scene-button";
 import { SceneInfoPopover } from "@/components/prep/scene-info-popover";
 import { SCENE_LOCKED_STATUS } from "@/lib/status";
+import { IntroBadge } from "@/components/storyboard/intro-badge";
 
 type Props = {
   idStory: number;
@@ -186,11 +187,14 @@ export function PrepScenes({
                 {/* A finished scene is numbered where it came in its
                     sitting; one still to play has no number yet and its
                     title starts the line. */}
-                <Text fontWeight="medium" minW="0">
-                  {scene.sceneNumber === null
-                    ? scene.title
-                    : `${scene.sceneNumber}. ${scene.title}`}
-                </Text>
+                <HStack gap="2" align="center" minW="0">
+                  <Text fontWeight="medium" minW="0">
+                    {scene.sceneNumber === null
+                      ? scene.title
+                      : `${scene.sceneNumber}. ${scene.title}`}
+                  </Text>
+                  <IntroBadge kind={scene.kind} size="xs" />
+                </HStack>
                 <HStack gap="0" flexShrink="0">
                   {/* A completed scene is the record of what was played,
                       so only one still to play, or in play, can be edited.

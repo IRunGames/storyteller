@@ -2,7 +2,8 @@ import { before, describe, it, mock } from "node:test";
 import { expect } from "expect";
 import userEvent from "@testing-library/user-event";
 
-import type { StoryElement } from "@/lib/elements";
+import { AUDIO_MODE_LABELS } from "@/lib/audio";
+import type { ElementKind, StoryElement } from "@/lib/elements";
 import { renderWithProviders, screen, waitFor, within } from "@/test/render";
 
 // The element rows' pictures: a cover pill beside the status, which opens the
@@ -44,11 +45,11 @@ describe("PrepElements", () => {
     ({ PrepElements } = await import("./prep-elements"));
   });
 
-  function render(elements: StoryElement[]) {
+  function render(elements: StoryElement[], kind: ElementKind = "PERSON") {
     renderWithProviders(
       <PrepElements
         idStory={7}
-        kind="PERSON"
+        kind={kind}
         initial={elements}
         filter=""
         shownStatuses={["READY"]}
@@ -83,6 +84,36 @@ describe("PrepElements", () => {
     const [row] = render([plain]);
     expect(within(row).queryByRole("button", { name: /cover/ })).toBeNull();
     expect(within(row).queryByRole("img", { name: /other picture/ })).toBeNull();
+  });
+
+  it("gives an audio element with a file its sample controls, and one without a file none", () => {
+    const [rain, silent] = render(
+      [
+        { ...zed, name: "Rain", audioMode: "EFFECT", audioUrl: "https://example.test/rain.mp3" },
+        { ...plain, name: "Silent", audioMode: "EFFECT", audioUrl: null },
+      ],
+      "AUDIO",
+    );
+    expect(within(rain).getByRole("button", { name: "Play" })).toBeInTheDocument();
+    expect(within(rain).getByRole("button", { name: "Volume" })).toBeInTheDocument();
+    expect(within(silent).queryByRole("button", { name: "Play" })).not.toBeInTheDocument();
+  });
+
+  it("says on each audio element whether it plays as an effect or as background", () => {
+    const [chime, rain] = render(
+      [
+        { ...zed, name: "Chime", audioMode: "EFFECT", audioUrl: null },
+        { ...plain, name: "Rain", audioMode: "BACKGROUND", audioUrl: null },
+      ],
+      "AUDIO",
+    );
+    expect(within(chime).getByText(AUDIO_MODE_LABELS.EFFECT)).toBeInTheDocument();
+    expect(within(rain).getByText(AUDIO_MODE_LABELS.BACKGROUND)).toBeInTheDocument();
+  });
+
+  it("gives no other kind of element sample controls", () => {
+    const [row] = render([zed]);
+    expect(within(row).queryByRole("button", { name: "Play" })).not.toBeInTheDocument();
   });
 
   it("names one other picture as one", () => {

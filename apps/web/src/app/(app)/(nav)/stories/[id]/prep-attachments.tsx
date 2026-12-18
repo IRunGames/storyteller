@@ -12,6 +12,11 @@ type Props = {
   filter: string;
   /** The Covers pill above the search box: off leaves the cover out. */
   showCovers: boolean;
+  /**
+   * The Prep Work board's column: the audio files are left out, since its
+   * Audio column lists each with its element. The story page keeps them.
+   */
+  hideAudio?: boolean;
   /** The column's +: the link input and dropzone. */
   showAdd: boolean;
   /** Where the board wants them drawn, above the column's filters; see the field. */
@@ -48,6 +53,7 @@ export function PrepAttachments({
   idStory,
   filter,
   showCovers,
+  hideAudio = false,
   showAdd,
   addTarget,
   addId,
@@ -64,6 +70,7 @@ export function PrepAttachments({
       addId={addId}
       shownIds={shownIds}
       hideCovers={!showCovers}
+      hideAudio={hideAudio}
       showEmpty
       onCountChange={onCountChange}
       pageSize={ATTACHMENTS_PAGE_SIZE}

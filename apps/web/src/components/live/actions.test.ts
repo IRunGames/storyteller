@@ -7,7 +7,7 @@
 // scenes and sessions with them.
 import { after, before, beforeEach, describe, it, mock } from "node:test";
 import { expect } from "expect";
-import { NOT_THIS_STORY } from "@/lib/messages";
+import { NOT_THIS_STORY, SESSION_HAS_INTRO } from "@/lib/messages";
 import { and, eq, inArray, or } from "drizzle-orm";
 import {
   describeWithDb,
@@ -166,6 +166,37 @@ describeWithDb("live scene actions", { email: TEST_USER_EMAIL }, (suite) => {
     expect((await sceneRow()).idStorySession).toBeNull();
   });
 
+  it("refuses an introduction a sitting that already has one", async () => {
+    const [other] = await db
+      .insert(tables.storyScenes)
+      .values({
+        idStory: mine,
+        sceneTitle: "Fixture introduction of the second sitting",
+        kind: "INTRO",
+        idStorySession: second,
+        idCreatedByUser: testUser,
+      })
+      .returning({ id: tables.storyScenes.idStoryScene });
+    try {
+      await db
+        .update(tables.storyScenes)
+        .set({ kind: "INTRO" })
+        .where(eq(tables.storyScenes.idStoryScene, scene));
+
+      expect(await actions.sa_setLiveSceneSession(mine, scene, second)).toEqual({
+        ok: false,
+        error: SESSION_HAS_INTRO,
+      });
+      expect((await sceneRow()).idStorySession).toBeNull();
+      expect(await actions.sa_setLiveSceneSession(mine, scene, first)).toEqual({
+        ok: true,
+        idStorySession: first,
+      });
+    } finally {
+      await db.delete(tables.storyScenes).where(eq(tables.storyScenes.idStoryScene, other.id));
+    }
+  });
+
   it("moves a complete scene to another sitting, but not to none", async () => {
     await complete();
 
@@ -235,6 +266,7 @@ describeWithDb("live scene actions", { email: TEST_USER_EMAIL }, (suite) => {
         idStoryScene: scene,
         title: "Fixture scene at the docks",
         status: "PENDING",
+        kind: "STANDARD",
         sessionHeading: "Session 2",
       },
     ]);
@@ -704,6 +736,19 @@ describeWithDb("live scene actions", { email: TEST_USER_EMAIL }, (suite) => {
         .from(tables.storySessions)
         .where(eq(tables.storySessions.idStorySession, session));
       expect(current.idStoryScene).toBe(scene);
+
+      const intro = await actions.sa_createLiveScene(mine, {
+        title: "Fixture introduction made to prepare",
+        description: "",
+        intro: true,
+      });
+      if (!intro.ok) throw new Error(`refused: ${JSON.stringify(intro)}`);
+      expect(intro.space.scene).toMatchObject({ kind: "INTRO", status: "PENDING" });
+      const [madeIntro] = await db
+        .select({ idStorySession: tables.storyScenes.idStorySession })
+        .from(tables.storyScenes)
+        .where(eq(tables.storyScenes.idStoryScene, intro.space.scene!.idStoryScene));
+      expect(madeIntro.idStorySession).toBeNull();
 
       expect(await actions.sa_createLiveScene(mine, { title: "", description: "" })).toEqual({
         ok: false,

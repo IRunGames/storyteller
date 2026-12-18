@@ -4,9 +4,9 @@ import type { Attachment } from "@/lib/attachments";
 import { attachmentLabel, RUN_LIBRARY_TABS, sortAttachments } from "./run";
 
 describe("RUN_LIBRARY_TABS", () => {
-  it("puts Attachments first, then every kind of element in the board's order", () => {
+  it("puts the pictures first, then every kind of element in the board's order", () => {
     expect(RUN_LIBRARY_TABS.map((tab) => tab.title)).toEqual([
-      "Attachments",
+      "Pix",
       "People",
       "Places",
       "Things",

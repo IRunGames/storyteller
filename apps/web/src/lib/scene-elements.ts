@@ -82,7 +82,13 @@ export type LibraryItem = Item & {
    * an audio file, which has no picture and is drawn with a music mark.
    * Absent for everything else.
    */
-  attachment?: { tags: string[]; isCover: boolean; isAudio?: boolean };
+  attachment?: {
+    tags: string[];
+    isCover: boolean;
+    isAudio?: boolean;
+    /** A PDF: where it opens, and a picture of its first page when it has one. */
+    pdf?: { url: string; previewUrl: string | null };
+  };
 };
 
 /**

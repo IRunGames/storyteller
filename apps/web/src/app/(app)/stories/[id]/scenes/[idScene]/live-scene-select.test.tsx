@@ -190,9 +190,23 @@ describe("LiveSceneSelect", () => {
     await waitFor(() => expect(sa_createLiveScene.mock.callCount()).toBe(1));
     expect(sa_createLiveScene.mock.calls[0].arguments).toEqual([
       -4,
-      { title: "The ambush", description: "" },
+      { title: "The ambush", description: "", intro: false },
     ]);
     await waitFor(() => expect(onChoose.mock.calls[0]?.arguments).toEqual([-18]));
+  });
+
+  it("makes the new scene an introduction when Intro scene is ticked", async () => {
+    const user = userEvent.setup();
+    render();
+
+    await user.click(screen.getByRole("button", { name: "New scene" }));
+    const dialog = await screen.findByRole("dialog", { name: "New scene" });
+    await user.type(within(dialog).getByRole("textbox", { name: /^Title/ }), "Last time");
+    await user.click(within(dialog).getByRole("checkbox", { name: "Intro scene" }));
+    await user.click(within(dialog).getByRole("button", { name: "Create scene" }));
+
+    await waitFor(() => expect(sa_createLiveScene.mock.callCount()).toBe(1));
+    expect(sa_createLiveScene.mock.calls[0].arguments[1]).toMatchObject({ intro: true });
   });
 
   it("asks before duplicating the scene from the button after the +, names the copy, makes it and goes to it", async () => {

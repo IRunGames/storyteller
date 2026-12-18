@@ -22,6 +22,7 @@ import {
   NO_SESSION_FOR_SCENE,
   NO_SUCH_STACK,
   SCENE_COMPLETE,
+  SESSION_HAS_INTRO,
   SESSION_NOT_BEING_PLAYED,
 } from "@/lib/messages";
 import type { PublicChat } from "@/lib/realtime/chat-events";
@@ -577,6 +578,63 @@ export async function sa_startIntroScene(
   publishLater(() => publishSceneChanged(id.data));
   publishEntry(id.data, made.entry);
   return { ok: true, space: await spaceFor(id.data, made.idStoryScene) };
+}
+
+export type SetSceneIntroResult = { ok: true; space: RunPlaySpace } | { ok: false; error: string };
+
+/**
+ * The Scene menu's Make this an intro scene, and its way back: the scene
+ * becomes an introduction (kind INTRO), or a standard scene again. Nothing
+ * else of it changes: it keeps its session, status, stacks and elements. As
+ * an introduction it is scene 0 of its session and shows the previous
+ * session's recap above its stacks (v_story_scenes, IntroRecap).
+ *
+ * A session holds one introduction, so a scene whose session already has
+ * another is refused, here and by the database's index should two changes
+ * race. A scene in no session is not held by that rule until a table is put
+ * on it (putSessionOn). A complete scene is refused, as every other change
+ * to one is. Answers with the scene's play space, which carries the kind.
+ */
+export async function sa_setSceneIntro(
+  idStory: number,
+  idStoryScene: number,
+  intro: boolean,
+): Promise<SetSceneIntroResult> {
+  const user = await requireAccount();
+  const story = idSchema.safeParse(idStory);
+  const scene = idSchema.safeParse(idStoryScene);
+  const parsed = z.boolean().safeParse(intro);
+  if (!story.success || !scene.success) return { ok: false, error: NOT_THIS_STORY };
+  if (!parsed.success) return { ok: false, error: CHANGE_FAILED };
+  const owned = await ownedScene(user.id, scene.data, { idStory: story.data });
+  if (!owned.ok) {
+    return { ok: false, error: owned.reason === "locked" ? SCENE_COMPLETE : NOT_THIS_STORY };
+  }
+
+  const session = owned.scene.idStorySession;
+  if (parsed.data && session !== null) {
+    const existing = await introOf(session);
+    if (existing !== null && existing !== scene.data)
+      return { ok: false, error: SESSION_HAS_INTRO };
+  }
+  let updated: { idStoryScene: number }[];
+  try {
+    updated = await db
+      .update(storyScenes)
+      .set({ kind: parsed.data ? SCENE_KIND_INTRO : "STANDARD", idUpdatedByUser: user.id })
+      .where(
+        and(eq(storyScenes.idStoryScene, scene.data), ne(storyScenes.status, SCENE_LOCKED_STATUS)),
+      )
+      .returning({ idStoryScene: storyScenes.idStoryScene });
+  } catch (error) {
+    if (isUniqueViolation(error)) return { ok: false, error: SESSION_HAS_INTRO };
+    throw error;
+  }
+  // Completed between the read and the write.
+  if (updated.length === 0) return { ok: false, error: SCENE_COMPLETE };
+
+  publishLater(() => publishSceneChanged(story.data));
+  return { ok: true, space: await spaceFor(story.data, scene.data) };
 }
 
 export type SetSceneStacksResult =

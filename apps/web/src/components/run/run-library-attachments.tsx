@@ -206,11 +206,12 @@ export function RunAttachments({
         setAnnotated,
         setPicture,
       }) => {
-        // The story's PDFs are left out: they are read from the header's
-        // resources menu, and nothing here (a scene, a cover, a preview)
-        // takes one.
+        // The story's audio files are left out: each is an Audio element's
+        // sound, and the Audio tab lists it. Its PDFs are listed, to be
+        // opened and tagged from here; nothing else (a scene, a cover, a
+        // preview) takes one, so a PDF's row has no arrow and no Cover.
         const shown = sortAttachments(
-          rows.filter((row) => !isPdf(row)),
+          rows.filter((row) => !isAudio(row)),
           sort,
         ).slice(0, RUN_LIST_SIZE);
         const byKey = new Map(shown.map((row) => [`ATTACHMENT:${row.idAttachment}`, row]));
@@ -232,7 +233,9 @@ export function RunAttachments({
             renderArrow={(item) => {
               const row = byKey.get(item.key);
               // Only a finished attachment moves, and a story's only to a scene.
-              if (!row || row.status !== "READY" || locked || isAudio(row)) return null;
+              if (!row || row.status !== "READY" || locked || isAudio(row) || isPdf(row)) {
+                return null;
+              }
               if (kind === "STORY" && idStoryScene === null) return null;
               return kind === "STORY" ? (
                 <IconButtonWithTooltip
@@ -260,7 +263,7 @@ export function RunAttachments({
             }}
             previewActionsFor={(item) => {
               const row = byKey.get(item.key);
-              if (!row || row.status !== "READY" || !row.isUploaded) return null;
+              if (!row || row.status !== "READY" || !row.isUploaded || isPdf(row)) return null;
               // Keyed by the picture, so stepping to the next one starts afresh.
               return (
                 <AnnotationControls
@@ -278,7 +281,7 @@ export function RunAttachments({
               const row = byKey.get(item.key);
               if (!row) return undefined;
               return {
-                canCover: row.status === "READY" && !isAudio(row),
+                canCover: row.status === "READY" && !isAudio(row) && !isPdf(row),
                 onTagsChange: (tags) => setTags(row.idAttachment, tags),
                 onCoverChange: (isCover) => changeCover(moves, row, isCover),
               };
@@ -302,7 +305,7 @@ export function RunAttachments({
                     label={item.label}
                     tags={row.tags}
                     isCover={row.isCover}
-                    canCover={row.status === "READY" && !isAudio(row)}
+                    canCover={row.status === "READY" && !isAudio(row) && !isPdf(row)}
                     onTagsChange={(tags) => setTags(row.idAttachment, tags)}
                     onCoverChange={(isCover) => changeCover(moves, row, isCover)}
                   />
@@ -318,7 +321,7 @@ export function RunAttachments({
                       <Trash2 />
                     </IconButtonWithTooltip>
                   )}
-                  {row.status === "READY" && !isAudio(row) && (
+                  {row.status === "READY" && !isAudio(row) && !isPdf(row) && (
                     <AttachmentCoverButton
                       compact
                       label={item.label}
@@ -345,19 +348,28 @@ export function RunAttachments({
  * One attachment as a library item. A row with no address yet says what is
  * happening to it in place of a picture, as its card does. An audio file has
  * no picture: it is marked as audio instead, which the list draws as a
- * music mark, and is never opened in the picture preview.
+ * music mark, and is never opened in the picture preview. A PDF has none
+ * either: it carries its address and its first page's picture, which the
+ * list draws as a link that opens the file.
  */
 function attachmentItem(row: Attachment): LibraryItem {
   const audio = isAudio(row);
+  const pdf =
+    isPdf(row) && row.url !== null ? { url: row.url, previewUrl: row.previewUrl ?? null } : null;
   return {
     key: `ATTACHMENT:${row.idAttachment}`,
     kind: "ATTACHMENT",
     label: attachmentLabel(row),
     detail: row.url !== null ? null : row.status === "ERROR" ? "Upload failed" : "Uploading…",
     // An annotated picture as the players see it, once its copy is rendered.
-    imageUrl: row.url === null || audio ? null : (row.shownUrl ?? row.url),
+    imageUrl: row.url === null || audio || isPdf(row) ? null : (row.shownUrl ?? row.url),
     ...(row.fogCovered ? { fogCovered: true } : {}),
     ...(row.fogActive ? { fogActive: true } : {}),
-    attachment: { tags: row.tags, isCover: row.isCover, ...(audio ? { isAudio: true } : {}) },
+    attachment: {
+      tags: row.tags,
+      isCover: row.isCover,
+      ...(audio ? { isAudio: true } : {}),
+      ...(pdf ? { pdf } : {}),
+    },
   };
 }

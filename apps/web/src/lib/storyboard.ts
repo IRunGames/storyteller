@@ -5,6 +5,7 @@
  * draws it.
  */
 
+import type { SceneKind } from "@/lib/scenes";
 import type { StatusOption } from "@/lib/status";
 
 /** One scene card on the board. */
@@ -20,6 +21,12 @@ export type StoryboardScene = {
   notes: string | null;
   /** As the database has it, a story_scenes workflow key; the card shows it as a word. */
   status: string;
+  /**
+   * What sort of scene it is (story_scenes.kind); the card marks an
+   * introduction. Optional as RunScene's is, so a card built by hand need
+   * not say; the loaders always do, and absent reads as STANDARD.
+   */
+  kind?: SceneKind;
   /**
    * The picture behind the card: the scene's cover, else the first of its
    * pictures in the storyteller's order, else none. A scene is the one holder

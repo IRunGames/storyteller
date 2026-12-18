@@ -6,6 +6,7 @@ import { ArrowRight } from "lucide-react";
 import type { LibraryItem } from "@/lib/scene-elements";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
 import { AudioFileMark } from "@/components/uploads/audio-file-mark";
+import { PdfFileLink } from "@/components/uploads/pdf-file-link";
 import {
   AttachmentPreviewButton,
   AttachmentPreviewDialog,
@@ -90,6 +91,15 @@ export function LibraryList({
                 {/* An audio file has no picture: a music mark stands in its
                     place, so the row reads as audio at a glance. */}
                 {item.attachment?.isAudio && <AudioFileMark />}
+                {/* A PDF is read, not previewed: its first page stands in
+                    the picture's place and opens the file in a new tab. */}
+                {item.attachment?.pdf && (
+                  <PdfFileLink
+                    url={item.attachment.pdf.url}
+                    label={item.label}
+                    previewUrl={item.attachment.pdf.previewUrl}
+                  />
+                )}
                 {item.imageUrl &&
                   (item.attachment ? (
                     // An attachment's picture opens full size with its tags, the

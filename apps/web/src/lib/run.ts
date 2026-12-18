@@ -98,7 +98,7 @@ const KIND_TITLES: Record<ElementKind, string> = {
 
 /** The library panel's tabs, left to right: attachments, then every kind of element. */
 export const RUN_LIBRARY_TABS: readonly { source: RunLibrarySource; title: string }[] = [
-  { source: "ATTACHMENT", title: "Attachments" },
+  { source: "ATTACHMENT", title: "Pix" },
   ...ELEMENT_KINDS.map((kind) => ({ source: kind, title: KIND_TITLES[kind] })),
 ];
 

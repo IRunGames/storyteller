@@ -162,6 +162,7 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
       "description",
       "idStoryScene",
       "idStorySession",
+      "kind",
       "length",
       "sceneNumber",
       "sessionHeading",
@@ -1322,6 +1323,33 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
       after(async () => {
         await db.delete(tables.elements).where(inArray(tables.elements.name, [AUDIO, REFUSED]));
         await db.delete(tables.attachments).where(inArray(tables.attachments.idAttachment, files));
+      });
+
+      it("makes an audio element from an uploaded file, named for it and playing it", async () => {
+        const idAttachment = await fileOf({ fileName: "Fixture uploaded thunder.mp3" });
+        try {
+          const result = await actions.sa_createAudioElementFromFile(myStory, idAttachment);
+          if (!result.ok) throw new Error(`refused: ${JSON.stringify(result)}`);
+          const [row] = await audioRows("Fixture uploaded thunder");
+          expect(row).toMatchObject({ id: result.idElement, kind: "AUDIO", audioMode: "EFFECT" });
+          expect(await audioUses(result.idElement)).toEqual([{ idAttachment, tags: ["audio"] }]);
+
+          // Not a picture, not another story's file, not another's story.
+          const picture = await fileOf({ fileName: "map.png", contentType: "image/png" });
+          expect(await actions.sa_createAudioElementFromFile(myStory, picture)).toMatchObject({
+            ok: false,
+          });
+          expect(
+            await actions.sa_createAudioElementFromFile(theirStory, idAttachment),
+          ).toMatchObject({
+            ok: false,
+          });
+          expect(await audioRows("map")).toHaveLength(0);
+        } finally {
+          await db
+            .delete(tables.elements)
+            .where(eq(tables.elements.name, "Fixture uploaded thunder"));
+        }
       });
 
       it("creates an audio element as background, and loads it for editing so", async () => {

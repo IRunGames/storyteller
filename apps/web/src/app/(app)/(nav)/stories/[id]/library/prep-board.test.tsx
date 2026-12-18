@@ -292,6 +292,15 @@ describe("PrepBoard", () => {
     // The Attachments column loads and searches the story's attachments
     // itself and has a test file of its own; here it only has to show the
     // story it was pointed at and what its search box holds.
+    // The audio uploader has its own uploads to do; here it only has to say
+    // whether the Audio column has opened its dropzone.
+    mock.module("@/components/run/run-audio-uploads", {
+      namedExports: {
+        RunAudioUploads: function RunAudioUploads({ showDropzone }: { showDropzone: boolean }) {
+          return showDropzone ? <div data-testid="audio-uploader" /> : null;
+        },
+      },
+    });
     mock.module("@/app/(app)/(nav)/stories/[id]/prep-attachments", {
       namedExports: {
         PrepAttachments: function PrepAttachments({
@@ -398,6 +407,20 @@ describe("PrepBoard", () => {
         within(column(title)).getByRole("button", { name: `New ${singular}` }),
       ).toBeInTheDocument();
     }
+  });
+
+  it("opens the audio uploader from the Audio column's button, with no dialog, and closes it again", async () => {
+    const user = userEvent.setup();
+    renderBoard();
+    const audio = column("Audio");
+    expect(within(audio).queryByTestId("audio-uploader")).not.toBeInTheDocument();
+
+    await user.click(within(audio).getByRole("button", { name: "New audio" }));
+    expect(within(audio).getByTestId("audio-uploader")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.click(within(audio).getByRole("button", { expanded: true }));
+    expect(within(audio).queryByTestId("audio-uploader")).not.toBeInTheDocument();
   });
 
   it("makes a session from the Timeline's +, titled with the day, at the top with its panel open", async () => {

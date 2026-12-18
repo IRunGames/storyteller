@@ -68,6 +68,22 @@ let RunSceneSelect: typeof import("./run-scene-select").RunSceneSelect;
 
 // The menu selects only the highlighted item, and a single synthetic hover
 // does not reliably highlight it; see the logout test in app-header.test.tsx.
+const sa_setSceneIntro = mock.fn(
+  async (
+    _idStory: number,
+    idStoryScene: number,
+    intro: boolean,
+  ): Promise<{ ok: true; space: RunPlaySpace } | { ok: false; error: string }> => ({
+    ok: true,
+    space: spaceFor({
+      idStoryScene,
+      title: "The docks",
+      status: "ACTIVE",
+      kind: intro ? "INTRO" : "STANDARD",
+    }),
+  }),
+);
+
 async function choose(user: ReturnType<typeof userEvent.setup>, name: string | RegExp) {
   const item = await screen.findByRole("menuitem", { name });
   let step = 0;
@@ -89,6 +105,7 @@ describe("RunSceneSelect", () => {
         sa_createRunScene,
         sa_getIntroState,
         sa_startIntroScene,
+        sa_setSceneIntro,
       },
     });
     ({ RunSceneSelect } = await import("./run-scene-select"));
@@ -100,6 +117,7 @@ describe("RunSceneSelect", () => {
     sa_createRunScene.mock.resetCalls();
     sa_getIntroState.mock.resetCalls();
     sa_startIntroScene.mock.resetCalls();
+    sa_setSceneIntro.mock.resetCalls();
   });
 
   afterEach(clearToasts);
@@ -158,10 +176,11 @@ describe("RunSceneSelect", () => {
 
     await user.click(screen.getByRole("button", { name: "Scene: The docks" }));
 
-    await waitFor(() => expect(screen.getAllByRole("menuitem")).toHaveLength(5));
+    await waitFor(() => expect(screen.getAllByRole("menuitem")).toHaveLength(6));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Create new scene",
       "Intro mode",
+      "Make this an intro scene",
       "The docksActive",
       "The abbeyPending",
       // The sitting it was played in, under its title.
@@ -175,7 +194,7 @@ describe("RunSceneSelect", () => {
     render();
 
     await user.click(screen.getByRole("button", { name: "Scene: The docks" }));
-    await waitFor(() => expect(screen.getAllByRole("menuitem")).toHaveLength(5));
+    await waitFor(() => expect(screen.getAllByRole("menuitem")).toHaveLength(6));
 
     const previews = screen.getAllByRole("link", { name: /^Preview / });
     expect(previews.map((link) => link.getAttribute("aria-label"))).toEqual([
@@ -202,7 +221,7 @@ describe("RunSceneSelect", () => {
 
     await user.click(screen.getByRole("button", { name: "Scene: The abbey" }));
 
-    await waitFor(() => expect(screen.getAllByRole("menuitem")).toHaveLength(5));
+    await waitFor(() => expect(screen.getAllByRole("menuitem")).toHaveLength(6));
     const current = screen
       .getAllByRole("menuitem")
       .filter((item) => item.getAttribute("aria-current") === "true");
@@ -266,9 +285,27 @@ describe("RunSceneSelect", () => {
     const user = userEvent.setup();
     render();
     await user.click(screen.getByRole("button", { name: "Scene: The docks" }));
-    await waitFor(() => expect(screen.getAllByRole("menuitem")).toHaveLength(5));
+    await waitFor(() => expect(screen.getAllByRole("menuitem")).toHaveLength(6));
     const names = screen.getAllByRole("menuitem").map((item) => item.textContent);
-    expect(names.slice(0, 3)).toEqual(["Create new scene", "Intro mode", "The docksActive"]);
+    expect(names.slice(0, 2)).toEqual(["Create new scene", "Intro mode"]);
+    expect(names[3]).toBe("The docksActive");
+  });
+
+  it("makes the scene the table is on an introduction, and an introduction standard again", async () => {
+    const user = userEvent.setup();
+    const onLoaded = mock.fn<(space: RunPlaySpace) => void>();
+    const view = render({}, onLoaded);
+    await user.click(screen.getByRole("button", { name: "Scene: The docks" }));
+    await choose(user, "Make this an intro scene");
+    await waitFor(() => expect(onLoaded.mock.callCount()).toBe(1));
+    expect(sa_setSceneIntro.mock.calls[0].arguments).toEqual([-4, scenes[0].idStoryScene, true]);
+    view.unmount();
+
+    render({ scene: { ...scenes[0], kind: "INTRO" } }, onLoaded);
+    await user.click(screen.getByRole("button", { name: "Scene: The docks" }));
+    await choose(user, "Make this a standard scene");
+    await waitFor(() => expect(onLoaded.mock.callCount()).toBe(2));
+    expect(sa_setSceneIntro.mock.calls[1].arguments).toEqual([-4, scenes[0].idStoryScene, false]);
   });
 
   it("Intro mode cannot be chosen with no session", async () => {

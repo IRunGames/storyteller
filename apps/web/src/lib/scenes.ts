@@ -30,6 +30,11 @@ export type StoryScene = {
    */
   statusAt: Date | null;
   /**
+   * What sort of scene it is; the card marks an introduction. Optional as
+   * RunScene's is: the Scenes column's list says, and absent reads as STANDARD.
+   */
+  kind?: SceneKind;
+  /**
    * Which finished scene of its sitting this was, in the order they were
    * finished. Null until the scene is finished, so the board numbers what
    * has been played and leaves the rest unnumbered.

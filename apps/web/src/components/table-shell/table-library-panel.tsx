@@ -60,6 +60,8 @@ type Props = {
   onCoverChange: (url: string | null) => void;
   /** Bumped when the scene's pictures change elsewhere, so the library reads them again; see RunLibrary. */
   attachmentsVersion: number;
+  /** The live-edit page's: the Audio tab's button uploads audio files (RunLibrary). */
+  uploadsAudio?: boolean;
 };
 
 /**
@@ -100,6 +102,7 @@ export function TableLibraryPanel({
   locked,
   onCoverChange,
   attachmentsVersion,
+  uploadsAudio = false,
 }: Props) {
   const preferences = useUserPreferences();
   const { put, renameTags } = useSceneItemsContext();
@@ -237,6 +240,7 @@ export function TableLibraryPanel({
           locked={locked}
           onSceneCoverChange={onCoverChange}
           attachmentsVersion={attachmentsVersion}
+          uploadsAudio={uploadsAudio}
         />
       </Box>
       <Stack gap="3" flexShrink="0">

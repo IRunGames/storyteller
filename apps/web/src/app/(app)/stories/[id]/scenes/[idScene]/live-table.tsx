@@ -31,6 +31,7 @@ import { SceneTextPopover } from "@/components/play/scene-text-popover";
 import { StatusPill } from "@/components/status/status-pill";
 import { LiveSceneSelect } from "./live-scene-select";
 import { LiveSessionSelect } from "./live-session-select";
+import { SceneIntroSwitch } from "./scene-intro-switch";
 import { SceneCoverDrop } from "./scene-cover-drop";
 import { glass } from "@/theme";
 
@@ -187,6 +188,7 @@ export function LiveTable({
                 locked={isComplete}
                 onCoverChange={setCoverUrl}
                 attachmentsVersion={picturesVersion}
+                uploadsAudio
               />
             }
           >
@@ -246,6 +248,18 @@ export function LiveTable({
                       readOnly={isComplete}
                       editTitle
                       notesHint="The players can edit this box too."
+                      // Whether the scene is an introduction, changed here as
+                      // the run table's Scene menu changes it.
+                      options={
+                        <SceneIntroSwitch
+                          idStory={idStory}
+                          scene={scene}
+                          locked={isComplete}
+                          onChange={(changed) =>
+                            setScene((current) => ({ ...current, kind: changed.kind }))
+                          }
+                        />
+                      }
                       pictures={{
                         idStory,
                         idStoryScene: scene.idStoryScene,

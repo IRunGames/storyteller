@@ -28,6 +28,8 @@ type Options = {
   onChange?: (ids: number[]) => void;
   /** Told how many rows there are, once the first load is back and on every add or delete. */
   onCountChange?: (count: number) => void;
+  /** Which rows that count takes in; all of them when left out. */
+  counted?: (row: Attachment) => boolean;
 };
 
 /**
@@ -43,7 +45,14 @@ type Options = {
  * when the set or its order moved. `removedIds` and `addedHere` are the two
  * ledgers a list fetch and a search are reconciled against; see each.
  */
-export function useAttachmentRows({ kind, idExternal, value, onChange, onCountChange }: Options) {
+export function useAttachmentRows({
+  kind,
+  idExternal,
+  value,
+  onChange,
+  onCountChange,
+  counted,
+}: Options) {
   const [rows, setRows] = useState<Attachment[]>(() =>
     idExternal === null
       ? value.map((id) => ({
@@ -79,9 +88,10 @@ export function useAttachmentRows({ kind, idExternal, value, onChange, onCountCh
   // story whose attachments are still on their way. A ref for the callback,
   // so a parent passing a fresh function each render does not re-report.
   const onCountChangeRef = useLatest(onCountChange);
+  const count = counted ? rows.filter(counted).length : rows.length;
   useEffect(() => {
-    if (hasLoaded) onCountChangeRef.current?.(rows.length);
-  }, [hasLoaded, rows.length, onCountChangeRef]);
+    if (hasLoaded) onCountChangeRef.current?.(count);
+  }, [hasLoaded, count, onCountChangeRef]);
   // A load in flight, guarding loadAttachments() against a second click on
   // Try Again starting an overlapping fetch -- the later-resolving one
   // would otherwise win even if it read rowsRef before the earlier one's

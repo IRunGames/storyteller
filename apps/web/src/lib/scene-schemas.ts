@@ -20,6 +20,12 @@ export const runSceneSchema = sceneSchema.pick({ title: true, description: true 
 
 export type RunSceneValues = z.infer<typeof runSceneSchema>;
 
+// The scene builder's New scene form asks one thing more: whether the scene
+// is an introduction, the scene a session opens on (story_scenes.kind INTRO).
+export const liveNewSceneSchema = runSceneSchema.extend({ intro: z.boolean().optional() });
+
+export type LiveNewSceneValues = z.infer<typeof liveNewSceneSchema>;
+
 // The panel behind the scene's title at either table: the description, as
 // the scene forms bound it, and the notes beside it. Both may be empty.
 export const sceneTextSchema = z.object({

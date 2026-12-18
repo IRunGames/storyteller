@@ -712,6 +712,43 @@ describe("AttachmentListField", () => {
     expect(screen.getByText("No matches.")).toBeInTheDocument();
   });
 
+  it("leaves the audio files out of the cards and the count when asked, and keeps the PDFs", async () => {
+    const file = (idAttachment: number, fileName: string, contentType: string) => ({
+      idAttachment,
+      kind: "STORY" as const,
+      idExternal: SCENE_ID,
+      status: "READY" as const,
+      url: `https://abc.public.blob.vercel-storage.com/uploads/u/${fileName}`,
+      isUploaded: true,
+      fileName,
+      contentType,
+      isCover: false,
+      tags: [],
+    });
+    sa_listAttachments.mock.mockImplementation(async () => [
+      file(21, "map.png", "image/png"),
+      file(22, "rules.pdf", "application/pdf"),
+      file(23, "rain.mp3", "audio/mpeg"),
+    ]);
+    const onCountChange = mock.fn<(count: number) => void>();
+    const { rerender } = renderWithProviders(
+      <AttachmentListField kind="STORY" idExternal={SCENE_ID} onCountChange={onCountChange} />,
+    );
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(3));
+    expect(onCountChange.mock.calls.at(-1)?.arguments[0]).toBe(3);
+
+    rerender(
+      <AttachmentListField
+        kind="STORY"
+        idExternal={SCENE_ID}
+        onCountChange={onCountChange}
+        hideAudio
+      />,
+    );
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(2));
+    await waitFor(() => expect(onCountChange.mock.calls.at(-1)?.arguments[0]).toBe(2));
+  });
+
   it("draws a page of cards with More under them for the next, back to the first on a new search", async () => {
     const user = userEvent.setup();
     // Twelve links, newest first as the action orders them.

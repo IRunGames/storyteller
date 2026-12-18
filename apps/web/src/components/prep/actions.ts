@@ -12,18 +12,19 @@ import {
   elementPictureFogCovered,
   elementPictureUrl,
 } from "@/db/attachment-url";
-import { listedAudioUrl, newElementAudio, setElementAudio } from "@/db/element-audio";
+import { isStoryAudio, listedAudioUrl, newElementAudio, setElementAudio } from "@/db/element-audio";
 import { elementOrderBy } from "@/db/element-order";
 import { createScene } from "@/db/scenes";
 import { ownedElement, ownedScene, ownedStory, storyAccess } from "@/db/story-access";
 import { soundStopOnEdit, stopSound } from "@/db/scene-audio";
 import { currentScene, sceneItems, sceneLinksOf, type SceneItemRow } from "@/db/scene-items";
 import { requireAccount } from "@/lib/authorize";
-import type { AudioMode } from "@/lib/audio";
+import { DEFAULT_AUDIO_MODE, type AudioMode } from "@/lib/audio";
 import {
   ELEMENT_KINDS,
   ELEMENT_SORT_KEYS,
   ELEMENTS_PAGE_SIZE,
+  audioElementName,
   elementColumns,
   type ElementKind,
   type ElementSort,
@@ -60,10 +61,15 @@ import { readStatBlocks, statBlocksSchema } from "@/lib/stat-block-schemas";
 import type { StatBlocks, StatBlockSystem } from "@/lib/stat-blocks";
 import { sessionHeading, sessionHeadingOf } from "@/lib/stories";
 import { formErrors } from "@/lib/forms";
-import { ELEMENT_NOT_YOURS, SCENE_NOT_YOURS, STORY_NOT_YOURS } from "@/lib/messages";
+import {
+  ELEMENT_NOT_YOURS,
+  NOT_THIS_STORYS_AUDIO,
+  SCENE_NOT_YOURS,
+  STORY_NOT_YOURS,
+} from "@/lib/messages";
 import { SCENE_LOCKED_STATUS } from "@/lib/status";
 
-const { elements, stories, storyScenes, storySessions, vStoryScenes } = schema;
+const { attachments, elements, stories, storyScenes, storySessions, vStoryScenes } = schema;
 
 // The Prep Work board's own reads and writes. The board is the storyteller's
 // working material, so every one of these proves the caller owns the story
@@ -202,6 +208,7 @@ export async function sa_listStoryScenes(
       idStorySession: vStoryScenes.idStorySession,
       status: vStoryScenes.status,
       statusAt: vStoryScenes.statusAt,
+      kind: vStoryScenes.kind,
       sceneNumber: vStoryScenes.sceneNumber,
       length: vStoryScenes.length,
       title: vStoryScenes.sceneTitle,
@@ -238,6 +245,9 @@ export async function sa_listStoryScenes(
     idStorySession: row.idStorySession,
     status: row.status!,
     statusAt: row.statusAt,
+    // The view's column is untyped, but the table's story_scenes_kind enum
+    // holds it to SceneKind.
+    kind: row.kind as SceneKind,
     sceneNumber: row.sceneNumber,
     length: row.length,
     title: row.title!,
@@ -792,6 +802,56 @@ export async function sa_createElement(idStory: number, input: unknown): Promise
   });
 
   return { ok: true };
+}
+
+export type CreateAudioElementResult =
+  { ok: true; idElement: number } | { ok: false; error: string };
+
+/**
+ * The library's Audio tab's upload: an Audio element made from one of the
+ * story's finished audio files, once it has gone up into the story's pool,
+ * so several files dropped together become several elements with no form
+ * between. The element is named for the file, without its extension, plays
+ * as the default mode (an effect) and takes the file as its audio in the
+ * same transaction (setElementAudio), as sa_createElement gives a new
+ * element its file. It is the story's alone, in no scene; its name, mode
+ * and the rest are changed where any element's are.
+ */
+export async function sa_createAudioElementFromFile(
+  idStory: number,
+  idAttachment: number,
+): Promise<CreateAudioElementResult> {
+  const user = await requireAccount();
+  const story = idSchema.safeParse(idStory);
+  const file = idSchema.safeParse(idAttachment);
+  if (!story.success || (await ownedStory(user.id, story.data)) === null) {
+    return { ok: false, error: STORY_NOT_YOURS };
+  }
+  if (!file.success || !(await isStoryAudio(story.data, file.data))) {
+    return { ok: false, error: NOT_THIS_STORYS_AUDIO };
+  }
+
+  const [row] = await db
+    .select({ fileName: attachments.fileName })
+    .from(attachments)
+    .where(eq(attachments.idAttachment, file.data))
+    .limit(1);
+  const idElement = await db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(elements)
+      .values({
+        idStory: story.data,
+        kind: "AUDIO",
+        name: audioElementName(row?.fileName ?? null),
+        audioMode: DEFAULT_AUDIO_MODE,
+        idCreatedByUser: user.id,
+        idUpdatedByUser: user.id,
+      })
+      .returning({ idElement: elements.idElement });
+    await setElementAudio(tx, created.idElement, file.data, user.id);
+    return created.idElement;
+  });
+  return { ok: true, idElement };
 }
 
 /**

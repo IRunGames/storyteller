@@ -13,6 +13,7 @@ import { sa_listSceneLibraryElements } from "@/components/elements/actions";
 import { RunElementInfoPopover } from "./run-element-info-popover";
 import { RunNewElementPopover } from "./run-new-element-popover";
 import { useSceneItemsContext } from "@/components/table-shell/scene-items-context";
+import { RunAudioUploads } from "./run-audio-uploads";
 import { RunAttachments } from "./run-library-attachments";
 import { LibraryList } from "./run-library-list";
 
@@ -56,6 +57,12 @@ type Props = {
    * showing a cover that has gone.
    */
   attachmentsVersion?: number;
+  /**
+   * The live-edit page's: the Audio tab's button uploads audio files, each
+   * becoming an Audio element of the story (RunAudioUploads), in place of
+   * the + that opens the new-element form. The run table leaves it out.
+   */
+  uploadsAudio?: boolean;
 };
 
 /**
@@ -97,6 +104,7 @@ export function RunLibrary({
   locked,
   onSceneCoverChange,
   attachmentsVersion = 0,
+  uploadsAudio = false,
 }: Props) {
   const { put } = useSceneItemsContext();
   const [query, setQuery] = useState("");
@@ -147,6 +155,10 @@ export function RunLibrary({
     },
   );
 
+  // Whether the tab in view has an upload button rather than a +.
+  const uploadsHere = tab === "ATTACHMENT" || (tab === "AUDIO" && uploadsAudio);
+  const uploadLabel = tab === "ATTACHMENT" ? "New attachment" : "Upload audio";
+
   return (
     // flex 1 and minH 0 down to the tab panel, which is what scrolls: each
     // level must be allowed to be shorter than its content, or the list
@@ -181,14 +193,34 @@ export function RunLibrary({
         position="relative"
       >
         {/* Six tabs do not fit a narrow panel, so the row scrolls sideways
-            rather than wrapping onto a second line. */}
-        <Tabs.List overflowX="auto" flexShrink="0">
+            rather than wrapping onto a second line. The selected tab's
+            underline hangs 1px below its tab, over the row's bottom border,
+            which is outside the scrolling area: once the row scrolls
+            sideways that 1px makes it scroll up and down too. So the bottom
+            line is drawn inside the row (a shadow over 1px of padding, the
+            same height as the border), and the underline lies within it. */}
+        <Tabs.List
+          flexShrink="0"
+          overflowX="auto"
+          overflowY="hidden"
+          pb="1px"
+          borderBottomWidth="0"
+          boxShadow="inset 0 -1px 0 0 {colors.border}"
+        >
           {RUN_LIBRARY_TABS.map(({ source, title }) => (
             <Tabs.Trigger key={source} value={source} flexShrink="0">
               {title}
             </Tabs.Trigger>
           ))}
         </Tabs.List>
+        {uploadsAudio && (
+          <RunAudioUploads
+            idStory={idStory}
+            showDropzone={tab === "AUDIO" && adding}
+            showProgress={tab === "AUDIO"}
+            onCreated={() => setCreated((count) => count + 1)}
+          />
+        )}
         {RUN_LIBRARY_TABS.map(({ source }) => (
           // Room at the foot of the list, so the floating + never covers
           // its last row once it has scrolled to the end.
@@ -253,13 +285,15 @@ export function RunLibrary({
             in the play space. With no scene there is nothing to link to,
             so the element tabs have no +. While the attachments' input is
             open the + is a close button, since pressing it again is how
-            the input goes away. */}
+            the input goes away. On the live-edit page the Audio tab's is
+            an upload too (uploadsAudio): it opens a dropzone for audio
+            files, each of which becomes an Audio element. */}
         <Box position="absolute" bottom="2" right="2">
-          {tab === "ATTACHMENT" ? (
+          {uploadsHere ? (
             <Tooltip.Root openDelay={200} positioning={{ placement: "top" }}>
               <Tooltip.Trigger asChild>
                 <IconButton
-                  aria-label={adding ? "Close" : "New attachment"}
+                  aria-label={adding ? "Close" : uploadLabel}
                   aria-expanded={adding}
                   size="md"
                   rounded="full"
@@ -271,7 +305,7 @@ export function RunLibrary({
               </Tooltip.Trigger>
               <Portal>
                 <Tooltip.Positioner>
-                  <Tooltip.Content>{adding ? "Close" : "New attachment"}</Tooltip.Content>
+                  <Tooltip.Content>{adding ? "Close" : uploadLabel}</Tooltip.Content>
                 </Tooltip.Positioner>
               </Portal>
             </Tooltip.Root>

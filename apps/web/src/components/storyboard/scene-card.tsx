@@ -22,6 +22,7 @@ import { SceneElementsPanel } from "@/components/storyboard/scene-elements-panel
 import { CoverBackdrop } from "@/components/covers/cover-backdrop";
 import { cssUrlValue } from "@/lib/stories";
 import { AttachmentPreview } from "@/components/uploads/attachment-preview";
+import { IntroBadge } from "@/components/storyboard/intro-badge";
 
 type Props = {
   idStory: number;
@@ -188,6 +189,7 @@ export function SceneCard({ idStory, scene, statusOptions, canEdit, notice, room
               <Badge size="sm" variant="solid" colorPalette="gray">
                 {status}
               </Badge>
+              <IntroBadge kind={scene.kind} />
             </HStack>
             <HStack gap="1" flexShrink="0">
               {canEdit && (

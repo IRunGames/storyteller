@@ -120,6 +120,20 @@ export type ElementFormFields = {
 };
 
 /**
+ * The name an Audio element takes from the file it was made from (the
+ * library's Audio tab's upload): the file's name without its extension, cut
+ * to the name's limit; "Audio" for a file with no name to go by.
+ */
+export function audioElementName(fileName: string | null): string {
+  const name = (fileName ?? "")
+    .replace(/\.[A-Za-z0-9]{1,5}$/, "")
+    .trim()
+    .slice(0, 200)
+    .trim();
+  return name === "" ? "Audio" : name;
+}
+
+/**
  * An element form's fields as the elements table holds them: the optional
  * text columns null when left empty, since "" is what an input posts and
  * null is what the column means by "none". The prep board's forms and the

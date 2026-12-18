@@ -23,6 +23,7 @@ import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-too
 import { WithTooltip } from "@/components/buttons/with-tooltip";
 import { StatusPills } from "@/components/status/status-search";
 import { RunNewSceneDialog } from "@/components/run/run-new-scene-dialog";
+import { IntroBadge } from "@/components/storyboard/intro-badge";
 import { DuplicateSceneButton } from "./duplicate-scene-button";
 import { plural } from "@/lib/plural";
 
@@ -205,9 +206,12 @@ export function LiveSceneSelect({ idStory, scene, sessions, statusOptions, onCho
                               </Text>
                             )}
                           </Stack>
-                          <Text textStyle="xs" fontWeight="normal" color="fg.muted" flexShrink="0">
-                            {statusLabel(row.status)}
-                          </Text>
+                          <HStack gap="2" flexShrink="0">
+                            <IntroBadge kind={row.kind} size="xs" />
+                            <Text textStyle="xs" fontWeight="normal" color="fg.muted">
+                              {statusLabel(row.status)}
+                            </Text>
+                          </HStack>
                         </HStack>
                       </Combobox.Item>
                     );
