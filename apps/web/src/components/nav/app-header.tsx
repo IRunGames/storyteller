@@ -23,6 +23,12 @@ export function AppHeader() {
       as="header"
       position="sticky"
       top="0"
+      // Held at the left, and no wider than the window, on a page that
+      // scrolls the window sideways; anywhere else the layout is the
+      // window's width and neither changes anything.
+      left="0"
+      w="100vw"
+      maxW="full"
       zIndex="sticky"
       h="16"
       px={{ base: "4", md: "10" }}

@@ -205,12 +205,25 @@ export function PrepBoard({
   const visible = PREP_COLUMNS.filter((column) => modes[column.title] !== "hidden");
 
   return (
-    <Stack flex="1" gap="4" py="6">
+    // data-scrolls-sideways: the columns run wider than the window and the
+    // page itself scrolls sideways to reach them, so the nav layout grows
+    // to the columns' width (its :has rule) and the menu bar and this
+    // page's title row hold their place at the left while it does.
+    <Stack data-scrolls-sideways flex="1" gap="4" py="6">
       {/* As on the Storyboard: the story's title as the page's heading, its
           caret opening the story's doors (StoryTitleMenu), and a pill after
           it naming the page. A hidden column's button sits on the same row,
           after the pill, and the row wraps when there are more than fit. */}
-      <HStack gap="3" px="4" wrap="wrap" align="center">
+      <HStack
+        position="sticky"
+        left="0"
+        w="100vw"
+        maxW="full"
+        gap="3"
+        px="4"
+        wrap="wrap"
+        align="center"
+      >
         <StoryTitleMenu idStory={story.idStory} title={story.title} isStoryteller={story.isOwner} />
         <Badge variant="solid" colorPalette="blue" flexShrink="0">
           Library (Game Prep)
@@ -234,13 +247,10 @@ export function PrepBoard({
         )}
       </HStack>
 
-      {/* The columns keep their width and overflow sideways, and each one
-          runs as tall as its rows, so the page scrolls down past them. */}
-      {/* Positioned, so the columns' visually hidden labels, which are
-          absolutely placed, scroll with the board. Left to the page, each
-          kept its place across the full width of the columns and gave the
-          window a sideways scrollbar of its own. */}
-      <Flex position="relative" flex="1" overflowX="auto" align="stretch">
+      {/* The columns keep their width, so the page scrolls sideways across
+          them, and each one runs as tall as its rows, so it scrolls down
+          past them too: one scrollbar each way, both the window's. */}
+      <Flex flex="1" align="stretch">
         {visible.map((column, index) => {
           const mode = modes[column.title] as Exclude<PrepColumnMode, "hidden">;
           return (

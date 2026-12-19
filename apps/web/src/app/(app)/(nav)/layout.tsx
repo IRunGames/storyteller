@@ -22,7 +22,15 @@ export default async function NavLayout({ children }: { children: React.ReactNod
   if (user.isAnonymous) redirect("/signup");
 
   return (
-    <Flex direction="column" minH="100vh">
+    // A page whose content is wider than the window and scrolls the window
+    // sideways (data-scrolls-sideways, the library board) widens this box
+    // to its content, so the menu bar has room to hold its place at the
+    // left (app-header.tsx). Every other page leaves it at the window's width.
+    <Flex
+      direction="column"
+      minH="100vh"
+      css={{ "&:has([data-scrolls-sideways])": { minWidth: "min-content" } }}
+    >
       <AppHeader />
       {children}
     </Flex>
