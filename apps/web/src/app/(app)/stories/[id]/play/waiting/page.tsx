@@ -4,6 +4,7 @@ import { parseRouteId } from "@/lib/route-ids";
 import { isUnplayable, pickWaitingBackground } from "@/lib/play";
 import { WaitingRoom } from "@/components/play/waiting-room";
 import { sa_listStorySessions } from "@/components/stories/actions";
+import { sa_listStoryResources } from "@/components/uploads/actions";
 import { sa_getPlayStory, sa_waitForSession } from "@/components/play/actions";
 
 // Where a player waits for the storyteller to open the table.
@@ -29,9 +30,10 @@ export default async function WaitingRoomPage({ params }: { params: Promise<{ id
 
   // Put in the room as the page renders, so the count includes the caller on the
   // first paint rather than after the room's first heartbeat.
-  const [initial, sessions] = await Promise.all([
+  const [initial, sessions, resources] = await Promise.all([
     sa_waitForSession(story.idStory),
     sa_listStorySessions(story.idStory, 0),
+    sa_listStoryResources(story.idStory),
   ]);
   if (!initial) notFound();
 
@@ -40,6 +42,7 @@ export default async function WaitingRoomPage({ params }: { params: Promise<{ id
       story={story}
       initial={initial}
       sessions={sessions}
+      resources={resources}
       background={pickWaitingBackground()}
     />
   );

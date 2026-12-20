@@ -1,21 +1,9 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  Box,
-  Button,
-  ClientOnly,
-  Heading,
-  HStack,
-  IconButton,
-  Portal,
-  Skeleton,
-  Stack,
-  Text,
-  Tooltip,
-} from "@chakra-ui/react";
-import { ChevronDown, ChevronUp, Clock, LogOut, Users } from "lucide-react";
+import { Box, Button, ClientOnly, Heading, HStack, Skeleton, Stack, Text } from "@chakra-ui/react";
+import { Clock, LogOut, Users } from "lucide-react";
 import {
   formatWaited,
   formatWaitingCount,
@@ -23,6 +11,7 @@ import {
   type PlayStory,
   type WaitingRoomState,
 } from "@/lib/play";
+import type { StoryResource } from "@/lib/attachments";
 import type { StorySession } from "@/lib/stories";
 import { sa_leaveAsGuest, sa_leaveWaitingRoom, sa_waitForSession } from "@/components/play/actions";
 import { useUser } from "@/components/auth/user-provider";
@@ -30,6 +19,8 @@ import { StorySessions } from "@/components/stories/story-sessions";
 import { LeaveWaitingRoomDialog } from "./leave-waiting-room-dialog";
 import { PlayCover } from "./play-cover";
 import { useLeaveGuard } from "./use-leave-guard";
+import { WaitingResources } from "./waiting-resources";
+import { WaitingSection } from "./waiting-section";
 
 type Props = {
   story: Pick<PlayStory, "idStory" | "title">;
@@ -37,6 +28,11 @@ type Props = {
   initial: WaitingRoomState;
   /** The first page of the story's sessions, loaded by the page. */
   sessions: StorySession[];
+  /**
+   * The story's resources the caller may open, loaded by the page: those the
+   * storyteller shares with the players.
+   */
+  resources: StoryResource[];
   /**
    * The picture behind the room, one of WAITING_BACKGROUNDS, picked by the
    * page on the server so the server and the browser draw the same one.
@@ -54,7 +50,9 @@ type Props = {
  * Where a player waits when they come to the table before the storyteller
  * has opened a session: one of the waiting room's pictures behind, how many
  * are waiting and
- * for how long, and the sessions so far to read through meanwhile.
+ * for how long, and, to look through meanwhile, the sessions so far and
+ * below them the resources the storyteller shares with the players
+ * (WaitingResources), each a section that folds away (WaitingSection).
  *
  * The page keeps a heartbeat going while it is open. Each beat keeps the
  * caller's session_players row WAITING, brings back the count, and says
@@ -71,7 +69,7 @@ type Props = {
  * such as the back button, still deletes the row as the room unmounts. Going to the table does not: sa_joinSession attaches
  * the waiting row to the session there.
  */
-export function WaitingRoom({ story, initial, sessions, background, tableHref }: Props) {
+export function WaitingRoom({ story, initial, sessions, resources, background, tableHref }: Props) {
   const router = useRouter();
   // Read through a ref by the heartbeat, so the effect below runs once per
   // story rather than again whenever the router object changes: its cleanup
@@ -89,10 +87,6 @@ export function WaitingRoom({ story, initial, sessions, background, tableHref }:
   const staying = useRef(true);
   const [pendingLeave, setPendingLeave] = useState<URL | null>(null);
   const [isLeaving, setLeaving] = useState(false);
-  // The sessions so far start open, as they always showed; the chevron folds
-  // them away to leave more of the picture.
-  const sessionsId = useId();
-  const [showSessions, setShowSessions] = useState(true);
 
   const user = useUser();
 
@@ -218,45 +212,10 @@ export function WaitingRoom({ story, initial, sessions, background, tableHref }:
             </Button>
           </HStack>
 
-          <Stack as="section" aria-labelledby="waiting-sessions-heading" gap="3">
-            <HStack gap="2" align="center">
-              <Heading id="waiting-sessions-heading" as="h2" size="md">
-                Sessions so far
-              </Heading>
-              <Tooltip.Root openDelay={200} positioning={{ placement: "top" }}>
-                <Tooltip.Trigger asChild>
-                  {/* A disclosure, as the story page's Attachments chevron
-                      is: aria-expanded and aria-controls, a name that stays
-                      the same either way, and the chevron pointing the way
-                      the list will move. */}
-                  <IconButton
-                    aria-label="Show sessions so far"
-                    aria-expanded={showSessions}
-                    aria-controls={sessionsId}
-                    variant="ghost"
-                    size="sm"
-                    rounded="full"
-                    onClick={() => setShowSessions((open) => !open)}
-                  >
-                    {showSessions ? <ChevronUp /> : <ChevronDown />}
-                  </IconButton>
-                </Tooltip.Trigger>
-                <Portal>
-                  <Tooltip.Positioner>
-                    <Tooltip.Content>
-                      {showSessions ? "Hide sessions so far" : "Show sessions so far"}
-                    </Tooltip.Content>
-                  </Tooltip.Positioner>
-                </Portal>
-              </Tooltip.Root>
-            </HStack>
-            {/* Hidden rather than unmounted, so folding the list away and
-                back keeps the pages already loaded instead of fetching them
-                again. */}
-            <Box id={sessionsId} hidden={!showSessions}>
-              <StorySessions idStory={idStory} initial={sessions} showTitles />
-            </Box>
-          </Stack>
+          <WaitingSection title="Sessions so far" what="sessions so far">
+            <StorySessions idStory={idStory} initial={sessions} showTitles />
+          </WaitingSection>
+          <WaitingResources idStory={idStory} initial={resources} />
         </Stack>
       </Box>
       <LeaveWaitingRoomDialog

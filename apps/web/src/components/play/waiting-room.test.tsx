@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/render";
 import { UserProvider } from "@/components/auth/user-provider";
 import type { CurrentUser } from "@/lib/current-user";
+import type { StoryResource } from "@/lib/attachments";
 import type { WaitingRoomState } from "@/lib/play";
 import type { StorySession } from "@/lib/stories";
 import { currentUser, mockHeader, mockNavigation, mockRouter } from "@/test/mocks";
@@ -28,6 +29,18 @@ const sessions: StorySession[] = [
     startedAt: new Date("2026-09-01T19:00:00Z"),
     length: 180,
     playerCount: 2,
+  },
+];
+
+const resources: StoryResource[] = [
+  {
+    idAttachment: 1,
+    name: "Rules.pdf",
+    url: "https://x.test/rules.pdf",
+    previewUrl: null,
+    isPdf: true,
+    isAudio: false,
+    sharedWithPlayers: true,
   },
 ];
 
@@ -61,6 +74,10 @@ describe("WaitingRoom", () => {
     mock.module("@/components/status/actions", {
       namedExports: { sa_listStatusOptions: mock.fn(async () => []), sa_setRowStatus: mock.fn() },
     });
+    // The Resources section reads its list again as it unfolds.
+    mock.module("@/components/uploads/actions", {
+      namedExports: { sa_listStoryResources: mock.fn(async () => []) },
+    });
     mock.module("@/components/play/actions", {
       namedExports: { sa_waitForSession, sa_leaveWaitingRoom, sa_leaveAsGuest },
     });
@@ -87,6 +104,7 @@ describe("WaitingRoom", () => {
             story={{ idStory: 7, title: "Kildealg" }}
             initial={initial}
             sessions={sessions}
+            resources={resources}
             background="/images/f_waiting.webp"
           />
         </UserPreferencesProvider>
@@ -132,6 +150,24 @@ describe("WaitingRoom", () => {
 
     await actor.click(toggle);
     expect(within(section).getByText(/The Drowned Gate/)).toBeVisible();
+  });
+
+  it("lists the story's shared resources below the sessions, opened without leaving the room", async () => {
+    const actor = userEvent.setup();
+    render();
+
+    const sessionsSection = screen.getByRole("region", { name: "Sessions so far" });
+    const section = screen.getByRole("region", { name: "Resources" });
+    expect(
+      sessionsSection.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // A new tab, so the leave guard does not ask.
+    const link = within(section).getByRole("link", { name: "Rules.pdf" });
+    link.addEventListener("click", (event) => event.preventDefault());
+    await actor.click(link);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(sa_leaveWaitingRoom.mock.callCount()).toBe(0);
   });
 
   it("keeps its place with a heartbeat and leaves on unmount", async () => {
