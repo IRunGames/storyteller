@@ -166,6 +166,20 @@ describeWithDb("live scene actions", { email: TEST_USER_EMAIL }, (suite) => {
     expect((await sceneRow()).idStorySession).toBeNull();
   });
 
+  it("reads the sitting a scene is part of with the story's sittings, and nothing for a scene that is not the story's", async () => {
+    await actions.sa_setLiveSceneSession(mine, scene, second);
+    try {
+      const read = await actions.sa_getLiveSceneSession(mine, scene);
+      expect(read?.idStorySession).toBe(second);
+      expect(read?.sessions.map((session) => session.idStorySession)).toEqual(
+        expect.arrayContaining([first, second]),
+      );
+      expect(await actions.sa_getLiveSceneSession(mine + 1_000_000, scene)).toBeNull();
+    } finally {
+      await actions.sa_setLiveSceneSession(mine, scene, null);
+    }
+  });
+
   it("refuses an introduction a sitting that already has one", async () => {
     const [other] = await db
       .insert(tables.storyScenes)

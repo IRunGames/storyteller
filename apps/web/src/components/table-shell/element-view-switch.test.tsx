@@ -90,4 +90,26 @@ describe("ElementViewSwitch", () => {
     const marked = screen.getAllByRole("radio").filter((radio) => radio.dataset.suggested);
     expect(marked.map((radio) => radio.getAttribute("aria-label"))).toEqual(["Pills"]);
   });
+
+  it("on a narrow window, puts the card sizes in a menu behind a chevron", async () => {
+    const u = userEvent.setup();
+    // The window reports itself narrower than any width asked about.
+    const matchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      ...matchMedia(query),
+      matches: true,
+    })) as typeof window.matchMedia;
+    try {
+      draw("CARD", "MEDIUM");
+      expect(sizes()).toBeNull();
+
+      await u.click(screen.getByRole("button", { name: "Card size: Medium" }));
+      const large = await screen.findByRole("menuitemradio", { name: "Large" });
+      expect(screen.getByRole("menuitemradio", { name: "Medium" })).toBeChecked();
+      await u.click(large);
+      expect(onChange.mock.calls.at(-1)?.arguments).toEqual(["CARD", "LARGE"]);
+    } finally {
+      window.matchMedia = matchMedia;
+    }
+  });
 });

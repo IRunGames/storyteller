@@ -204,17 +204,18 @@ describe("AppHeader", () => {
     ]);
   });
 
-  // The tables' header hands NavActions its toggles. jsdom applies no media
+  // The tables' header hands the drawer its toggles. jsdom applies no media
   // queries, so the drawer's folded section is in the document here whatever
   // the width; what is checked is its order and the names.
   it("lists a page's buttons with their names, a separator, then the user's buttons in the drawer", async () => {
     const u = userEvent.setup();
-    const { NavActions } = await import("./nav-actions");
+    const { NavDrawer } = await import("./nav-drawer");
     const { PlayPanelToggle } = await import("@/components/play/play-panel-toggle");
     renderWithProviders(
       <UserProvider user={user}>
         <UserPreferencesProvider preferences={{}}>
-          <NavActions
+          <NavDrawer
+            pathname="/play"
             foldBelow="sm"
             menu={
               <PlayPanelToggle label="Chat" controls="chat" isOpen={false} onToggle={() => {}}>

@@ -412,7 +412,13 @@ describe("RunTable", () => {
     });
     // RunSceneSelect's New scene dialog can also write the live-edit page's
     // kind of scene; this table never asks it to.
-    mock.module("@/components/live/actions", { namedExports: { sa_createLiveScene: mock.fn() } });
+    mock.module("@/components/live/actions", {
+      namedExports: {
+        sa_createLiveScene: mock.fn(),
+        sa_getLiveSceneSession: async () => null,
+        sa_setLiveSceneSession: mock.fn(),
+      },
+    });
     mock.module("@/components/run/actions", {
       namedExports: {
         sa_listRunScenes: async () => [],
@@ -917,13 +923,16 @@ describe("RunTable", () => {
     renderTable({}, kildealg, { scene, tags: ["elements", "scene"], coverUrl: null, inPlay });
     await settle();
     const space = screen.getByRole("region", { name: "Play space" });
-    // The scene selector and its status sit in the header, after the session.
+    // The scene selector sits in the header, after the session; the scene's
+    // status is in the play space, after its title.
     const header = screen.getByRole("banner");
-    const selector = within(header).getByRole("button", {
-      name: "Scene: Strangers in the morning",
-    });
-    const chip = within(header).getByRole("button", { name: "Active" });
-    expect(selector.compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      within(header).getByRole("button", { name: "Scene: Strangers in the morning" }),
+    ).toBeInTheDocument();
+    expect(within(header).queryByRole("button", { name: "Active" })).toBeNull();
+    const chip = within(space).getByRole("button", { name: "Active" });
+    const heading = within(space).getByRole("heading", { name: "Strangers in the morning" });
+    expect(heading.compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The scene's title stands in the play space, before its stacks; the
     // region's own heading stands aside for the eye and stays for a screen
     // reader.
@@ -1186,10 +1195,10 @@ describe("RunTable", () => {
       },
     ];
     renderTable({}, kildealg, { scene, tags: ["scene"], coverUrl: null, inPlay });
-    const header = screen.getByRole("banner");
+    const space = screen.getByRole("region", { name: "Play space" });
     expect(screen.queryByTestId("scene-complete-overlay")).not.toBeInTheDocument();
 
-    const chip = within(header).getByRole("button", { name: "Active" });
+    const chip = within(space).getByRole("button", { name: "Active" });
     await u.hover(chip);
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Set scene status");
     await u.click(chip);
@@ -1225,7 +1234,9 @@ describe("RunTable", () => {
     expect(screen.queryByRole("button", { name: "Manage stacks" })).not.toBeInTheDocument();
 
     // Still a menu on a complete scene, but leaving complete asks first.
-    const chip = within(screen.getByRole("banner")).getByRole("button", { name: "Complete" });
+    const chip = within(screen.getByRole("region", { name: "Play space" })).getByRole("button", {
+      name: "Complete",
+    });
     await u.click(chip);
     await choose(u, await screen.findByRole("menuitem", { name: "Active" }));
     let ask = await screen.findByRole("dialog", { name: "Resume this scene?" });
@@ -1644,12 +1655,11 @@ describe("RunTable", () => {
       act(() => fakes.loadMetadata(60));
       expect(fakes.element(RAIN).paused).toBe(false);
 
-      const header = screen.getByRole("banner");
-      await u.click(within(header).getByRole("button", { name: "Active" }));
+      await u.click(within(space).getByRole("button", { name: "Active" }));
       await choose(u, await screen.findByRole("menuitem", { name: "Complete" }));
       const ask = await screen.findByRole("dialog", { name: "Complete this scene?" });
       await u.click(within(ask).getByRole("button", { name: "Complete scene" }));
-      await within(header).findByRole("button", { name: "Complete" });
+      await within(space).findByRole("button", { name: "Complete" });
 
       expect(fakes.elements.every((element) => element.paused)).toBe(true);
       expect(within(space).getByRole("button", { name: "Play" })).toBeInTheDocument();

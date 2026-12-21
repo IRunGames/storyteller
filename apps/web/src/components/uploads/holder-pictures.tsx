@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Grid, Heading, HStack, Stack, Text } from "@chakra-ui/react";
-import { Plus } from "lucide-react";
+import { Plus, Upload } from "lucide-react";
 import {
   ATTACH_HOLDER_NOUNS,
   isAudio,
@@ -47,6 +47,14 @@ export type HolderPicturesProps = {
    * the players.
    */
   canAnnotate?: boolean;
+  /**
+   * How the pictures are laid out. "areas", everywhere but the scene
+   * builder: the cover in an area of its own and the rest under it, behind
+   * a +. "grid", the scene builder's scene panel: every picture as a card
+   * in one grid, the cover first and told apart by its lit Cover button
+   * alone, behind an upload button that closes what it opened.
+   */
+  layout?: "areas" | "grid";
 };
 
 /**
@@ -83,7 +91,9 @@ export function HolderPictures({
   headingLevel = 3,
   card = false,
   canAnnotate = false,
+  layout = "areas",
 }: HolderPicturesProps) {
+  const isGrid = layout === "grid";
   const noun = ATTACH_HOLDER_NOUNS[holder.kind];
   const [picturesKey, setPicturesKey] = useState(0);
   const [isAdding, setIsAdding] = useState(false);
@@ -107,12 +117,12 @@ export function HolderPictures({
 
   const add = (
     <IconButtonWithTooltip
-      label="Add a picture"
+      label={isGrid ? "Upload a picture" : "Add a picture"}
       expanded={isAdding}
-      closesWhenExpanded={card}
+      closesWhenExpanded={card || isGrid}
       onClick={() => setIsAdding((open) => !open)}
     >
-      <Plus />
+      {isGrid ? <Upload /> : <Plus />}
     </IconButtonWithTooltip>
   );
 
@@ -135,6 +145,7 @@ export function HolderPictures({
             view={view}
             noun={noun}
             canAnnotate={canAnnotate}
+            layout={layout}
             onCoverChange={(url) => {
               onCoverChange?.(url);
               onPicturesChange?.();
@@ -180,17 +191,19 @@ export function HolderPictures({
   );
 }
 
-/** The two areas: the cover, and every other picture. */
+/** The two areas: the cover, and every other picture; or, as a grid, all of them in one. */
 function Areas({
   view,
   noun,
   canAnnotate,
+  layout,
   onCoverChange,
   onDetach,
 }: {
   view: AttachmentRowsView;
   noun: string;
   canAnnotate: boolean;
+  layout: "areas" | "grid";
   onCoverChange?: (url: string | null) => void;
   /** The card's trashcan: the picture leaves the holder. */
   onDetach: (row: Attachment) => void;
@@ -225,6 +238,28 @@ function Areas({
         }
         onPictureChange={view.setPicture}
       />
+    );
+  }
+
+  if (layout === "grid") {
+    if (pictures.length === 0) {
+      return view.hasLoaded ? (
+        <Text textStyle="sm" color="fg.muted">
+          No pictures yet.
+        </Text>
+      ) : null;
+    }
+    return (
+      <Grid
+        role="list"
+        aria-label="Pictures"
+        w="full"
+        gap="3"
+        templateColumns="repeat(auto-fill, minmax(13rem, 1fr))"
+      >
+        {cover && card(cover)}
+        {others.map(card)}
+      </Grid>
     );
   }
 

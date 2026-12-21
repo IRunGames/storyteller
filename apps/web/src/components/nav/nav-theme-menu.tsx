@@ -17,6 +17,7 @@ import {
   WaveIcon,
   WreathIcon,
 } from "./icons";
+import { NAV_ICON_BUTTON } from "@/components/nav/nav-drawer-context";
 
 // The button shows the icon of the theme in force, and each menu item shows
 // its own beside its name. The pumpkin, berry, sprig, wave, flame, snowman
@@ -57,12 +58,12 @@ export function NavThemeMenu() {
   return (
     // The resolved theme is unknown during SSR, so the icon can only be
     // chosen on the client — same reason ColorModeButton does this.
-    <ClientOnly fallback={<Skeleton boxSize="11" rounded="10px" />}>
+    <ClientOnly fallback={<Skeleton {...NAV_ICON_BUTTON} rounded="10px" />}>
       <Menu.Root positioning={{ placement: "bottom-end" }} ids={{ trigger: triggerId }}>
         <IconButtonWithTooltip
           label="Choose theme"
           tooltip="Set your theme"
-          boxSize="11"
+          {...NAV_ICON_BUTTON}
           rounded="10px"
           color="nav.icon"
           menuTrigger={triggerId}

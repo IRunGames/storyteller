@@ -8,6 +8,7 @@ import { UserTypeVisibility } from "@/components/auth/user-type-visibility";
 import { USER_TYPES } from "@/lib/user-types";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
 import { ADMIN_ITEMS } from "./nav-items";
+import { NAV_ICON_BUTTON } from "@/components/nav/nav-drawer-context";
 
 /**
  * Only an administrator's: showAbove is strict and a smaller id is more
@@ -32,7 +33,7 @@ export function NavAdminMenu() {
         <IconButtonWithTooltip
           label="Admin tools"
           tooltip="Admin"
-          boxSize="11"
+          {...NAV_ICON_BUTTON}
           rounded="10px"
           color="nav.icon"
           menuTrigger={triggerId}

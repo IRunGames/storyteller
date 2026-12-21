@@ -98,7 +98,7 @@ describe("HolderPictures, for an element", () => {
 
   afterEach(() => cleanup());
 
-  function render(card = false) {
+  function render(card = false, layout?: "areas" | "grid") {
     return renderWithProviders(
       <UserProvider user={user}>
         <HolderPictures
@@ -106,6 +106,7 @@ describe("HolderPictures, for an element", () => {
           holder={{ kind: "ELEMENT", idExternal: ELEMENT_ID }}
           headingLevel={2}
           card={card}
+          layout={layout}
           canAnnotate
         />
       </UserProvider>,
@@ -121,6 +122,23 @@ describe("HolderPictures, for an element", () => {
     ).toBeInTheDocument();
     expect(sa_listAttachments.mock.calls[0].arguments).toEqual(["ELEMENT", ELEMENT_ID]);
     expect(screen.getByText(/Press Cover on the one the element shows/)).toBeInTheDocument();
+  });
+
+  it("as a grid, lists every picture in one list, the cover first, behind an upload button", async () => {
+    const u = userEvent.setup();
+    render(false, "grid");
+    const list = await screen.findByRole("list", { name: "Pictures" });
+    const cards = await within(list).findAllByRole("listitem");
+    expect(cards).toHaveLength(2);
+    expect(within(cards[0]).getByText("map.png")).toBeInTheDocument();
+    expect(within(cards[1]).getByText("sketch.png")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Cover" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Other pictures" })).toBeNull();
+
+    const upload = screen.getByRole("button", { name: "Upload a picture" });
+    expect(upload).toHaveAttribute("aria-expanded", "false");
+    await u.click(upload);
+    expect(screen.getByRole("button", { expanded: true })).toBeInTheDocument();
   });
 
   it("offers an uploaded picture's annotation controls, as it stands", async () => {

@@ -2,8 +2,10 @@
 
 import type { ReactNode } from "react";
 import NextLink from "next/link";
+import { usePathname } from "next/navigation";
 import { Box, Grid, Heading, HStack, Link, Text } from "@chakra-ui/react";
 import { NavActions } from "@/components/nav/nav-actions";
+import { NavDrawer } from "@/components/nav/nav-drawer";
 
 type Props = {
   /** The story being played, shown after the app's name. */
@@ -29,16 +31,23 @@ type Props = {
   /**
    * What leads the right-hand group, before the user's buttons: the players'
    * table puts its speaker here (AudioSymbol). It stays in the header below
-   * sm, beside the hamburger, rather than folding into the drawer.
+   * sm rather than folding into the drawer.
    */
   end?: ReactNode;
   /**
    * Below sm, move the middle into the hamburger's drawer as well, its
    * buttons drawn with their names. For the tables, whose toggles a phone has
    * no room for beside the title. The user's buttons fold into the drawer
-   * below sm on every one of these headers (NavActions).
+   * below md on every header (NavActions).
    */
   centerInMenu?: boolean;
+  /**
+   * The middle is one small button (the run table's Panels, once its
+   * toggles are folded away), so there is nothing to centre: the left side
+   * takes every bit of the row the other two leave, at every width, rather
+   * than half of it.
+   */
+  leftTakesRest?: boolean;
 };
 
 // The header every /stories/[id]/play and /stories/[id]/run screen draws in
@@ -52,8 +61,9 @@ type Props = {
 // the left column wide and run under the toggles in the middle. At zero
 // minimum the left side gives way instead, its items truncating in turn.
 //
-// Below sm the right column is only as wide as what is in it, the hamburger
-// alone once the user's buttons fold into the drawer, so the title and
+// Below sm the right column is only as wide as what is in it, nothing at
+// all once the user's buttons fold into the drawer (the hamburger is at
+// the left, before the app's name), so the title and
 // session have the rest of the row rather than half of it. Nothing needs
 // centring there: the tables' toggles are in the drawer too. The gap is
 // smaller as well, since an empty middle column still has one on each side.
@@ -69,14 +79,17 @@ export function PlayHeader({
   afterSession,
   end,
   centerInMenu = false,
+  leftTakesRest = false,
 }: Props) {
+  const pathname = usePathname();
   return (
     <Grid
       as="header"
-      templateColumns={{
-        base: "minmax(0, 1fr) auto auto",
-        sm: "minmax(0, 1fr) auto minmax(0, 1fr)",
-      }}
+      templateColumns={
+        leftTakesRest
+          ? "minmax(0, 1fr) auto auto"
+          : { base: "minmax(0, 1fr) auto auto", sm: "minmax(0, 1fr) auto minmax(0, 1fr)" }
+      }
       alignItems="center"
       gap={{ base: "2", sm: "4" }}
       minH="16"
@@ -95,6 +108,9 @@ export function PlayHeader({
           rings off, as it did the story resources button's once its menu
           closed and focus came back to it. */}
       <HStack gap="2" minW="0" w="full" overflow="hidden" py="1">
+        {/* The hamburger, below md, outside the app's name. Below sm its
+            drawer lists the middle's buttons too, where the table asks. */}
+        <NavDrawer pathname={pathname} foldBelow="sm" menu={centerInMenu ? center : undefined} />
         <Heading size="lg" flexShrink="0">
           <Link asChild>
             <NextLink href="/home">Storyteller</NextLink>
@@ -155,7 +171,7 @@ export function PlayHeader({
           into the middle column and sit beside the title. */}
       <HStack gridColumn="3" justifySelf="end" gap="1">
         {end}
-        <NavActions foldBelow="sm" menu={centerInMenu ? center : undefined} />
+        <NavActions />
       </HStack>
     </Grid>
   );

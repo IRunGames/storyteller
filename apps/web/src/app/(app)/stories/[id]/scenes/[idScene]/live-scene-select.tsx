@@ -111,15 +111,16 @@ export function LiveSceneSelect({ idStory, scene, sessions, statusOptions, onCho
 
   return (
     <>
-      {/* One line, wrapping onto a second only where the header is too narrow. */}
-      <HStack gap="2" justify="center" wrap="wrap" py="1">
-        <StatusPills
-          label="Scenes"
-          options={statusOptions}
-          value={statuses}
-          onChange={setStatuses}
-        />
-        <HStack gap="1">
+      {/* Two rows: what narrows the list (the status pills and the sessions)
+          above the selector it narrows, with New and Duplicate beside it. */}
+      <Stack gap="1" align="center" py="1">
+        <HStack gap="2">
+          <StatusPills
+            label="Scenes"
+            options={statusOptions}
+            value={statuses}
+            onChange={setStatuses}
+          />
           <Menu.Root
             ids={{ trigger: sessionsTriggerId }}
             closeOnSelect={false}
@@ -162,7 +163,8 @@ export function LiveSceneSelect({ idStory, scene, sessions, statusOptions, onCho
               </Menu.Positioner>
             </Portal>
           </Menu.Root>
-
+        </HStack>
+        <HStack gap="1">
           <Combobox.Root
             collection={collection}
             size="xs"
@@ -226,7 +228,7 @@ export function LiveSceneSelect({ idStory, scene, sessions, statusOptions, onCho
           </IconButtonWithTooltip>
           <DuplicateSceneButton idStory={idStory} scene={scene} onDuplicated={onChoose} />
         </HStack>
-      </HStack>
+      </Stack>
 
       <RunNewSceneDialog
         idStory={idStory}

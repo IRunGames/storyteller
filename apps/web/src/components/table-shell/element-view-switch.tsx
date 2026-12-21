@@ -1,10 +1,11 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { Box, HStack } from "@chakra-ui/react";
-import { Monitor, RectangleVertical, Rows3 } from "lucide-react";
+import { useId, type ReactNode } from "react";
+import { Box, HStack, Menu, Portal } from "@chakra-ui/react";
+import { ChevronDown, Monitor, RectangleVertical, Rows3 } from "lucide-react";
 import { CARD_SIZES, type CardSize, type ElementView, type PlayerView } from "@/lib/element-view";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
+import { useNarrowerThan } from "@/hooks/use-narrower-than";
 import { glass } from "@/theme";
 
 const VIEWS: Record<PlayerView, { label: string; icon: ReactNode }> = {
@@ -19,6 +20,10 @@ const SIZES: Record<CardSize, { label: string; letter: string }> = {
   LARGE: { label: "Large", letter: "L" },
   XLARGE: { label: "Extra large", letter: "XL" },
 };
+
+// Chakra's lg: at md and below the four sizes have no room beside the
+// views, and go behind a chevron.
+const SIZES_FOLD_REM = 64;
 
 type Props = {
   /** The views offered, in order: the storyteller's two, or a player's three. */
@@ -48,9 +53,15 @@ type Props = {
  * radiogroup, the checked one solid (docs/standards.md). On the panel
  * colour, part see-through, as the scene's title is, since it sits over the
  * cover.
+ *
+ * On a window narrower than 64rem the sizes are not laid out in a row: a
+ * chevron after the views opens them as a menu, the one in use checked, so
+ * the switch stays the width of its views.
  */
 export function ElementViewSwitch({ views, value, size, suggested, onChange }: Props) {
   const suggestedSize = suggested?.view === "CARD" ? suggested.size : null;
+  const sizesFolded = useNarrowerThan(SIZES_FOLD_REM);
+  const sizesTriggerId = useId();
 
   return (
     <HStack gap="1" flexShrink="0" rounded="full" css={glass} p="0.5">
@@ -75,7 +86,37 @@ export function ElementViewSwitch({ views, value, size, suggested, onChange }: P
           );
         })}
       </HStack>
-      {value === "CARD" && (
+      {value === "CARD" && sizesFolded && (
+        <Menu.Root positioning={{ placement: "bottom-end" }} ids={{ trigger: sizesTriggerId }}>
+          <IconButtonWithTooltip
+            label={`Card size: ${SIZES[size].label}`}
+            tooltip="Card size"
+            variant="ghost"
+            menuTrigger={sizesTriggerId}
+          >
+            <ChevronDown />
+          </IconButtonWithTooltip>
+          <Portal>
+            <Menu.Positioner>
+              <Menu.Content>
+                <Menu.RadioItemGroup
+                  value={size}
+                  onValueChange={(details) => onChange("CARD", details.value as CardSize)}
+                >
+                  {CARD_SIZES.map((one) => (
+                    <Menu.RadioItem key={one} value={one}>
+                      <Menu.ItemIndicator />
+                      {SIZES[one].label}
+                      {suggestedSize === one && ", the storyteller's choice"}
+                    </Menu.RadioItem>
+                  ))}
+                </Menu.RadioItemGroup>
+              </Menu.Content>
+            </Menu.Positioner>
+          </Portal>
+        </Menu.Root>
+      )}
+      {value === "CARD" && !sizesFolded && (
         <HStack role="radiogroup" aria-label="Card size" gap="0">
           {CARD_SIZES.map((one) => {
             const isSuggested = suggestedSize === one;

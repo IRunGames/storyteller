@@ -201,6 +201,7 @@ describe("LiveTable", () => {
     mock.module("@/components/live/actions", {
       namedExports: {
         sa_createLiveScene,
+        sa_getLiveSceneSession: async () => null,
         sa_setLiveSceneSession,
         sa_setLiveSceneText,
         sa_searchLiveScenes,
@@ -272,7 +273,8 @@ describe("LiveTable", () => {
     expect(headerChips).toHaveLength(0);
   });
 
-  it("sets the sitting the scene was played in from the header's session select, none included", async () => {
+  // Skipped while the header's session select is switched off (live-table.tsx).
+  it.skip("sets the sitting the scene was played in from the header's session select, none included", async () => {
     const u = userEvent.setup();
     renderTable();
 
@@ -289,7 +291,8 @@ describe("LiveTable", () => {
     expect(select).toHaveValue("");
   });
 
-  it("does not offer Not played yet for a complete scene", async () => {
+  // Skipped while the header's session select is switched off (live-table.tsx).
+  it.skip("does not offer Not played yet for a complete scene", async () => {
     renderTable({ ...scene, status: "COMPLETE" });
     await settle();
 
@@ -297,7 +300,8 @@ describe("LiveTable", () => {
     expect(within(select).getByRole("option", { name: "Not played yet" })).toBeDisabled();
   });
 
-  it("puts the session back and says why when the select is refused", async () => {
+  // Skipped while the header's session select is switched off (live-table.tsx).
+  it.skip("puts the session back and says why when the select is refused", async () => {
     const u = userEvent.setup();
     sa_setLiveSceneSession.mock.mockImplementationOnce(async () => ({
       ok: false as const,
@@ -319,10 +323,12 @@ describe("LiveTable", () => {
     await u.click(within(space).getByRole("button", { name: scene.title }));
     const panel = await screen.findByRole("dialog", { name: scene.title });
     expect(within(panel).getByText("The players can edit this box too.")).toBeInTheDocument();
-    // The scene's pictures under the fields, the cover in an area of its own.
+    // The scene's pictures under the fields, in one grid behind an upload
+    // button: no area apart for the cover.
     expect(within(panel).getByRole("heading", { name: "Pictures" })).toBeInTheDocument();
-    expect(within(panel).getByRole("region", { name: "Cover" })).toBeInTheDocument();
-    expect(within(panel).getByRole("region", { name: "Other pictures" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Upload a picture" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("region", { name: "Cover" })).toBeNull();
+    expect(within(panel).queryByRole("region", { name: "Other pictures" })).toBeNull();
 
     const title = within(panel).getByRole("textbox", { name: /Title/ });
     expect(title).toHaveValue(scene.title);

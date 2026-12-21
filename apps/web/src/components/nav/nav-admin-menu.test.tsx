@@ -36,10 +36,7 @@ describe("NavAdminMenu", () => {
       "href",
       "/admin/systems",
     );
-    expect(screen.getByRole("menuitem", { name: "Decks" })).toHaveAttribute(
-      "href",
-      "/admin/decks",
-    );
+    expect(screen.getByRole("menuitem", { name: "Decks" })).toHaveAttribute("href", "/admin/decks");
     expect(screen.getByRole("menuitem", { name: "News" })).toHaveAttribute("href", "/admin/news");
   });
 

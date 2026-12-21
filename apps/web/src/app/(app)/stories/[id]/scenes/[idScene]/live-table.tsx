@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Box, Grid, HStack, Text } from "@chakra-ui/react";
+import { Badge, Box, Grid, HStack, Stack, Text } from "@chakra-ui/react";
 import { Image as ImageIcon } from "lucide-react";
 import type { SceneItem } from "@/lib/scene-elements";
 import type { RunScene } from "@/lib/run";
@@ -29,13 +29,20 @@ import { SceneCompleteOverlay } from "@/components/table-shell/scene-state-overl
 import { StoryTitleMenu } from "@/components/stories/story-title-menu";
 import { SceneTextPopover } from "@/components/play/scene-text-popover";
 import { StatusPill } from "@/components/status/status-pill";
+import { SceneSessionSelect } from "@/components/live/scene-session-select";
+import { HeaderFold } from "@/components/play/header-fold";
+import { useNarrowerThan } from "@/hooks/use-narrower-than";
 import { LiveSceneSelect } from "./live-scene-select";
-import { LiveSessionSelect } from "./live-session-select";
+// import { LiveSessionSelect } from "./live-session-select";
 import { SceneIntroSwitch } from "./scene-intro-switch";
 import { SceneCoverDrop } from "./scene-cover-drop";
 import { glass } from "@/theme";
 
 const LIBRARY_ID = "live-panel-library";
+
+// Chakra's lg: below it the header has no room for the scene selector
+// beside the story's name.
+const SELECTOR_FOLD_REM = 64;
 
 type Props = {
   idStory: number;
@@ -101,6 +108,8 @@ export function LiveTable({
   initialWideTags,
   initialElementView,
   sessions,
+  // Only the session select reads it, and that is switched off for now.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   idStorySession,
   sceneStatusOptions,
 }: Props) {
@@ -136,6 +145,17 @@ export function LiveTable({
     items: sceneItems.items,
   });
 
+  const selectorFolded = useNarrowerThan(SELECTOR_FOLD_REM);
+  const sceneSelect = (
+    <LiveSceneSelect
+      idStory={idStory}
+      scene={scene}
+      sessions={sessions}
+      statusOptions={sceneStatusOptions}
+      onChoose={openScene}
+    />
+  );
+
   return (
     <SceneItemsProvider value={sceneItems}>
       <AudioPlayerProvider tracks={audio.tracks}>
@@ -154,27 +174,40 @@ export function LiveTable({
                     fontWeight="medium"
                   />
                 }
+                // The session select, and the separator the header draws
+                // before its session slot, are switched off for now. To bring
+                // them back, restore these two props and the import above.
                 // A string so the header draws its session slot; the select is
                 // what shows in it.
-                session=""
-                sessionContent={
-                  <LiveSessionSelect
-                    idStory={idStory}
-                    idStoryScene={scene.idStoryScene}
-                    sessions={sessions}
-                    initial={idStorySession}
-                    locked={isComplete}
-                  />
+                // session=""
+                // sessionContent={
+                //   <LiveSessionSelect
+                //     idStory={idStory}
+                //     idStoryScene={scene.idStoryScene}
+                //     sessions={sessions}
+                //     initial={idStorySession}
+                //     locked={isComplete}
+                //   />
+                // }
+                // Beside the story's name, as the library page names itself
+                // there: which page this is, said in the header too, so it
+                // is in view whatever the play space is scrolled to.
+                afterSession={
+                  <Badge variant="solid" colorPalette="blue" flexShrink="0">
+                    SCENE BUILDER
+                  </Badge>
                 }
+                // Below 64rem the selector and what narrows it fold behind
+                // a Scene button, and the left side takes the room that
+                // leaves, as the run table's header does (HeaderFold).
                 center={
-                  <LiveSceneSelect
-                    idStory={idStory}
-                    scene={scene}
-                    sessions={sessions}
-                    statusOptions={sceneStatusOptions}
-                    onChoose={openScene}
-                  />
+                  selectorFolded ? (
+                    <HeaderFold label="Scene">{sceneSelect}</HeaderFold>
+                  ) : (
+                    sceneSelect
+                  )
                 }
+                leftTakesRest={selectorFolded}
               />
             }
             left={
@@ -251,20 +284,24 @@ export function LiveTable({
                       // Whether the scene is an introduction, changed here as
                       // the run table's Scene menu changes it.
                       options={
-                        <SceneIntroSwitch
-                          idStory={idStory}
-                          scene={scene}
-                          locked={isComplete}
-                          onChange={(changed) =>
-                            setScene((current) => ({ ...current, kind: changed.kind }))
-                          }
-                        />
+                        <Stack gap="3" align="flex-start">
+                          <SceneIntroSwitch
+                            idStory={idStory}
+                            scene={scene}
+                            locked={isComplete}
+                            onChange={(changed) =>
+                              setScene((current) => ({ ...current, kind: changed.kind }))
+                            }
+                          />
+                          <SceneSessionSelect idStory={idStory} idStoryScene={scene.idStoryScene} />
+                        </Stack>
                       }
                       pictures={{
                         idStory,
                         idStoryScene: scene.idStoryScene,
                         onCoverChange: setCoverUrl,
                         onPicturesChange: picturesChanged,
+                        layout: "grid",
                       }}
                     />
                     {/* A little room before the chip, so it stands apart from the title. */}

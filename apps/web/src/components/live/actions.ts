@@ -9,6 +9,8 @@ import { spaceFor } from "@/db/scene-space";
 import { createScene } from "@/db/scenes";
 import { ownedScene, ownedStory } from "@/db/story-access";
 import { requireAccount } from "@/lib/authorize";
+import type { SceneSessionOption } from "@/lib/scenes";
+import { sa_listSceneSessionOptions } from "@/components/prep/actions";
 import { likeContains } from "@/lib/filter-text";
 import type { RunPlaySpace, RunScene } from "@/lib/run";
 import { publishLater } from "@/lib/realtime/publish";
@@ -84,6 +86,38 @@ export async function sa_setLiveSceneText(
 
 export type SetLiveSceneSessionResult =
   { ok: true; idStorySession: number | null } | { ok: false; error: string };
+
+/**
+ * What the scene panel's Session select opens with: the sitting the scene
+ * is part of (story_scenes.id_story_session), or null for none, and the
+ * story's sittings to choose from, oldest first as the Timeline numbers
+ * them. Null for a scene that is not this story's or whose story the caller
+ * does not tell.
+ */
+export async function sa_getLiveSceneSession(
+  idStory: number,
+  idStoryScene: number,
+): Promise<{ idStorySession: number | null; sessions: SceneSessionOption[] } | null> {
+  const user = await requireAccount();
+  const story = idSchema.safeParse(idStory);
+  const scene = idSchema.safeParse(idStoryScene);
+  if (!story.success || !scene.success) return null;
+
+  const owned = await ownedScene(user.id, scene.data, { idStory: story.data, allowLocked: true });
+  if (!owned.ok) return null;
+
+  const [row] = await db
+    .select({ idStorySession: storyScenes.idStorySession })
+    .from(storyScenes)
+    .where(and(eq(storyScenes.idStoryScene, scene.data), eq(storyScenes.idStory, story.data)))
+    .limit(1);
+  if (!row) return null;
+
+  return {
+    idStorySession: row.idStorySession,
+    sessions: await sa_listSceneSessionOptions(story.data),
+  };
+}
 
 /**
  * The session select in the live-edit page's header: the sitting the scene

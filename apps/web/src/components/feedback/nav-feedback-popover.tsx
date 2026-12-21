@@ -22,6 +22,7 @@ import { Lightbulb, ThumbsDown, ThumbsUp } from "lucide-react";
 import { toaster } from "@/components/ui/toaster";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
 import { FormError } from "@/components/forms/form-error";
+import { NAV_ICON_BUTTON } from "@/components/nav/nav-drawer-context";
 
 // Self-contained: the popover and its server action live together in this
 // folder, and the popover imports it directly rather than having the layout
@@ -111,7 +112,7 @@ export function NavFeedbackPopover({ pathname }: Props) {
       <IconButtonWithTooltip
         label="Give feedback"
         tooltip="How's it going?"
-        boxSize="11"
+        {...NAV_ICON_BUTTON}
         rounded="10px"
         color="nav.icon"
         popoverTrigger={triggerId}

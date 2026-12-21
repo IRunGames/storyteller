@@ -2,13 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { PictureUp } from "@/lib/scene-elements";
-import { Flex, HStack, Text } from "@chakra-ui/react";
+import { Box, Flex, HStack, Text } from "@chakra-ui/react";
 import { BookOpen, ChartNoAxesColumn, RefreshCw } from "lucide-react";
 import type { RunPlaySpace, RunScene, RunSession } from "@/lib/run";
 import type { StatusOption } from "@/lib/status";
 import { EMPTY_SCENE_TEXT, SCENE_KIND_INTRO } from "@/lib/scenes";
 import { IntroRecap } from "@/components/storyboard/intro-recap";
 import { SCENE_LOCKED_STATUS, SESSION_PLAYING_STATUSES, SESSION_STATUS } from "@/lib/status";
+import { StatusPill } from "@/components/status/status-pill";
+import { SceneSessionSelect } from "@/components/live/scene-session-select";
 import type { StorySession } from "@/lib/stories";
 import { sa_openRunPlaySpace } from "@/components/run/actions";
 import { CopySceneElementsPopover } from "@/components/run/copy-scene-elements-popover";
@@ -270,9 +272,6 @@ export function RunTable({
       sessionStatus={sessionStatus}
       onSessionStatusChange={changeSessionStatus}
       scene={scene}
-      onSceneStatusChange={(status) =>
-        setScene((current) => (current ? { ...current, status } : current))
-      }
       onLoaded={loadSpace}
       sceneStatusOptions={sceneStatusOptions}
       sessionStatusOptions={sessionStatusOptions}
@@ -411,6 +410,9 @@ export function RunTable({
                         setScene((current) => (current ? { ...current, text } : current))
                       }
                       readOnly={isComplete}
+                      options={
+                        <SceneSessionSelect idStory={idStory} idStoryScene={scene.idStoryScene} />
+                      }
                       pictures={{
                         idStory,
                         idStoryScene: scene.idStoryScene,
@@ -418,6 +420,48 @@ export function RunTable({
                         onPicturesChange: () => setPicturesVersion((version) => version + 1),
                       }}
                     />
+                    {/* The scene's status beside its title, as the scene builder
+                  has it. Keyed by the scene, so moving to another starts
+                  from that scene's status. It stays a menu on a complete
+                  scene, as the workflow allows: moving it back lifts the
+                  overlay and the locks, which all follow the status.
+                  Completing a scene and resuming one each ask first. */}
+                    <Box mx="1.5" flexShrink="0">
+                      <StatusPill
+                        key={scene.idStoryScene}
+                        table="story_scenes"
+                        id={scene.idStoryScene}
+                        status={scene.status}
+                        options={sceneStatusOptions}
+                        canEdit
+                        tooltip="Set scene status"
+                        confirm={(next) => {
+                          if (next === SCENE_LOCKED_STATUS) {
+                            return {
+                              title: "Complete this scene?",
+                              body: "A complete scene is locked: nothing can be added to it or taken out of it. To carry on the story, start a new scene.",
+                              confirmLabel: "Complete scene",
+                            };
+                          }
+                          // Leaving complete undoes a scene the storyteller
+                          // finished, so it asks too.
+                          if (isComplete) {
+                            const label =
+                              sceneStatusOptions.find((option) => option.key === next)?.label ??
+                              next;
+                            return {
+                              title: "Resume this scene?",
+                              body: `This scene is complete. Resuming it makes it ${label.toLowerCase()} again, so its elements and stacks can be changed.`,
+                              confirmLabel: "Resume scene",
+                            };
+                          }
+                          return null;
+                        }}
+                        onChanged={(status) =>
+                          setScene((current) => (current ? { ...current, status } : current))
+                        }
+                      />
+                    </Box>
                     {/* Elements copied in from another scene of the story; not on
                   a complete scene, which takes nothing in. */}
                     {!isComplete && (

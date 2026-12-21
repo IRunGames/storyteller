@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { HStack } from "@chakra-ui/react";
 import { BrandMark } from "./brand-mark";
 import { NavActions } from "./nav-actions";
+import { NavDrawer } from "./nav-drawer";
 import { NAV_ITEMS, isActive } from "./nav-items";
 import { NavLink } from "./nav-link";
 import { NavSubMenu } from "./nav-sub-menu";
@@ -40,7 +41,12 @@ export function AppHeader() {
       borderColor="nav.border"
     >
       <HStack gap="9">
-        <BrandMark active={isActive(pathname, "/home")} />
+        {/* The hamburger, below md, outside the app's name; gap 1 so the two
+            read as one group. */}
+        <HStack gap="1">
+          <NavDrawer pathname={pathname} foldBelow="md" />
+          <BrandMark active={isActive(pathname, "/home")} />
+        </HStack>
         <HStack as="nav" aria-label="Primary" gap="2" hideBelow="md">
           {NAV_ITEMS.map((item) => (
             // A section with sub-pages keeps its pill as the link and grows a
@@ -55,7 +61,7 @@ export function AppHeader() {
         </HStack>
       </HStack>
 
-      <NavActions foldBelow="md" />
+      <NavActions />
     </HStack>
   );
 }

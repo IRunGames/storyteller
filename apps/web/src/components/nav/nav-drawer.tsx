@@ -16,24 +16,27 @@ import { AdminOnly } from "./nav-admin-menu";
 import type { NavFold } from "./nav-actions";
 import { NavDrawerContext } from "./nav-drawer-context";
 import { NavLink } from "./nav-link";
-import { NavUserButtons } from "./nav-user-buttons";
+import { NavAccountMenu } from "./nav-account-menu";
+import { NavToolButtons } from "./nav-user-buttons";
 import { Menu as MenuIcon } from "lucide-react";
 
 type Props = {
   pathname: string;
-  /** Where the user's buttons fold into the drawer; see NavActions. */
+  /** Where the page's own buttons fold into the drawer (see PlayHeader). */
   foldBelow: NavFold;
-  /** The page's own buttons, listed first; see NavActions. */
+  /** The page's own buttons, listed first, with their names (see PlayHeader). */
   menu?: ReactNode;
 };
 
-// Below md the inline links are hidden and this hamburger takes their place.
+// Below md the inline links are hidden and this hamburger takes their
+// place, at the left of its header, before the app's name.
 //
-// Below foldBelow the drawer starts with the page's own buttons if it has
-// any (the tables' panel toggles), drawn with their names through
-// NavDrawerContext, then a separator, the user's buttons and another
-// separator before the links: the header has room for none of them there.
-// Above it the header still shows them, so the drawer leaves them out.
+// The drawer starts, below foldBelow, with the page's own buttons if it
+// has any (the tables' panel toggles), drawn with their names through
+// NavDrawerContext, and a separator. Then feedback, theme, the
+// administrators' wrench and the account button, which leave the header
+// wherever the hamburger shows (NavActions); then another separator before
+// the links.
 //
 // Mounted only while open: the user's buttons are a second copy of the
 // header's, each with its own state and requests, which should not run
@@ -69,20 +72,19 @@ export function NavDrawer({ pathname, foldBelow, menu }: Props) {
               <Drawer.Title>Menu</Drawer.Title>
             </Drawer.Header>
             <Drawer.Body>
-              <Box hideFrom={foldBelow}>
-                {menu && (
-                  <>
-                    <NavDrawerContext.Provider value={{ close: () => setOpen(false) }}>
-                      <Stack gap="1">{menu}</Stack>
-                    </NavDrawerContext.Provider>
-                    <Separator my="3" />
-                  </>
-                )}
-                <HStack gap="1" wrap="wrap">
-                  <NavUserButtons />
-                </HStack>
-                <Separator my="3" />
-              </Box>
+              {menu && (
+                <Box hideFrom={foldBelow}>
+                  <NavDrawerContext.Provider value={{ close: () => setOpen(false) }}>
+                    <Stack gap="1">{menu}</Stack>
+                  </NavDrawerContext.Provider>
+                  <Separator my="3" />
+                </Box>
+              )}
+              <HStack gap="1" wrap="wrap">
+                <NavToolButtons />
+                <NavAccountMenu />
+              </HStack>
+              <Separator my="3" />
               <Stack as="nav" aria-label="Primary" gap="2">
                 {NAV_ITEMS.map((item) => (
                   <Stack key={item.href} gap="2">

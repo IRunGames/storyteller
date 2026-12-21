@@ -32,3 +32,10 @@ export const NAV_DRAWER_BUTTON = {
   fontSize: "lg",
   fontWeight: "semibold",
 } as const;
+
+/**
+ * The size of the header's feedback, theme and admin buttons: 32px wide
+ * rather than the 44px square the other header buttons are, so the three
+ * icons sit close together, and still 44px tall as every header button is.
+ */
+export const NAV_ICON_BUTTON = { w: "8", minW: "8", h: "11" } as const;
