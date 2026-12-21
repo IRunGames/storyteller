@@ -55,9 +55,10 @@ type Props = {
 /**
  * The run table's header: the story's title menu (its resources among its
  * entries), the
- * session's title with its notes, the join link, the speaker that mutes
- * this device (DeviceMuteButton) and the session's status chip, then
- * the scene selector; the panel toggles in the middle (PlayHeader). The
+ * session's title with its notes, the join link and the session's status
+ * chip, then the scene selector; in the middle (PlayHeader) the panel
+ * toggles and, after them, the speaker that mutes this device
+ * (DeviceMuteButton). The
  * scene's status chip is in the play space, beside the scene's title.
  *
  * As the window narrows the header folds in two steps (HeaderFold): below
@@ -102,12 +103,21 @@ export function RunTableHeader({
   // after the app's name behind Run.
   const panelsFolded = useNarrowerThan(PANELS_FOLD_REM);
   const runFolded = useNarrowerThan(RUN_FOLD_REM);
+  // The middle: the panel toggles, then the speaker that mutes this
+  // screen's sound alone, for a run screen that shares a computer with a
+  // display table.
+  const middle = (
+    <>
+      {toggles}
+      <DeviceMuteButton />
+    </>
+  );
   const panels = panelsFolded ? (
     <HeaderFold label="Panels" rows>
-      {toggles}
+      {middle}
     </HeaderFold>
   ) : (
-    toggles
+    middle
   );
 
   const playResource = (resource: StoryResource) => {
@@ -162,9 +172,6 @@ export function RunTableHeader({
       {/* The join link beside the notes, whether or not a session is
               on: seats are handed out before play begins as well. */}
       <JoinLinkButton idStory={idStory} atTable={atTable} />
-      {/* Mutes this screen's sound alone, for a run screen that shares
-              a computer with a display table. */}
-      <DeviceMuteButton />
       {/* The session's status as a chip beside its title, and the
               way to pause, resume or end it. Pausing keeps the storyteller
               at the table: a pause is a break in play, and the same chip
@@ -248,7 +255,10 @@ export function RunTableHeader({
       // phone, which is what the server sends one before the page has
       // measured its window.
       centerInMenu={!panelsFolded}
-      leftTakesRest={panelsFolded}
+      // The left side has every bit of the row the other two leave, at
+      // every width, so the panel controls sit at the right, before the
+      // user's buttons, rather than in the middle of the window.
+      leftTakesRest
       afterSession={
         <HStack gap="1" flexShrink="0">
           {sessionButtons}

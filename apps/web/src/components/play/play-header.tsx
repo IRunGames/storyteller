@@ -42,10 +42,11 @@ type Props = {
    */
   centerInMenu?: boolean;
   /**
-   * The middle is one small button (the run table's Panels, once its
-   * toggles are folded away), so there is nothing to centre: the left side
-   * takes every bit of the row the other two leave, at every width, rather
-   * than half of it.
+   * Nothing is centred: the left side takes every bit of the row the other
+   * two leave, at every width, rather than half of it, and the middle sits
+   * at the right, before the user's buttons. For the run table, whose left
+   * side holds the most, and for a header whose middle is folded to one
+   * small button.
    */
   leftTakesRest?: boolean;
 };
@@ -163,7 +164,14 @@ export function PlayHeader({
         )}
         {afterSession}
       </HStack>
-      <HStack gap="1" hideBelow={centerInMenu ? "sm" : undefined}>
+      {/* At the right rather than centred (leftTakesRest), the middle
+          stands a little off from the user's buttons, from md up where
+          those are in the header, so the two groups read apart. */}
+      <HStack
+        gap="1"
+        hideBelow={centerInMenu ? "sm" : undefined}
+        me={leftTakesRest ? { md: "6" } : undefined}
+      >
         {center}
       </HStack>
       {/* Placed in the last column by name: below sm the middle is hidden,
