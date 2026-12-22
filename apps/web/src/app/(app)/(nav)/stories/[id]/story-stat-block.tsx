@@ -1,8 +1,8 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useState } from "react";
 import NextLink from "next/link";
-import { Badge, Button, Heading, HStack, Stack, Text } from "@chakra-ui/react";
+import { Badge, Button, HStack, Stack, Text } from "@chakra-ui/react";
 import { Copy, Pencil, Plus, RefreshCw } from "lucide-react";
 import { sa_copySystemStatBlockDefinition, type StoryStatBlockDefinition } from "./actions";
 import { hasStats } from "@/lib/stat-blocks";
@@ -12,7 +12,7 @@ import { LocalDate } from "@/components/dates/local-date";
 import { StatBlockDefinitionView } from "./stat-block-definition-view";
 import { toaster } from "@/components/ui/toaster";
 import { FormError } from "@/components/forms/form-error";
-import { PageCard } from "@/components/page-cards/page-card";
+import { CollapsibleCard } from "@/components/page-cards/collapsible-card";
 
 /** Whether one stamp is later than another; a missing stamp is older than any. */
 function isNewer(stamp: string | undefined, than: string | undefined): boolean {
@@ -44,7 +44,8 @@ function Updated({ stamp }: { stamp: string | undefined }) {
  * nothing to copy or overwrite with, so the storyteller is offered the
  * story's own page instead, to start one from nothing; it becomes the
  * story's copy when saved. A story with no game system and no copy has no
- * section. The section is a card of its own on the page (PageCard).
+ * section. The section is a card of its own on the page, which folds to its
+ * heading and widens to the page (CollapsibleCard).
  */
 export function StoryStatBlock({
   idStory,
@@ -54,12 +55,11 @@ export function StoryStatBlock({
 }: {
   idStory: number;
   initial: StoryStatBlockDefinition;
-  /** True when the page has a cover behind it (PageCard). */
+  /** True when the page has a cover behind it (CollapsibleCard). */
   onImage: boolean;
   /** The secondary text's colour, which differs on a cover (StoryPanel). */
   mutedColor: string;
 }) {
-  const headingId = useId();
   const { isStoryteller, system } = initial;
   const [copy, setCopy] = useState(initial.copy);
   const [isCopying, setCopying] = useState(false);
@@ -95,12 +95,12 @@ export function StoryStatBlock({
   }
 
   return (
-    <PageCard onImage={onImage} headingId={headingId}>
-      <HStack gap="2" align="center" wrap="wrap">
-        <Heading id={headingId} size="xl">
-          Stat Block Definitions
-        </Heading>
-        {copy ? (
+    <CollapsibleCard
+      title="Stat Block Definitions"
+      titleSize="xl"
+      onImage={onImage}
+      beside={
+        copy ? (
           <Badge variant="solid" colorPalette="teal" flexShrink="0">
             LOCAL
           </Badge>
@@ -126,16 +126,21 @@ export function StoryStatBlock({
               </Badge>
             </WithTooltip>
           )
-        )}
-        {/* With no copy and a game with stats there is no line under the
-            heading, so the one thing the storyteller can do ends the
-            heading's own row, pushed to its right. */}
-        {isStoryteller && !copy && !hasNone && (
-          <Button ms="auto" variant="outline" loading={isCopying} onClick={copyToStory}>
+        )
+      }
+      // With no copy and a game with stats there is no line under the
+      // heading, so the one thing the storyteller can do ends the heading's
+      // own line.
+      actions={
+        isStoryteller &&
+        !copy &&
+        !hasNone && (
+          <Button variant="outline" loading={isCopying} onClick={copyToStory}>
             <Copy /> Make Local Copy to Edit
           </Button>
-        )}
-      </HStack>
+        )
+      }
+    >
       {hasLines && (
         <Stack gap="0" color={mutedColor}>
           {copy && (
@@ -205,6 +210,6 @@ export function StoryStatBlock({
       {!hasNone && (
         <StatBlockDefinitionView definition={shown} mutedColor={mutedColor} onImage={onImage} />
       )}
-    </PageCard>
+    </CollapsibleCard>
   );
 }

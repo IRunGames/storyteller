@@ -7,10 +7,10 @@ import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-too
 import { PageCard } from "./page-card";
 import { usePageCell } from "./page-columns";
 
-type TitleSize = "2xl" | "md" | "xs";
+type TitleSize = "2xl" | "xl" | "md" | "xs";
 
 /** The chevron beside a title of each size, so it reads as part of the words. */
-const CHEVRON_SIZES: Record<TitleSize, number> = { "2xl": 24, md: 18, xs: 14 };
+const CHEVRON_SIZES: Record<TitleSize, number> = { "2xl": 24, xl: 22, md: 18, xs: 14 };
 
 type Props = {
   /** The card's heading words, which open and close it. */
@@ -28,6 +28,14 @@ type Props = {
   titleSize?: TitleSize;
   /** The heading's colour, the chevron's with it, where it is not the text's own. */
   titleColor?: string;
+  /**
+   * What sits right after the heading, outside its toggle and shown folded
+   * or open: a badge about the whole section, such as a story's stat block's
+   * LOCAL or SYSTEM.
+   */
+  beside?: ReactNode;
+  /** A page's card over a cover: a dark panel of its own (PageCard). */
+  onImage?: boolean;
   /**
    * The buttons at the far end of the title line: shown only while open,
    * since what they add or open would land out of sight.
@@ -47,7 +55,8 @@ type Props = {
 
 /**
  * The standard card that opens and closes: a title line (a chevron and the
- * heading's words, which are the toggle, then any actions at the far end)
+ * heading's words, which are the toggle, anything that sits beside them,
+ * then any actions at the far end)
  * over a body that folds away under it. Open to begin with. Chakra's
  * Collapsible underneath: the toggle is a button inside the heading, so the
  * heading still names the card and the button is named by the same words,
@@ -65,6 +74,8 @@ export function CollapsibleCard({
   headingAs = variant === "page" ? "h2" : "h4",
   titleSize = variant === "page" ? "md" : "xs",
   titleColor,
+  beside,
+  onImage = false,
   actions,
   holdOpen = false,
   gap = "4",
@@ -76,43 +87,57 @@ export function CollapsibleCard({
   const shown = open || holdOpen;
   const cell = usePageCell();
   const widen =
-    variant === "page" && cell ? (
+    variant === "page" && cell?.canExpand ? (
       <IconButtonWithTooltip
         label={cell.expanded ? "Contract to a column" : "Expand to the page's width"}
         display={{ base: "none", xl: "inline-flex" }}
+        color={onImage ? "whiteAlpha.900" : undefined}
+        _hover={onImage ? { bg: "whiteAlpha.200" } : undefined}
         onClick={() => cell.setExpanded(!cell.expanded)}
       >
         {cell.expanded ? <FoldHorizontal /> : <UnfoldHorizontal />}
       </IconButtonWithTooltip>
     ) : null;
 
+  const heading = (
+    <Heading as={headingAs} size={titleSize} color={titleColor} id={headingId}>
+      <Collapsible.Trigger asChild>
+        <chakra.button
+          type="button"
+          display="inline-flex"
+          alignItems="center"
+          gap="2"
+          cursor="pointer"
+          rounded="sm"
+          textAlign="start"
+          _focusVisible={{ outline: "2px solid", outlineColor: "colorPalette.focusRing" }}
+        >
+          <chakra.span display="inline-flex" aria-hidden>
+            {shown ? (
+              <ChevronDown size={CHEVRON_SIZES[titleSize]} />
+            ) : (
+              <ChevronRight size={CHEVRON_SIZES[titleSize]} />
+            )}
+          </chakra.span>
+          {title}
+        </chakra.button>
+      </Collapsible.Trigger>
+    </Heading>
+  );
+  // The line wraps when the actions do not fit beside the title, rather
+  // than squeezing the words, and the actions keep to the far end.
   const titleLine = (
-    <HStack justify="space-between" align="center" gap="3">
-      <Heading as={headingAs} size={titleSize} color={titleColor} id={headingId}>
-        <Collapsible.Trigger asChild>
-          <chakra.button
-            type="button"
-            display="inline-flex"
-            alignItems="center"
-            gap="2"
-            cursor="pointer"
-            rounded="sm"
-            textAlign="start"
-            _focusVisible={{ outline: "2px solid", outlineColor: "colorPalette.focusRing" }}
-          >
-            <chakra.span display="inline-flex" aria-hidden>
-              {shown ? (
-                <ChevronDown size={CHEVRON_SIZES[titleSize]} />
-              ) : (
-                <ChevronRight size={CHEVRON_SIZES[titleSize]} />
-              )}
-            </chakra.span>
-            {title}
-          </chakra.button>
-        </Collapsible.Trigger>
-      </Heading>
+    <HStack justify="space-between" align="center" gap="3" wrap="wrap">
+      {beside ? (
+        <HStack gap="2" align="center" wrap="wrap">
+          {heading}
+          {beside}
+        </HStack>
+      ) : (
+        heading
+      )}
       {(shown && actions) || widen ? (
-        <HStack gap="1">
+        <HStack gap="1" ms="auto">
           {shown && actions}
           {widen}
         </HStack>
@@ -136,7 +161,7 @@ export function CollapsibleCard({
       data-testid={testId}
     >
       {variant === "page" && (
-        <PageCard headingId={headingId} gap={gap}>
+        <PageCard onImage={onImage} headingId={headingId} gap={gap}>
           {titleLine}
           {body}
         </PageCard>

@@ -29,7 +29,7 @@ import { LinkPlayers } from "./link-players";
  * are taken. Anyone who follows it sits at the story, as a guest if they
  * have no account (/join/[code]). It comes in two looks (`variant`): an
  * icon in their table's header, beside the session's notes, with the chip
- * below; and Invite by Link on the story's page, an outlined button among
+ * below; and Invite Link on the story's page, an outlined button among
  * Invite by Email and Invite Users, as those two are, with no chip, so the
  * page reads no count until the popover opens. There `onPlayerRemoved`
  * hands whoever the popover takes out to the Players list beside it.
@@ -125,7 +125,7 @@ export function JoinLinkButton({ idStory, atTable = 0, variant = "icon", onPlaye
         <Popover.Trigger asChild>
           <Button variant="outline" size="sm">
             <Link2 size={16} />
-            Invite by Link
+            Invite Link
           </Button>
         </Popover.Trigger>
       ) : (

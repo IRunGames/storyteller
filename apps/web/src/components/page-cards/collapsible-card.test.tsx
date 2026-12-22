@@ -96,6 +96,34 @@ describe("CollapsibleCard", () => {
     expect(cell("Hands")).toBeNull();
   });
 
+  it("keeps what sits beside its heading on the title line, outside the toggle, folded or open", async () => {
+    renderWithProviders(
+      <CollapsibleCard title="Stats" beside={<button type="button">LOCAL</button>}>
+        <p>Strength</p>
+      </CollapsibleCard>,
+    );
+    const card = screen.getByRole("region", { name: "Stats" });
+    const toggle = within(card).getByRole("button", { name: "Stats" });
+    expect(within(toggle).queryByText("LOCAL")).toBeNull();
+
+    await userEvent.click(toggle);
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "false"));
+    expect(within(card).getByRole("button", { name: "LOCAL" })).toBeInTheDocument();
+  });
+
+  it("offers no widening while the page's cards are already the window's width", () => {
+    renderWithProviders(
+      <PageColumns wide>
+        <PageCell>
+          <CollapsibleCard title="Hands">
+            <p>Spells</p>
+          </CollapsibleCard>
+        </PageCell>
+      </PageColumns>,
+    );
+    expect(document.querySelector('button[aria-label="Expand to the page\'s width"]')).toBeNull();
+  });
+
   it("offers no widening outside a page of cards, nor to a small or plain one", () => {
     renderWithProviders(
       <>

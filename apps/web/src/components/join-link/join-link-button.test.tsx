@@ -134,7 +134,7 @@ describe("JoinLinkButton", () => {
     expect(sa_getJoinCount.mock.callCount()).toBe(counted + 1);
   });
 
-  it("comes as Invite by Link for the story's page, with no chip, and says whom it removed", async () => {
+  it("comes as Invite Link for the story's page, with no chip, and says whom it removed", async () => {
     const u = userEvent.setup();
     const onPlayerRemoved = mock.fn((_idUser: string) => {});
     renderWithProviders(
@@ -143,7 +143,7 @@ describe("JoinLinkButton", () => {
     // No chip to fill, so nothing is read until it opens.
     expect(sa_getJoinCount.mock.callCount()).toBe(0);
 
-    await u.click(screen.getByRole("button", { name: "Invite by Link" }));
+    await u.click(screen.getByRole("button", { name: "Invite Link" }));
     expect(await screen.findByRole("textbox", { name: "Join link" })).toHaveValue(
       `${window.location.origin}/join/AbCdEfGhIjKl`,
     );
@@ -169,7 +169,7 @@ describe("JoinLinkButton", () => {
     renderWithProviders(
       <JoinLinkButton idStory={7} variant="button" onPlayerRemoved={onPlayerRemoved} />,
     );
-    await u.click(screen.getByRole("button", { name: "Invite by Link" }));
+    await u.click(screen.getByRole("button", { name: "Invite Link" }));
     await u.click(await screen.findByRole("button", { name: "Show who joined" }));
     await u.click(await screen.findByRole("button", { name: "Remove Harry" }));
     await u.click(screen.getByRole("button", { name: "Remove" }));

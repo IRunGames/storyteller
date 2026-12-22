@@ -96,7 +96,7 @@ const section = (name: string) => screen.getByRole("region", { name });
 
 describe("StoryDetails", () => {
   before(async () => {
-    // The Players section's Invite by Link reads nothing until it opens;
+    // The Players section's Invite Link reads nothing until it opens;
     // its own test file covers the popover.
     mock.module("@/components/join-link/actions", {
       namedExports: {
@@ -755,6 +755,45 @@ describe("StoryDetails", () => {
       />,
     );
     expect(screen.queryByRole("region", { name: "Decks" })).not.toBeInTheDocument();
+  });
+
+  it("draws each section after the story's own card as one that folds to its heading and widens", async () => {
+    const user = userEvent.setup();
+    const statBlock = {
+      isStoryteller: true,
+      system: { idSystem: -60, label: "Vampire: The Masquerade (5th)", definition: { groups: [] } },
+      copy: null,
+    };
+    renderWithProviders(
+      <StoryDetails
+        story={{ ...story, isOwner: true }}
+        players={[]}
+        sessions={sessions}
+        sessionStatusOptions={sessionStatusOptions}
+        statBlock={statBlock}
+        decks={[]}
+        systemDecks={{ idSystem: 5, systemLabel: "Vampire: The Masquerade (5th)", designs: [] }}
+        designs={[]}
+      />,
+    );
+
+    // Each has its toggle, named by its heading, and the button that widens
+    // it to the page (hidden in jsdom, which draws no media queries, so
+    // found by its label).
+    for (const name of ["Recent sessions", "Stat Block Definitions", "Decks", "Attachments"]) {
+      const card = section(name);
+      expect(within(card).getByRole("button", { name })).toHaveAttribute("aria-expanded", "true");
+      expect(card.querySelector('button[aria-label="Expand to the page\'s width"]')).not.toBeNull();
+    }
+
+    // Folded, the sessions and the card's Play go out of sight.
+    const sessionsCard = section("Recent sessions");
+    expect(within(sessionsCard).getByRole("button", { name: "Play" })).toBeInTheDocument();
+    await user.click(within(sessionsCard).getByRole("button", { name: "Recent sessions" }));
+    await waitFor(() =>
+      expect(within(sessionsCard).getAllByRole("listitem", { hidden: true })[0]).not.toBeVisible(),
+    );
+    expect(within(sessionsCard).queryByRole("button", { name: "Play" })).toBeNull();
   });
 
   it("says so when there are no sessions yet", () => {

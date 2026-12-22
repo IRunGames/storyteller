@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
-import { Button, Heading, HStack, Text } from "@chakra-ui/react";
+import { useEffect, useState } from "react";
+import { Button, Text } from "@chakra-ui/react";
 import { Plus } from "lucide-react";
 import { FormError } from "@/components/forms/form-error";
 import {
@@ -17,7 +17,7 @@ import { DeckCardGrid } from "@/components/decks/deck-card";
 import { DeckSheet } from "@/components/decks/deck-sheet";
 import { DeleteWithWarning } from "@/components/decks/delete-with-warning";
 import type { StorySystemDecks } from "@/components/stories/actions";
-import { PageCard } from "@/components/page-cards/page-card";
+import { CollapsibleCard } from "@/components/page-cards/collapsible-card";
 
 /** The decks as the tiles show them, by name, as the server reads them. */
 const byName = (decks: Deck[]) =>
@@ -51,7 +51,9 @@ type Props = {
  * added, changed or deleted shows at once; after an add they are read
  * again, in their order by name. The open deck is kept in the address
  * (?deck=<id>, showDeckInAddress), so a reload or a link opens it as the
- * page does; closing it takes the ?deck= off again.
+ * page does; closing it takes the ?deck= off again. The section is a card
+ * of its own, which folds to its heading and widens to the page
+ * (CollapsibleCard).
  */
 export function StoryDecks({
   idStory,
@@ -62,7 +64,6 @@ export function StoryDecks({
   onImage,
   mutedColor,
 }: Props) {
-  const headingId = useId();
   const [decks, setDecks] = useState(initial);
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<number | null>(named);
@@ -94,15 +95,16 @@ export function StoryDecks({
   }
 
   return (
-    <PageCard onImage={onImage} headingId={headingId}>
-      <HStack justify="space-between" gap="4" wrap="wrap">
-        <Heading id={headingId} size="xl">
-          Decks
-        </Heading>
+    <CollapsibleCard
+      title="Decks"
+      titleSize="xl"
+      onImage={onImage}
+      actions={
         <Button type="button" variant="outline" size="sm" onClick={() => setAdding(true)}>
           <Plus /> Add deck
         </Button>
-      </HStack>
+      }
+    >
       <FormError message={error} size="sm" />
       {decks.length === 0 ? (
         <Text textStyle="sm" color={mutedColor}>
@@ -164,6 +166,6 @@ export function StoryDecks({
           onClose={() => setOpenId(null)}
         />
       )}
-    </PageCard>
+    </CollapsibleCard>
   );
 }

@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { Badge, Box, Heading, HStack, Stack, Text } from "@chakra-ui/react";
+import { Badge, Box, HStack, Stack, Text } from "@chakra-ui/react";
 import {
   systemLabel,
   type StoryCardData,
@@ -20,7 +20,7 @@ import type { StorySystemDecks } from "@/components/stories/actions";
 import { StorySessions } from "@/components/stories/story-sessions";
 import { StoryStatBlock } from "./story-stat-block";
 import { CoverBackdrop } from "@/components/covers/cover-backdrop";
-import { PageCard } from "@/components/page-cards/page-card";
+import { CollapsibleCard } from "@/components/page-cards/collapsible-card";
 import { StoryDecks } from "./story-decks";
 
 type Props = {
@@ -45,7 +45,8 @@ type Props = {
 // The story page's body: the cover as a full-bleed backdrop when there is one,
 // and the text in cards over it, the story's own with its Players first and a
 // card for each section after (StoryPanel, which also holds the column's
-// width, and PageCard). No hooks beyond useId, so the page can render it on the
+// width), each of which folds to its heading and widens to the page
+// (CollapsibleCard). No hooks beyond useId, so the page can render it on the
 // server. Presentational only; stories/[id]/page.tsx loads the data.
 export function StoryDetails({
   story,
@@ -59,7 +60,6 @@ export function StoryDetails({
   openDeck = null,
 }: Props) {
   const playersId = useId();
-  const sessionsId = useId();
   const system = systemLabel(story);
   // Secondary text sits on the dark panel when there is a cover, and on the
   // plain page otherwise.
@@ -133,21 +133,19 @@ export function StoryDetails({
           </Stack>
         }
       >
-        <PageCard onImage={!!story.imageUrl} headingId={sessionsId}>
-          <HStack justify="space-between" gap="4">
-            <Heading id={sessionsId} size="xl">
-              Recent sessions
-            </Heading>
-            {(story.isOwner || story.isPlayer) && story.isActive && (
-              // The card's Play, for the storyteller and the story's
-              // players, and not for a retired story. The storyteller's
-              // opens the session popover, which asks which session
-              // first, so the table never opens with none; a player's is
-              // the link to the table. Someone only reading the page has
-              // no table to go to.
-              <PlayButton story={story} />
-            )}
-          </HStack>
+        <CollapsibleCard
+          title="Recent sessions"
+          titleSize="xl"
+          onImage={!!story.imageUrl}
+          // The card's Play, for the storyteller and the story's players,
+          // and not for a retired story. The storyteller's opens the
+          // session popover, which asks which session first, so the table
+          // never opens with none; a player's is the link to the table.
+          // Someone only reading the page has no table to go to.
+          actions={
+            (story.isOwner || story.isPlayer) && story.isActive && <PlayButton story={story} />
+          }
+        >
           {/* The same row the Prep Work timeline draws: the session's
                 number and title, who was at the table, how long it ran and
                 a status pill the storyteller can move. */}
@@ -160,7 +158,7 @@ export function StoryDetails({
             canEditStatus={story.isOwner}
             showTitles
           />
-        </PageCard>
+        </CollapsibleCard>
 
         {statBlock && (
           // After the sessions, since it is what the table plays with rather

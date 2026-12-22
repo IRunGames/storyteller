@@ -53,7 +53,9 @@ export function StoryPanel({
   const size = wide ? "Shrink page" : "Expand page";
 
   return (
-    <PageColumns wide={wide}>
+    // roomy: the cards widen with the window from xl, so the Decks section's
+    // decks sit side by side at a laptop's width (PageColumns).
+    <PageColumns wide={wide} roomy>
       <PageCell>
         <PageCard onImage={onImage} gap="8">
           <Stack gap="2">

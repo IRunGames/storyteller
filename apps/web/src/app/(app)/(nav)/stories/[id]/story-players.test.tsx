@@ -137,22 +137,22 @@ describe("StoryPlayers", () => {
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });
 
-  it("offers Invite Users and Invite by Link to the storyteller only", () => {
+  it("offers Invite Users and Invite Link to the storyteller only", () => {
     const { unmount } = renderWithProviders(
       <StoryPlayers idStory={7} headingId="players" initial={[]} isOwner={true} />,
     );
     expect(screen.getByRole("button", { name: "Invite Users" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Invite by Link" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Invite Link" })).toBeInTheDocument();
     unmount();
 
     renderWithProviders(
       <StoryPlayers idStory={7} headingId="players" initial={[]} isOwner={false} />,
     );
     expect(screen.queryByRole("button", { name: "Invite Users" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Invite by Link" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Invite Link" })).not.toBeInTheDocument();
   });
 
-  it("hands out the join link from Invite by Link, and drops whoever its popover removes", async () => {
+  it("hands out the join link from Invite Link, and drops whoever its popover removes", async () => {
     const u = userEvent.setup();
     renderWithProviders(
       <StoryPlayers idStory={7} headingId="players" initial={players} isOwner={true} />,
@@ -161,7 +161,7 @@ describe("StoryPlayers", () => {
     expect(sa_getOrCreateJoinLink.mock.callCount()).toBe(0);
     expect(sa_getJoinCount.mock.callCount()).toBe(0);
 
-    await u.click(screen.getByRole("button", { name: "Invite by Link" }));
+    await u.click(screen.getByRole("button", { name: "Invite Link" }));
     expect(await screen.findByRole("textbox", { name: "Join link" })).toHaveValue(
       `${window.location.origin}/join/AbCdEfGhIjKl`,
     );

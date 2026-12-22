@@ -1,13 +1,13 @@
 "use client";
 
 import { useId, useState } from "react";
-import { Box, Heading, HStack, IconButton, Portal, Tooltip } from "@chakra-ui/react";
+import { Box, IconButton, Portal, Tooltip } from "@chakra-ui/react";
 import { Plus } from "lucide-react";
 import { COVERS_FILTER } from "@/lib/attachments";
 import { PrepAttachments } from "./prep-attachments";
 import { StatusSearch } from "@/components/status/status-search";
 import { allSelected } from "@/lib/status";
-import { PageCard } from "@/components/page-cards/page-card";
+import { CollapsibleCard } from "@/components/page-cards/collapsible-card";
 
 type Props = {
   idStory: number;
@@ -16,7 +16,7 @@ type Props = {
 };
 
 /**
- * The story page's Attachments section: the heading, a + beside it, the Prep
+ * The story page's Attachments section: the heading, a + across from it, the Prep
  * Work board's Covers pill and search box (StatusSearch), and the story's
  * attachment cards as the board's Attachments column shows them
  * (PrepAttachments): ten at a time with More under them, narrowed by the
@@ -25,21 +25,22 @@ type Props = {
  * what the board does rather than every card at once. The link input and
  * dropzone stay hidden until the + opens them, and the + closes them again,
  * so the section opens on the pictures rather than on the controls for
- * adding more. A client component of its own because StoryDetails renders
- * on the server and the toggle and the filter are state.
+ * adding more. The section is a card of its own, which folds to its heading
+ * and widens to the page (CollapsibleCard). A client component of its own
+ * because StoryDetails renders on the server and the toggle and the filter
+ * are state.
  */
 export function StoryAttachments({ idStory, onImage }: Props) {
-  const headingId = useId();
   const addId = useId();
   const [isAdding, setIsAdding] = useState(false);
   const [filter, setFilter] = useState(() => allSelected([COVERS_FILTER]));
 
   return (
-    <PageCard onImage={onImage} headingId={headingId}>
-      <HStack gap="2" align="center">
-        <Heading id={headingId} size="xl">
-          Attachments
-        </Heading>
+    <CollapsibleCard
+      title="Attachments"
+      titleSize="xl"
+      onImage={onImage}
+      actions={
         <Tooltip.Root openDelay={200} positioning={{ placement: "top" }}>
           <Tooltip.Trigger asChild>
             {/* A disclosure, so aria-expanded and aria-controls rather than
@@ -68,7 +69,8 @@ export function StoryAttachments({ idStory, onImage }: Props) {
             </Tooltip.Positioner>
           </Portal>
         </Tooltip.Root>
-      </HStack>
+      }
+    >
       {/* The controls at the board's column width, so the pill and the box
           do not stretch across the page. */}
       <Box maxW="sm">
@@ -87,6 +89,6 @@ export function StoryAttachments({ idStory, onImage }: Props) {
         showAdd={isAdding}
         addId={addId}
       />
-    </PageCard>
+    </CollapsibleCard>
   );
 }
