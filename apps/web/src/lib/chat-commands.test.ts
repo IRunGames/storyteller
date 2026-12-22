@@ -44,6 +44,22 @@ describe("parseChatCommand", () => {
     expect(parseChatCommand("/roll 4d6kh3 strength")).toEqual(roll("4d6kh3", "strength"));
     expect(parseChatCommand("/roll 3d6! d%")).toEqual(roll("3d6!", "d%"));
     expect(parseChatCommand("/roll 4dF+1 fate")).toEqual(roll("4dF+1", "fate"));
+    // A modifier with an x in it, and a multiplier before a bracket.
+    expect(parseChatCommand("/roll 4d6max5 best")).toEqual(roll("4d6max5", "best"));
+    expect(parseChatCommand("/roll 2d6x(3) triple")).toEqual(roll("2d6x(3)", "triple"));
+  });
+
+  it("answers at once a long line that only looks like dice", () => {
+    // Each of these once took twice as long with every repetition, so a
+    // line of a few hundred characters held the server for hours.
+    const lines = [
+      `/roll ${"1d1x".repeat(40)}&`,
+      `/roll ${"1d11+".repeat(40)}&`,
+      `/roll ${"1 +    ".repeat(40)}&`,
+    ];
+    const started = performance.now();
+    for (const line of lines) expect(parseChatCommand(line)).not.toBeNull();
+    expect(performance.now() - started).toBeLessThan(100);
   });
 
   it("starts the text at a number with no operator before it", () => {

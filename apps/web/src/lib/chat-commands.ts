@@ -15,9 +15,18 @@ const MAX_LABEL = 200;
 // multiplies as * does ("2d4x10"), which rollDice turns into the library's
 // own sign. Anything the shape lets through that the library cannot read is
 // refused by rollDice.
-const DICE = String.raw`\d*d(?:\d+|%|F)[a-z!<>=\d]*`;
+//
+// Every stretch of a line can be read only one way, since a line that
+// fails to match is otherwise tried every way it can be split, which
+// doubles with each operand: a 200-character line would hold the server
+// for hours. So the modifiers after a die's sides start with a letter or a
+// sign, never a digit (the digits are all the sides'), and never hold an x,
+// which is the multiplier's; "4d6max5" still matches whole, as "4d6ma"
+// times 5, and rolls as written. Spaces before an operand come only after
+// a bracket, so a run of spaces after an operator has one reading.
+const DICE = String.raw`\d*d(?:\d+|%|F)(?:[a-wyz!<>=][a-wyz!<>=\d]*)?`;
 const NUMBER = String.raw`\d+(?:\.\d+)?`;
-const OPERAND = String.raw`\(*\s*(?:${DICE}|${NUMBER})(?:\s*\))*`;
+const OPERAND = String.raw`(?:\(\s*)*(?:${DICE}|${NUMBER})(?:\s*\))*`;
 const NOTATION = new RegExp(
   String.raw`^(${OPERAND}(?:\s*[-+*/^x×]\s*${OPERAND})*)(?=\s|$)([\s\S]*)$`,
   "i",
