@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { joinCodeSchema } from "@/lib/join-schemas";
 import { selectIntSchema, titleSchema } from "@/lib/schemas";
 
 // One schema for creating and editing: both forms post the same fields.
@@ -12,6 +13,13 @@ const storyFields = z.object({
   isArchived: z.boolean(),
   /** Anyone signed in may read its sessions; else only the storyteller and players. */
   isPublic: z.boolean(),
+  /**
+   * Edit story's join code, sent only when the storyteller changed it, so a
+   * save leaves alone a code the table made while the form was open. Absent
+   * on New story, and from any caller that does not send it: the story's
+   * code is then not touched. Null clears it.
+   */
+  joinCode: joinCodeSchema.optional(),
 });
 
 /**
@@ -26,3 +34,9 @@ export const storySchema = storyFields.transform((values) =>
 );
 
 export type StoryValues = z.infer<typeof storySchema>;
+
+/**
+ * What Edit story starts from (sa_getStoryForEdit): the saved values, with
+ * the join code as the field holds it, "" for none.
+ */
+export type StoryEditValues = Omit<StoryValues, "joinCode"> & { joinCode: string };

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Avatar, Heading, HStack, List, Stack, Text } from "@chakra-ui/react";
 import type { StoryPlayer } from "@/lib/stories";
 import { useUser } from "@/components/auth/user-provider";
+import { JoinLinkButton } from "@/components/join-link/join-link-button";
 import { EmailInvitePopover } from "./email-invite-popover";
 import { InvitePlayersPopover } from "./invite-players-popover";
 import { JoinStoryButton } from "./join-story-button";
@@ -27,9 +28,11 @@ type Props = {
   mutedColor?: string;
 };
 
-// The Players section of a story's page: the heading, with the Invite
-// Players popover beside it for the storyteller (or Join for anyone else
-// while the story is looking for players), and the list under them.
+// The Players section of a story's page: the heading, with the
+// storyteller's three ways to invite beside it (by email, an account by
+// name, and the story's join link, which seats anyone, a guest included),
+// or Join for anyone else while the story is looking for players, and the
+// list under them.
 // The heading is here rather than in StoryDetails because the list is state:
 // a save in the popover, or a Join, shows the new players at once, without a
 // round trip through the page, and the buttons and the list they feed have
@@ -68,6 +71,7 @@ export function StoryPlayers({
               idStory={idStory}
               onInvited={(added) => setPlayers((current) => [...current, ...added])}
             />
+            <JoinLinkButton idStory={idStory} variant="button" onPlayerRemoved={drop} />
           </HStack>
         )}
       </HStack>

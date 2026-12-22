@@ -73,3 +73,10 @@ export const CHANGE_FAILED = "That could not be changed. Try again.";
 
 /** A session holds one introduction scene, and this would make a second. */
 export const SESSION_HAS_INTRO = "That session already has an introduction.";
+
+/**
+ * A story's join code is unique (stories_join_code_key), and this one is
+ * another story's. Edit story shows it under the code with a button that
+ * puts a fresh one in its place.
+ */
+export const JOIN_CODE_TAKEN = "Another story already uses this code.";

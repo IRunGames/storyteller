@@ -10,3 +10,17 @@ export const nicknameSchema = z
 /** The join form's one field; sa_joinByLink checks the nickname again. */
 export const joinSchema = z.object({ nickname: nicknameSchema });
 export type JoinValues = z.infer<typeof joinSchema>;
+
+/**
+ * The join code a storyteller sets on Edit story, the end of the story's
+ * /join/<code> link. Empty means no code: the story then has none until the
+ * table's join link makes one (sa_getOrCreateJoinLink). The characters are
+ * base64url's, so a code reads the same in a URL as typed; at least six,
+ * since anyone who guesses a code may take a seat, and at most 64, the
+ * longest the join page looks up.
+ */
+export const joinCodeSchema = z
+  .string()
+  .trim()
+  .regex(/^(?:[A-Za-z0-9_-]{6,64})?$/, "Use 6 to 64 letters, digits, hyphens or underscores.")
+  .transform((code) => code || null);

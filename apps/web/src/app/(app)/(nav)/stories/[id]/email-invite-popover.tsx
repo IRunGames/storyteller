@@ -35,7 +35,7 @@ import {
 import { applyActionErrors } from "@/lib/forms";
 
 /**
- * The Invite by email button beside Invite Players, for someone who may not
+ * The Invite by email button beside Invite Users, for someone who may not
  * have an account yet. The storyteller types an address and either sends
  * the invitation by mail or copies its link to send some other way; either
  * makes the same invitation (sa_inviteToStory). Whoever follows the link

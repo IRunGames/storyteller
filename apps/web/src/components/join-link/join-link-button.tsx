@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from "react";
 import {
   Badge,
   Box,
+  Button,
   Clipboard,
   Float,
   IconButton,
@@ -23,10 +24,15 @@ import { sa_getJoinCount, sa_getOrCreateJoinLink, type JoinLink } from "./action
 import { LinkPlayers } from "./link-players";
 
 /**
- * The storyteller's way to hand out the story's join link: a button in
- * their table's header, beside the session's notes, that opens the link,
- * ready to copy, and how many of the seats it may give out are taken. Anyone who follows it
- * sits at the story, as a guest if they have no account (/join/[code]).
+ * The storyteller's way to hand out the story's join link: a button that
+ * opens the link, ready to copy, and how many of the seats it may give out
+ * are taken. Anyone who follows it sits at the story, as a guest if they
+ * have no account (/join/[code]). It comes in two looks (`variant`): an
+ * icon in their table's header, beside the session's notes, with the chip
+ * below; and Invite by Link on the story's page, an outlined button among
+ * Invite by Email and Invite Users, as those two are, with no chip, so the
+ * page reads no count until the popover opens. There `onPlayerRemoved`
+ * hands whoever the popover takes out to the Players list beside it.
  *
  * The link is fetched each time the popover opens rather than with the
  * page: the code is made the first time it is asked for (sa_getOrCreateJoinLink),
@@ -44,7 +50,17 @@ import { LinkPlayers } from "./link-players";
  * NavFeedbackPopover gives. The button is sized as the notes button beside
  * it is, so the two read as one pair after the session.
  */
-export function JoinLinkButton({ idStory, atTable = 0 }: { idStory: number; atTable?: number }) {
+type Props = {
+  idStory: number;
+  /** Who is at the table, as the chat counts them; a change recounts the chip. */
+  atTable?: number;
+  /** "icon" for the table's header, with the chip; "button" for the story's page. */
+  variant?: "icon" | "button";
+  /** Someone the popover took out of the story, for a list of its players to drop. */
+  onPlayerRemoved?: (idUser: string) => void;
+};
+
+export function JoinLinkButton({ idStory, atTable = 0, variant = "icon", onPlayerRemoved }: Props) {
   const triggerId = useId();
   const [link, setLink] = useState<JoinLink | null | "loading">(null);
   const [failed, setFailed] = useState(false);
@@ -58,8 +74,10 @@ export function JoinLinkButton({ idStory, atTable = 0 }: { idStory: number; atTa
     }
   }
 
-  // atTable is only a signal that the count may have moved.
+  // atTable is only a signal that the count may have moved. The button has
+  // no chip, so it reads nothing until it opens.
   useEffect(() => {
+    if (variant === "button") return;
     let cancelled = false;
     sa_getJoinCount(idStory)
       .then((next) => {
@@ -69,7 +87,7 @@ export function JoinLinkButton({ idStory, atTable = 0 }: { idStory: number; atTa
     return () => {
       cancelled = true;
     };
-  }, [idStory, atTable]);
+  }, [idStory, atTable, variant]);
 
   async function load() {
     setLink("loading");
@@ -103,19 +121,28 @@ export function JoinLinkButton({ idStory, atTable = 0 }: { idStory: number; atTa
         if (details.open) void load();
       }}
     >
-      <IconButtonWithTooltip
-        label={name}
-        tooltip="Join link"
-        popoverTrigger={triggerId}
-        portalled={false}
-      >
-        <Link2 />
-        {chip && (
-          <Float placement="top-end" offset="1">
-            <Box aria-hidden="true">{chip}</Box>
-          </Float>
-        )}
-      </IconButtonWithTooltip>
+      {variant === "button" ? (
+        <Popover.Trigger asChild>
+          <Button variant="outline" size="sm">
+            <Link2 size={16} />
+            Invite by Link
+          </Button>
+        </Popover.Trigger>
+      ) : (
+        <IconButtonWithTooltip
+          label={name}
+          tooltip="Join link"
+          popoverTrigger={triggerId}
+          portalled={false}
+        >
+          <Link2 />
+          {chip && (
+            <Float placement="top-end" offset="1">
+              <Box aria-hidden="true">{chip}</Box>
+            </Float>
+          )}
+        </IconButtonWithTooltip>
+      )}
       <Portal>
         <Popover.Positioner>
           <Popover.Content w="sm">
@@ -150,7 +177,13 @@ export function JoinLinkButton({ idStory, atTable = 0 }: { idStory: number; atTa
                     </InputGroup>
                   </Clipboard.Root>
                   <Separator />
-                  <LinkPlayers idStory={idStory} onRemoved={() => void recount()} />
+                  <LinkPlayers
+                    idStory={idStory}
+                    onRemoved={(removed) => {
+                      void recount();
+                      if (removed) onPlayerRemoved?.(removed);
+                    }}
+                  />
                 </Stack>
               )}
             </Popover.Body>

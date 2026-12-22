@@ -21,7 +21,7 @@ import { toaster } from "@/components/ui/toaster";
 import type { StoryResource } from "@/lib/attachments";
 import { useLatest } from "@/hooks/use-latest";
 import { useNarrowerThan } from "@/hooks/use-narrower-than";
-import { JoinLinkButton } from "./join-link-button";
+import { JoinLinkButton } from "@/components/join-link/join-link-button";
 import { RunSceneSelect } from "./run-scene-select";
 import { RunSessionTitle } from "./run-session-title";
 

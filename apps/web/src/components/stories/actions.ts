@@ -64,9 +64,16 @@ import {
 import { storyInviteSchema } from "@/lib/invitation-schemas";
 import { SCENE_LOCKED_STATUS, SESSION_DONE_STATUS, SESSION_STATUS } from "@/lib/status";
 import { sessionEditSchema } from "@/lib/session-schemas";
-import { storySchema, type StoryValues } from "@/lib/story-schemas";
+import { storySchema, type StoryEditValues } from "@/lib/story-schemas";
 import { formErrors } from "@/lib/forms";
-import { NOT_A_PLAYER, NOT_YOUR_SESSION, STORY_NOT_FOUND, STORY_NOT_YOURS } from "@/lib/messages";
+import { isUniqueViolation } from "@/lib/db-errors";
+import {
+  JOIN_CODE_TAKEN,
+  NOT_A_PLAYER,
+  NOT_YOUR_SESSION,
+  STORY_NOT_FOUND,
+  STORY_NOT_YOURS,
+} from "@/lib/messages";
 import { isAdministrator } from "@/lib/user-types";
 import { activeStoryLimit, activeStoryLimitMessage, type StoryAllowance } from "@/lib/story-limits";
 
@@ -408,7 +415,7 @@ export async function sa_leaveStory(idStory: number): Promise<LeaveStoryResult> 
 
 /**
  * Up to ten users whose name, nickname or email contains the query, for the
- * Invite Players popover on a story the caller created. Case blind, over the
+ * Invite Users popover on a story the caller created. Case blind, over the
  * generated s_users.search_text column, and without the storyteller or anyone
  * already seated, so the list only ever offers people who can be added. A
  * blank query finds nobody rather than everybody.
@@ -999,9 +1006,10 @@ export async function sa_createStory(
  * story, and a non-owner gets the same not-found page as a bad id rather
  * than a hint that the story is there. The nullable columns come back as
  * "" because that is what the form's inputs post and what storySchema turns
- * back into null.
+ * back into null. The join code is the storyteller's own to see and change,
+ * which is why it is read here and nowhere a player looks.
  */
-export async function sa_getStoryForEdit(idStory: number): Promise<StoryValues | null> {
+export async function sa_getStoryForEdit(idStory: number): Promise<StoryEditValues | null> {
   const user = await requireAccount();
 
   // As in sa_getStory: an id Postgres cannot compare is not a story.
@@ -1017,13 +1025,14 @@ export async function sa_getStoryForEdit(idStory: number): Promise<StoryValues |
       isActive: stories.isActive,
       isArchived: stories.isArchived,
       isPublic: stories.isPublic,
+      joinCode: stories.joinCode,
     })
     .from(stories)
     .where(and(eq(stories.idStory, id.data), eq(stories.idCreatedByUser, user.id)))
     .limit(1);
   if (!story) return null;
 
-  return { ...story, summary: story.summary ?? "" };
+  return { ...story, summary: story.summary ?? "", joinCode: story.joinCode ?? "" };
 }
 
 /**
@@ -1144,6 +1153,13 @@ export async function sa_getStorySystemDecks(idStory: number): Promise<StorySyst
  *
  * A change of system takes nothing else: the story's decks are its own, and
  * the new system's set is not copied in (the storyteller adds those decks).
+ *
+ * The join code is written only when the form sends one, which it does only
+ * when the storyteller changed it; the old link stops working at once. A
+ * code another story has is refused by stories_join_code_key, and comes back
+ * on the field as JOIN_CODE_TAKEN with nothing in the save written. The
+ * index is what decides rather than a lookup first, so two storytellers
+ * saving the same code at once cannot both have it.
  */
 export async function sa_updateStory(
   idStory: number,
@@ -1163,7 +1179,7 @@ export async function sa_updateStory(
   // system as the UPDATE reads it.
   const systemChanges = sql`${stories.idSystem} IS DISTINCT FROM ${values.idSystem}::integer`;
   const owned = and(eq(stories.idStory, id), eq(stories.idCreatedByUser, user.id));
-  const result = await db.transaction(
+  const save = db.transaction(
     async (tx): Promise<{ refused: string } | { updated: { idStory: number }[] }> => {
       // A retired or archived story saved as active comes back, and counts
       // against the storyteller's limit (lib/story-limits.ts); the refusal
@@ -1191,6 +1207,7 @@ export async function sa_updateStory(
           isActive: values.isActive,
           isArchived: values.isArchived,
           isPublic: values.isPublic,
+          ...(values.joinCode !== undefined && { joinCode: values.joinCode }),
           // Only the creator gets here, so the archiver is always the caller.
           // Null on the way out is what the unarchive trigger would set anyway;
           // archived_at is the database's to stamp and clear.
@@ -1206,6 +1223,14 @@ export async function sa_updateStory(
       return { updated };
     },
   );
+  // The join code is the only unique column this UPDATE writes besides the
+  // key it does not change, so a unique violation here is the code. Anything
+  // else that goes wrong is thrown on as it is (lib/db-errors.ts).
+  const result = await save.catch((error: unknown) => {
+    if (isUniqueViolation(error)) return { taken: true } as const;
+    throw error;
+  });
+  if ("taken" in result) return { ok: false, errors: { joinCode: JOIN_CODE_TAKEN } };
   if ("refused" in result) return { ok: false, errors: { root: result.refused } };
   if (result.updated.length === 0) {
     // The story was read as the caller's above, so a write that found no

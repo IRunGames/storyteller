@@ -46,6 +46,21 @@ const sa_leaveStory = mock.fn<(idStory: number) => Promise<{ ok: boolean }>>(asy
 const sa_joinStory = mock.fn<(idStory: number) => Promise<{ ok: true; player: StoryPlayer }>>(
   async () => ({ ok: true, player: { idUser: "u-viewer", name: "Viewer", image: null } }),
 );
+// The join link's popover: Pol came in by the link.
+const sa_getOrCreateJoinLink = mock.fn(async (_idStory: number) => ({
+  code: "AbCdEfGhIjKl",
+  joined: 1,
+  cap: 3,
+}));
+const sa_getJoinCount = mock.fn(async (_idStory: number) => ({ joined: 1, cap: 3 }));
+type LinkPlayer = { idUser: string; name: string; isGuest: boolean; status: null };
+const POL_BY_LINK: LinkPlayer = { idUser: "u2", name: "Pol", isGuest: true, status: null };
+let linkPlayers: LinkPlayer[] = [];
+const sa_listLinkPlayers = mock.fn(async (_idStory: number) => linkPlayers);
+const sa_removeLinkPlayer = mock.fn(async (_idStory: number, idUser: string) => {
+  linkPlayers = linkPlayers.filter((player) => player.idUser !== idUser);
+  return { ok: true as const };
+});
 const router = mockRouter();
 
 let StoryPlayers: typeof import("./story-players").StoryPlayers;
@@ -64,6 +79,14 @@ describe("StoryPlayers", () => {
         sa_joinStory,
       },
     });
+    mock.module("@/components/join-link/actions", {
+      namedExports: {
+        sa_getOrCreateJoinLink,
+        sa_getJoinCount,
+        sa_listLinkPlayers,
+        sa_removeLinkPlayer,
+      },
+    });
     // The leave button refreshes the page once the seat is given up.
     mockNavigation({ router });
     ({ StoryPlayers } = await import("./story-players"));
@@ -74,6 +97,10 @@ describe("StoryPlayers", () => {
     sa_addStoryPlayers.mock.resetCalls();
     sa_removeStoryPlayer.mock.resetCalls();
     sa_leaveStory.mock.resetCalls();
+    sa_getOrCreateJoinLink.mock.resetCalls();
+    sa_getJoinCount.mock.resetCalls();
+    sa_removeLinkPlayer.mock.resetCalls();
+    linkPlayers = [POL_BY_LINK];
   });
 
   it("carries the section heading under the id it is given", () => {
@@ -110,17 +137,47 @@ describe("StoryPlayers", () => {
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });
 
-  it("offers Invite Players to the storyteller only", () => {
+  it("offers Invite Users and Invite by Link to the storyteller only", () => {
     const { unmount } = renderWithProviders(
       <StoryPlayers idStory={7} headingId="players" initial={[]} isOwner={true} />,
     );
-    expect(screen.getByRole("button", { name: "Invite Players" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Invite Users" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Invite by Link" })).toBeInTheDocument();
     unmount();
 
     renderWithProviders(
       <StoryPlayers idStory={7} headingId="players" initial={[]} isOwner={false} />,
     );
-    expect(screen.queryByRole("button", { name: "Invite Players" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Invite Users" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Invite by Link" })).not.toBeInTheDocument();
+  });
+
+  it("hands out the join link from Invite by Link, and drops whoever its popover removes", async () => {
+    const u = userEvent.setup();
+    renderWithProviders(
+      <StoryPlayers idStory={7} headingId="players" initial={players} isOwner={true} />,
+    );
+    // Nothing is read for the link until its popover opens.
+    expect(sa_getOrCreateJoinLink.mock.callCount()).toBe(0);
+    expect(sa_getJoinCount.mock.callCount()).toBe(0);
+
+    await u.click(screen.getByRole("button", { name: "Invite by Link" }));
+    expect(await screen.findByRole("textbox", { name: "Join link" })).toHaveValue(
+      `${window.location.origin}/join/AbCdEfGhIjKl`,
+    );
+    expect(sa_getOrCreateJoinLink.mock.calls[0].arguments).toEqual([7]);
+
+    // The popover's own list, since the Players list has a Remove Pol too.
+    await u.click(screen.getByRole("button", { name: "Show who joined" }));
+    const joined = await screen.findByRole("list", { name: "Joined by the link" });
+    await u.click(within(joined).getByRole("button", { name: "Remove Pol" }));
+    await u.click(within(joined).getByRole("button", { name: "Remove" }));
+
+    await waitFor(() => expect(sa_removeLinkPlayer.mock.callCount()).toBe(1));
+    expect(sa_removeLinkPlayer.mock.calls[0].arguments).toEqual([7, "u2"]);
+    // Gone from the Players list, and from the popover's own once it reloads.
+    await waitFor(() => expect(screen.queryByText("Pol")).toBeNull());
+    expect(screen.getByText("PaulKhash")).toBeInTheDocument();
   });
 
   it("adds the invited players to the list once they are saved", async () => {
@@ -129,8 +186,8 @@ describe("StoryPlayers", () => {
       <StoryPlayers idStory={7} headingId="players" initial={players} isOwner={true} />,
     );
 
-    await u.click(screen.getByRole("button", { name: "Invite Players" }));
-    const dialog = await screen.findByRole("dialog", { name: "Invite players" });
+    await u.click(screen.getByRole("button", { name: "Invite Users" }));
+    const dialog = await screen.findByRole("dialog", { name: "Invite users" });
     await u.type(within(dialog).getByRole("searchbox", { name: "Search players" }), "lu");
     await u.click(await within(dialog).findByRole("checkbox", { name: /Luna/ }));
     await u.click(within(dialog).getByRole("button", { name: "Save" }));

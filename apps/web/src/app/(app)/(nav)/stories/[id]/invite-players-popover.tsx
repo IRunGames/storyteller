@@ -27,7 +27,7 @@ type Props = {
   onInvited: (added: StoryPlayer[]) => void;
 };
 
-// The Invite Players button under a story's players and the popover it
+// The Invite Users button under a story's players and the popover it
 // opens: a search box, the matches as checkboxes, and Save or Cancel.
 //
 // The selection is a Map keyed by user id rather than a flag on each match,
@@ -120,7 +120,7 @@ export function InvitePlayersPopover({ idStory, onInvited }: Props) {
       <Popover.Trigger asChild>
         <Button variant="outline" size="sm">
           <UserPlus size={16} />
-          Invite Players
+          Invite Users
         </Button>
       </Popover.Trigger>
       <Portal>
@@ -130,7 +130,7 @@ export function InvitePlayersPopover({ idStory, onInvited }: Props) {
             {/* Popover.Title, not bare text: it is what the dialog's
                 aria-labelledby points at, so the popover gets a name. */}
             <Popover.Header fontWeight="semibold">
-              <Popover.Title>Invite players</Popover.Title>
+              <Popover.Title>Invite users</Popover.Title>
             </Popover.Header>
             <Popover.Body>
               <Stack gap="4">

@@ -41,8 +41,8 @@ async function openPopover(onInvited = mock.fn<(added: StoryPlayer[]) => void>()
       <Toaster />
     </>,
   );
-  await u.click(screen.getByRole("button", { name: "Invite Players" }));
-  const dialog = await screen.findByRole("dialog", { name: "Invite players" });
+  await u.click(screen.getByRole("button", { name: "Invite Users" }));
+  const dialog = await screen.findByRole("dialog", { name: "Invite users" });
   // The popover moves focus into itself a beat after the dialog appears; under
   // jsdom it lands on the content element. A test that starts typing before
   // then loses whatever it types after the move, so wait for it.
@@ -156,7 +156,7 @@ describe("InvitePlayersPopover", () => {
     expect(onInvited.mock.callCount()).toBe(1);
     expect(onInvited.mock.calls[0].arguments[0]).toHaveLength(2);
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Invite players" })).not.toBeInTheDocument(),
+      expect(screen.queryByRole("dialog", { name: "Invite users" })).not.toBeInTheDocument(),
     );
     expect(await screen.findByText("Invited 2 players.")).toBeInTheDocument();
   });
@@ -184,12 +184,12 @@ describe("InvitePlayersPopover", () => {
     await u.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Invite players" })).not.toBeInTheDocument(),
+      expect(screen.queryByRole("dialog", { name: "Invite users" })).not.toBeInTheDocument(),
     );
     expect(sa_addStoryPlayers.mock.callCount()).toBe(0);
 
-    await u.click(screen.getByRole("button", { name: "Invite Players" }));
-    const reopened = await screen.findByRole("dialog", { name: "Invite players" });
+    await u.click(screen.getByRole("button", { name: "Invite Users" }));
+    const reopened = await screen.findByRole("dialog", { name: "Invite users" });
     expect(within(reopened).getByRole("searchbox", { name: "Search players" })).toHaveValue("");
     expect(within(reopened).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(reopened).getByRole("button", { name: "Save" })).toBeDisabled();

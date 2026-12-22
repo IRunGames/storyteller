@@ -60,6 +60,17 @@ describe("storySchema", () => {
     });
   });
 
+  it("leaves the join code out when the form sends none, and checks one it sends", () => {
+    // The New story form has no join code, and Edit story sends it only
+    // when the storyteller changed it; absent means leave the column alone.
+    expect(storySchema.parse(good)).not.toHaveProperty("joinCode");
+    expect(storySchema.parse({ ...good, joinCode: " dragons-den " }).joinCode).toBe("dragons-den");
+    expect(storySchema.parse({ ...good, joinCode: "" }).joinCode).toBeNull();
+    expect(Object.keys(messagesFor(storySchema.safeParse({ ...good, joinCode: "abc" })))).toEqual([
+      "joinCode",
+    ]);
+  });
+
   it("treats an empty system as none", () => {
     const result = storySchema.safeParse({ ...good, idSystem: "" });
 

@@ -403,7 +403,7 @@ describe("RunTable", () => {
         sa_setSessionNotes: mock.fn(),
       },
     });
-    mock.module("./actions", {
+    mock.module("@/components/join-link/actions", {
       namedExports: {
         sa_getJoinCount: mock.fn(async () => ({ joined: 0, cap: 3 })),
         sa_listLinkPlayers: mock.fn(async () => []),

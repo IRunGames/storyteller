@@ -5,6 +5,7 @@ import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   Alert,
+  Badge,
   Button,
   Checkbox,
   Field,
@@ -18,8 +19,9 @@ import {
 } from "@chakra-ui/react";
 import { Archive, ArchiveRestore } from "lucide-react";
 import type { z } from "zod";
-import { storySchema, type StoryValues } from "@/lib/story-schemas";
+import { storySchema, type StoryEditValues, type StoryValues } from "@/lib/story-schemas";
 import { applyActionErrors } from "@/lib/forms";
+import { StoryTitleMenu } from "@/components/stories/story-title-menu";
 
 // The fields the form registers, which an action's refusal may name; the
 // schema is a transform, so its shape is not there to read them from.
@@ -31,9 +33,11 @@ const STORY_FIELDS = [
   "isActive",
   "isArchived",
   "isPublic",
+  "joinCode",
 ] as const;
 import { sa_createStory, sa_updateStory } from "@/components/stories/actions";
 import { FormError } from "@/components/forms/form-error";
+import { JoinCodeField } from "./join-code-field";
 
 // What the form fields hold before the schema runs: the System <select> keeps
 // its raw string, and storySchema's preprocess turns it into a number or
@@ -45,11 +49,12 @@ type Props = {
   /**
    * The story being edited, with its current values and whether it has its
    * own stat block, which a change of system deletes. Absent for the New
-   * story page: the same fields then start empty and create a story instead.
+   * story page: the same fields then start empty and create a story instead,
+   * and there is no join code to show.
    */
   story?: {
     idStory: number;
-    values: StoryValues;
+    values: StoryEditValues;
     hasOwnStatBlock: boolean;
   };
   /**
@@ -116,8 +121,14 @@ export function StoryForm({ systems, story, afterCreate }: Props) {
   const savedSystem = systems.find((system) => system.idSystem === story?.values.idSystem);
 
   async function onSubmit(values: StoryValues) {
+    // The join code goes only when it differs from the saved one, so a save
+    // leaves alone a code the table made while this form was open
+    // (storySchema's joinCode). Both sides are compared as the schema
+    // leaves them: trimmed, and null for none.
+    const { joinCode, ...withoutCode } = values;
+    const codeChanged = !!story && joinCode !== (story.values.joinCode.trim() || null);
     const result = story
-      ? await sa_updateStory(story.idStory, values, {
+      ? await sa_updateStory(story.idStory, codeChanged ? values : withoutCode, {
           dropStatBlock: dropsStatBlock,
         })
       : await sa_createStory(values, afterCreate);
@@ -161,8 +172,28 @@ export function StoryForm({ systems, story, afterCreate }: Props) {
   return (
     <Stack gap="6">
       <HStack justify="space-between" align="flex-start" gap="4">
-        <Stack gap="1">
-          <Heading size="2xl">{story ? "Edit story" : "New story"}</Heading>
+        <Stack gap="1" minW="0">
+          {/* On Edit story, as on the Library and the Storyboard: the
+              story's title as the page's heading, its caret opening the
+              story's other pages (StoryTitleMenu, which marks Edit as the
+              one this is), and a pill after it naming the page. The title
+              is the saved one, which the form's Title field changes only
+              once it is saved. */}
+          {story ? (
+            <HStack gap="2" align="center" wrap="wrap" minW="0">
+              <StoryTitleMenu
+                idStory={story.idStory}
+                title={story.values.title}
+                isStoryteller
+                size="2xl"
+              />
+              <Badge variant="solid" colorPalette="blue" flexShrink="0">
+                Edit story
+              </Badge>
+            </HStack>
+          ) : (
+            <Heading size="2xl">New story</Heading>
+          )}
           {!story && <Text color="fg.muted">Give it a name and a system; the rest can wait.</Text>}
         </Stack>
         {/* On Edit story, whether the story is still played sits on the
@@ -279,6 +310,8 @@ export function StoryForm({ systems, story, afterCreate }: Props) {
               </Field.Root>
             )}
           />
+
+          {story && <JoinCodeField control={control} savedCode={story.values.joinCode} />}
 
           {/* At the lower right, as a dialog's footer lays them out: Cancel,
               then the action. Cancel is a link back to the story's page with

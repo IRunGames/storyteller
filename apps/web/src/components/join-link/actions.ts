@@ -1,6 +1,5 @@
 "use server";
 
-import { randomBytes } from "node:crypto";
 import { and, asc, count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { idSchema } from "@/lib/schemas";
@@ -9,18 +8,18 @@ import { removeSeat } from "@/db/seats";
 import { ownedStory } from "@/db/story-access";
 import { requireAccount } from "@/lib/authorize";
 import { recountTable, removeGuestsFrom } from "@/lib/guests";
-import { joinCap } from "@/lib/join";
+import { joinCap, newJoinCode } from "@/lib/join";
 import { WAITING_STALE_SECONDS } from "@/lib/play";
 import { publishLater } from "@/lib/realtime/publish";
 import { publishSceneChanged } from "@/lib/realtime/publish-scene";
 
 const { stories, storyPlayers, user: users } = schema;
 
-// The story's join link and who came in by it: the link button in the run
-// table's header, which hands the link out, counts its seats and lists and
-// removes the people who took one. Beside the run page, since only its
-// header hands the link out. Every action here
-// starts with requireAccount() and answers only the story's storyteller.
+// The story's join link and who came in by it: the link button
+// (JoinLinkButton) in the run table's header and among the story page's
+// invite buttons, which hands the link out, counts its seats and lists and
+// removes the people who took one. Every action here starts with
+// requireAccount() and answers only the story's storyteller.
 
 export type JoinLink = {
   /** The code in /join/<code>; the page builds the link from its own origin. */
@@ -44,17 +43,18 @@ async function seatsFromLink(idStory: number): Promise<number> {
  * The story's join link, for the storyteller to hand to people without an
  * account, made the first time it is asked for and kept after that, so a
  * link already sent keeps working: coalesce in the UPDATE leaves one that is
- * there alone, and two tabs asking at once get the same code. Nine random
- * bytes make a 12-character base64url code, too many to guess. Named for
- * what it does, since asking may write; sa_getJoinCount reads alone. Null
- * for anyone but the story's storyteller.
+ * there alone, and two tabs asking at once get the same code. The code is
+ * newJoinCode's, as Edit story's recycle button makes; the storyteller
+ * changes or clears it there. Named for what it does, since asking may
+ * write; sa_getJoinCount reads alone. Null for anyone but the story's
+ * storyteller.
  */
 export async function sa_getOrCreateJoinLink(idStory: number): Promise<JoinLink | null> {
   const user = await requireAccount();
   const id = idSchema.safeParse(idStory);
   if (!id.success) return null;
 
-  const fresh = randomBytes(9).toString("base64url");
+  const fresh = newJoinCode();
   const [story] = await db
     .update(stories)
     .set({ joinCode: sql`coalesce(${stories.joinCode}, ${fresh})` })

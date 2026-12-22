@@ -16,6 +16,7 @@ const values = {
   isActive: true,
   isArchived: false,
   isPublic: false,
+  joinCode: "",
 };
 const systemDecks: StorySystemDecks = {
   idSystem: -122,

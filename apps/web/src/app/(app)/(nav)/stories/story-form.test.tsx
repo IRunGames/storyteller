@@ -4,7 +4,9 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
+import { mockNavigation } from "@/test/mocks";
 import type { StoryValues } from "@/lib/story-schemas";
+import { JOIN_CODE_TAKEN } from "@/lib/messages";
 
 const systems = [
   { idSystem: -6, label: "Daggerheart (1e)" },
@@ -20,11 +22,7 @@ const sa_createStory =
   mock.fn<(values: StoryValues, afterCreate?: string) => Promise<Result>>(noErrors);
 const sa_updateStory =
   mock.fn<
-    (
-      idStory: number,
-      values: StoryValues,
-      options: { dropStatBlock: boolean },
-    ) => Promise<Result>
+    (idStory: number, values: StoryValues, options: { dropStatBlock: boolean }) => Promise<Result>
   >(noErrors);
 
 let StoryForm: typeof import("./story-form").StoryForm;
@@ -39,14 +37,32 @@ const existing = {
     isActive: true,
     isArchived: false,
     isPublic: false,
+    joinCode: "AbCdEf123_-x",
   },
   hasOwnStatBlock: false,
 };
+
+// What a save sends when the join code was left as it was: everything but
+// the code, which the action then leaves alone.
+const { joinCode: _untouched, ...sent } = existing.values;
 
 describe("StoryForm", () => {
   before(async () => {
     mock.module("@/components/stories/actions", {
       namedExports: { sa_createStory, sa_updateStory },
+    });
+    // Edit story's header holds the story's menu (StoryTitleMenu), which
+    // reads the page it is on and imports the actions of its Play and
+    // Resources entries; its own test file covers those.
+    mockNavigation({ pathname: "/stories/-15/edit" });
+    mock.module("@/components/sessions/actions", {
+      namedExports: {
+        sa_listUnfinishedSessions: async () => [],
+        sa_startPlaying: async () => ({ error: "Refused for the test." }),
+      },
+    });
+    mock.module("@/components/uploads/actions", {
+      namedExports: { sa_listStoryResources: async () => [] },
     });
     ({ StoryForm } = await import("./story-form"));
   });
@@ -134,7 +150,6 @@ describe("StoryForm", () => {
     const user = userEvent.setup();
 
     renderWithProviders(<StoryForm systems={systems} story={existing} />);
-    expect(screen.getByRole("heading", { name: "Edit story" })).toBeInTheDocument();
     // Cancel is a link back to the story's page, beside Save.
     expect(screen.getByRole("link", { name: "Cancel" })).toHaveAttribute("href", "/stories/-15");
     // Active is on the heading's line, before the fields, beside Archive.
@@ -159,7 +174,7 @@ describe("StoryForm", () => {
     await waitFor(() => expect(sa_updateStory.mock.callCount()).toBe(1));
     expect(sa_updateStory.mock.calls[0].arguments).toEqual([
       -15,
-      { ...existing.values, title: "Vampire: Chicago" },
+      { ...sent, title: "Vampire: Chicago" },
       { dropStatBlock: false },
     ]);
     expect(sa_createStory.mock.callCount()).toBe(0);
@@ -186,7 +201,7 @@ describe("StoryForm", () => {
     await waitFor(() => expect(sa_updateStory.mock.callCount()).toBe(1));
     expect(sa_updateStory.mock.calls[0].arguments).toEqual([
       -15,
-      { ...existing.values, idSystem: -26 },
+      { ...sent, idSystem: -26 },
       { dropStatBlock: true },
     ]);
 
@@ -211,7 +226,7 @@ describe("StoryForm", () => {
     await waitFor(() => expect(sa_updateStory.mock.callCount()).toBe(1));
     expect(sa_updateStory.mock.calls[0].arguments).toEqual([
       -15,
-      { ...existing.values, idSystem: -26 },
+      { ...sent, idSystem: -26 },
       { dropStatBlock: false },
     ]);
   });
@@ -227,7 +242,7 @@ describe("StoryForm", () => {
     await waitFor(() => expect(sa_updateStory.mock.callCount()).toBe(1));
     expect(sa_updateStory.mock.calls[0].arguments).toEqual([
       -15,
-      { ...existing.values, idSystem: null },
+      { ...sent, idSystem: null },
       { dropStatBlock: false },
     ]);
   });
@@ -250,7 +265,7 @@ describe("StoryForm", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(sa_updateStory.mock.callCount()).toBe(1));
     expect(sa_updateStory.mock.calls[0].arguments[1]).toEqual({
-      ...existing.values,
+      ...sent,
       isLookingForPlayers: false,
       isActive: false,
       isArchived: true,
@@ -264,5 +279,124 @@ describe("StoryForm", () => {
     );
     expect(screen.getByLabelText(/Active/)).toBeEnabled();
     expect(screen.getByLabelText(/Active/)).not.toBeChecked();
+  });
+
+  it("heads Edit story with the story's menu, which opens on the story's other pages", async () => {
+    const user = userEvent.setup();
+
+    renderWithProviders(<StoryForm systems={systems} story={existing} />);
+    const heading = screen.getByRole("heading", { level: 1 });
+    await user.click(within(heading).getByRole("button", { name: existing.values.title }));
+
+    // The page it is on is marked, not linked; the others are links.
+    expect(await screen.findByRole("menuitem", { name: "Edit" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByRole("menuitem", { name: "Overview" })).toHaveAttribute(
+      "href",
+      "/stories/-15",
+    );
+    expect(screen.getByRole("menuitem", { name: "Library" })).toHaveAttribute(
+      "href",
+      "/stories/-15/library",
+    );
+  });
+
+  it("has no story menu on the New story form", () => {
+    renderWithProviders(<StoryForm systems={systems} />);
+    expect(screen.queryByRole("button", { name: existing.values.title })).toBeNull();
+    expect(screen.getByRole("heading", { name: "New story" })).toBeInTheDocument();
+  });
+
+  it("has no join code on the New story form", () => {
+    renderWithProviders(<StoryForm systems={systems} />);
+    expect(screen.queryByLabelText(/Join code/)).toBeNull();
+  });
+
+  it("shows the story's join code and copies its join link", async () => {
+    const user = userEvent.setup();
+
+    renderWithProviders(<StoryForm systems={systems} story={existing} />);
+    expect(screen.getByLabelText(/Join code/)).toHaveValue(existing.values.joinCode);
+
+    await user.click(screen.getByRole("button", { name: "Copy the join link" }));
+    expect(await window.navigator.clipboard.readText()).toBe(
+      `${window.location.origin}/join/${existing.values.joinCode}`,
+    );
+  });
+
+  it("puts a fresh code in the field with the recycle button, copies its link, and saves it", async () => {
+    const user = userEvent.setup();
+
+    renderWithProviders(<StoryForm systems={systems} story={existing} />);
+    const field = screen.getByLabelText(/Join code/);
+    await user.click(screen.getByRole("button", { name: "Make a new code" }));
+    const fresh = (field as HTMLInputElement).value;
+    expect(fresh).toMatch(/^[A-Za-z0-9_-]{12}$/);
+    expect(fresh).not.toBe(existing.values.joinCode);
+
+    await user.click(screen.getByRole("button", { name: "Copy the join link" }));
+    expect(await window.navigator.clipboard.readText()).toBe(
+      `${window.location.origin}/join/${fresh}`,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(sa_updateStory.mock.callCount()).toBe(1));
+    expect(sa_updateStory.mock.calls[0].arguments[1]).toEqual({
+      ...existing.values,
+      joinCode: fresh,
+    });
+  });
+
+  it("saves a code the storyteller types, and refuses a short one without asking the server", async () => {
+    const user = userEvent.setup();
+
+    renderWithProviders(<StoryForm systems={systems} story={existing} />);
+    const field = screen.getByLabelText(/Join code/);
+    await user.clear(field);
+    await user.type(field, "abc");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(field).toHaveAttribute("aria-invalid", "true"));
+    expect(sa_updateStory.mock.callCount()).toBe(0);
+
+    await user.type(field, "-dragons");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(sa_updateStory.mock.callCount()).toBe(1));
+    expect(sa_updateStory.mock.calls[0].arguments[1]).toEqual({
+      ...existing.values,
+      joinCode: "abc-dragons",
+    });
+  });
+
+  it("says when another story has the code, and offers a fresh one in its place", async () => {
+    const user = userEvent.setup();
+    sa_updateStory.mock.mockImplementation(async () => ({
+      ok: false,
+      errors: { joinCode: JOIN_CODE_TAKEN },
+    }));
+
+    renderWithProviders(<StoryForm systems={systems} story={existing} />);
+    const field = screen.getByLabelText(/Join code/);
+    expect(screen.queryByRole("button", { name: "Generate a new code" })).toBeNull();
+    await user.clear(field);
+    await user.type(field, "dragons-den");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(field).toHaveAttribute("aria-invalid", "true"));
+    expect(field).toHaveAccessibleErrorMessage(JOIN_CODE_TAKEN);
+
+    await user.click(screen.getByRole("button", { name: "Generate a new code" }));
+    const fresh = (field as HTMLInputElement).value;
+    expect(fresh).toMatch(/^[A-Za-z0-9_-]{12}$/);
+    await waitFor(() => expect(field).not.toHaveAttribute("aria-invalid"));
+    expect(screen.queryByRole("button", { name: "Generate a new code" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(sa_updateStory.mock.callCount()).toBe(2));
+    expect(sa_updateStory.mock.calls[1].arguments[1]).toEqual({
+      ...existing.values,
+      joinCode: fresh,
+    });
   });
 });

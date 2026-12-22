@@ -96,6 +96,16 @@ const section = (name: string) => screen.getByRole("region", { name });
 
 describe("StoryDetails", () => {
   before(async () => {
+    // The Players section's Invite by Link reads nothing until it opens;
+    // its own test file covers the popover.
+    mock.module("@/components/join-link/actions", {
+      namedExports: {
+        sa_getOrCreateJoinLink: async () => null,
+        sa_getJoinCount: async () => null,
+        sa_listLinkPlayers: async () => [],
+        sa_removeLinkPlayer: async () => ({ ok: true }),
+      },
+    });
     // The sessions list imports its server action itself; mocked so the
     // details page can be rendered without a database.
     mock.module("@/components/stories/actions", {
@@ -390,7 +400,7 @@ describe("StoryDetails", () => {
     expect(screen.queryByRole("button", { name: "Play" })).not.toBeInTheDocument();
   });
 
-  it("offers the storyteller an Invite Players button beside the Players heading", () => {
+  it("offers the storyteller an Invite Users button beside the Players heading", () => {
     const { unmount } = renderWithProviders(
       <StoryDetails
         story={{ ...story, isOwner: true }}
@@ -404,7 +414,7 @@ describe("StoryDetails", () => {
       />,
     );
     expect(
-      within(section("Players")).getByRole("button", { name: "Invite Players" }),
+      within(section("Players")).getByRole("button", { name: "Invite Users" }),
     ).toBeInTheDocument();
     unmount();
 
@@ -420,7 +430,7 @@ describe("StoryDetails", () => {
         designs={[]}
       />,
     );
-    expect(screen.queryByRole("button", { name: "Invite Players" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Invite Users" })).not.toBeInTheDocument();
   });
 
   it("leaves out the lines it has nothing for", () => {

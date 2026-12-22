@@ -371,7 +371,7 @@ account rather than as a guest. There are two kinds, both rows of
 `invitations` ([`db/invitations.ts`](../src/db/invitations.ts)):
 
 - **A storyteller's**, to one of their stories: the Invite by Email button
-  beside Invite Players (`sa_inviteToStory`). Only the story's owner may
+  beside Invite Users (`sa_inviteToStory`). Only the story's owner may
   send one. Accepting it seats the account at the story. The seat is not a
   link seat, so it does not count against the join link's cap.
 - **An administrator's**, to the app with an account type: the Invitations

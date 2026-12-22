@@ -15,7 +15,7 @@ import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import { initialStatus, pausePair, terminalStatus } from "@/test/workflow";
 import { describeWithDb, type Db, type Tables } from "@/test/db-suite";
-import { STORY_NOT_FOUND, STORY_NOT_YOURS } from "@/lib/messages";
+import { JOIN_CODE_TAKEN, STORY_NOT_FOUND, STORY_NOT_YOURS } from "@/lib/messages";
 
 const TEST_USER_EMAIL = "stories-actions@example.test";
 let testUser = "";
@@ -752,6 +752,8 @@ describeWithDb("stories actions", { email: TEST_USER_EMAIL }, (suite) => {
       isActive: false,
       isArchived: false,
       isPublic: false,
+      // No code yet: the field holds "" for one, as it does for the summary.
+      joinCode: "",
     });
     expect(await actions.sa_getStoryForEdit(storyA)).toBeNull();
     expect(await actions.sa_getStoryForEdit(2 ** 40)).toBeNull();
@@ -772,7 +774,7 @@ describeWithDb("stories actions", { email: TEST_USER_EMAIL }, (suite) => {
 
     // On success the action redirects, which Next implements by throwing.
     await expect(actions.sa_updateStory(storyD, values)).rejects.toThrow(/NEXT_REDIRECT/);
-    expect(await actions.sa_getStoryForEdit(storyD)).toEqual(values);
+    expect(await actions.sa_getStoryForEdit(storyD)).toEqual({ ...values, joinCode: "" });
     const [row] = await db
       .select({ idUpdatedByUser: tables.stories.idUpdatedByUser })
       .from(tables.stories)
@@ -790,6 +792,66 @@ describeWithDb("stories actions", { email: TEST_USER_EMAIL }, (suite) => {
       ok: false,
       errors: { title: "Please give the story a title." },
     });
+  });
+
+  it("sets, keeps and clears the story's join code from the edit form, and refuses one another story has", async () => {
+    // The story as the earlier tests left it, saved back unchanged but for
+    // the code, so the tests after this one find it as they expect.
+    const { joinCode: _none, ...current } = (await actions.sa_getStoryForEdit(storyD))!;
+    const codeOf = async (idStory: number) => {
+      const [row] = await db
+        .select({ code: tables.stories.joinCode })
+        .from(tables.stories)
+        .where(eq(tables.stories.idStory, idStory));
+      return row.code;
+    };
+    // Random, so a code left behind by a run that died before its cleanup
+    // cannot collide with this run's.
+    const mine = `fixture-d-${crypto.randomUUID().slice(0, 8)}`;
+    const taken = `fixture-a-${crypto.randomUUID().slice(0, 8)}`;
+    try {
+      await expect(
+        actions.sa_updateStory(storyD, { ...current, joinCode: ` ${mine} ` }),
+      ).rejects.toThrow(/NEXT_REDIRECT/);
+      expect(await codeOf(storyD)).toBe(mine);
+      expect((await actions.sa_getStoryForEdit(storyD))?.joinCode).toBe(mine);
+
+      // A save that sends no code leaves the one there alone.
+      await expect(actions.sa_updateStory(storyD, current)).rejects.toThrow(/NEXT_REDIRECT/);
+      expect(await codeOf(storyD)).toBe(mine);
+
+      // Another story's code is refused on the field, and nothing else in
+      // the same save lands.
+      await db
+        .update(tables.stories)
+        .set({ joinCode: taken })
+        .where(eq(tables.stories.idStory, storyA));
+      expect(
+        await actions.sa_updateStory(storyD, {
+          ...current,
+          title: `${current.title} (renamed)`,
+          joinCode: taken,
+        }),
+      ).toEqual({ ok: false, errors: { joinCode: JOIN_CODE_TAKEN } });
+      expect(await codeOf(storyD)).toBe(mine);
+      expect((await actions.sa_getStoryForEdit(storyD))?.title).toBe(current.title);
+
+      // A code that breaks the rules never reaches the database.
+      expect(
+        Object.keys((await actions.sa_updateStory(storyD, { ...current, joinCode: "abc" })).errors),
+      ).toEqual(["joinCode"]);
+
+      // Saved empty, the story has no code until the table makes one.
+      await expect(actions.sa_updateStory(storyD, { ...current, joinCode: "" })).rejects.toThrow(
+        /NEXT_REDIRECT/,
+      );
+      expect(await codeOf(storyD)).toBeNull();
+    } finally {
+      await db
+        .update(tables.stories)
+        .set({ joinCode: null })
+        .where(inArray(tables.stories.idStory, [storyA, storyD]));
+    }
   });
 
   it("keeps the story's copy of its system's stat block definition through an edit, and lets it go with the system only when told it goes", async () => {

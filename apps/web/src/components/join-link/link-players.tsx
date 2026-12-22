@@ -24,9 +24,17 @@ const STATUS_TEXT: Record<NonNullable<LinkPlayerStatus>, string> = {
  *
  * Removing asks first, in the row itself: the remove button gives way to
  * Remove and Keep. A guest removed is deleted, so the question says so.
- * `onRemoved` lets the button recount its chip.
+ * `onRemoved` follows every try, so the button can recount its chip, and
+ * is handed whoever was taken out when the removal went through, so a list
+ * of the story's players beside it can drop them.
  */
-export function LinkPlayers({ idStory, onRemoved }: { idStory: number; onRemoved: () => void }) {
+export function LinkPlayers({
+  idStory,
+  onRemoved,
+}: {
+  idStory: number;
+  onRemoved: (removed?: string) => void;
+}) {
   const [players, setPlayers] = useState<LinkPlayer[] | "loading" | null>(null);
   const [failed, setFailed] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -45,15 +53,17 @@ export function LinkPlayers({ idStory, onRemoved }: { idStory: number; onRemoved
 
   async function remove(player: LinkPlayer) {
     setRemoving(player.idUser);
+    let removed = false;
     try {
       const result = await sa_removeLinkPlayer(idStory, player.idUser);
+      removed = result.ok;
       if (!result.ok) setFailed(true);
     } catch {
       setFailed(true);
     }
     setRemoving(null);
     setConfirming(null);
-    onRemoved();
+    onRemoved(removed ? player.idUser : undefined);
     await load();
   }
 

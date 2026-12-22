@@ -177,11 +177,11 @@ export type StoryPlayer = {
   image: string | null;
 };
 
-/** Matches per search in the Invite Players popover. */
+/** Matches per search in the Invite Users popover. */
 export const PLAYER_SEARCH_LIMIT = 10;
 
 /**
- * One match in the Invite Players popover. The email is shown under the name
+ * One match in the Invite Users popover. The email is shown under the name
  * so two people known by the same nickname can be told apart, and so a
  * storyteller who typed an address can see it was the one they meant.
  */

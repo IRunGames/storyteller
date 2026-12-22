@@ -16,3 +16,17 @@ export function joinCap(idUserType: number): number {
 }
 
 export const TABLE_FULL = "This table is full.";
+
+/**
+ * A fresh join code: nine random bytes as base64url, which is 12 characters
+ * and too many to guess. The Web Crypto API rather than node:crypto, so the
+ * Edit story form's recycle button makes one in the browser the same way
+ * sa_getOrCreateJoinLink makes one on the server. Nine bytes is a multiple
+ * of three, so base64 has no padding to strip.
+ */
+export function newJoinCode(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(9));
+  return btoa(String.fromCharCode(...bytes))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_");
+}
