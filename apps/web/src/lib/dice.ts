@@ -1,5 +1,13 @@
 import { DiceRoll, NumberGenerator } from "@dice-roller/rpg-dice-roller";
-import { DICE_LIMITS, MAX_DICE, MAX_ROLL_NOTATION, MAX_SIDES, ROLL_GROUP, type Roll } from "./roll";
+import {
+  DICE_LIMITS,
+  libraryNotation,
+  MAX_DICE,
+  MAX_ROLL_NOTATION,
+  MAX_SIDES,
+  ROLL_GROUP,
+  type Roll,
+} from "./roll";
 
 // The table chat's /roll, made on the server so a result cannot be faked:
 // sa_postChat is the only caller. The browser never loads this, nor the
@@ -32,7 +40,9 @@ export function rollTotal(notation: string): number | null {
 /**
  * A roll of the given notation, or why it cannot be made: too long, too
  * many dice or sides, or not a roll at all (a notation with no dice in it,
- * "12", is refused too, since there is nothing to roll). `engine` is for
+ * "12", is refused too, since there is nothing to roll). Dice multiplied
+ * with an x ("2d4x10") are rolled as the library's "2d4*10" and said back as
+ * they were written. `engine` is for
  * tests, which pass the library's lowest- or highest-rolling one.
  */
 export function rollDice(
@@ -52,9 +62,10 @@ export function rollDice(
   // The generator is the library's one shared instance; set on every roll
   // so a test's engine never outlives the roll it was passed for.
   NumberGenerator.generator.engine = engine;
+  const read = libraryNotation(notation);
   let rolled: DiceRoll;
   try {
-    rolled = new DiceRoll(notation);
+    rolled = new DiceRoll(read);
   } catch {
     return { ok: false, error: UNREADABLE };
   }
@@ -70,6 +81,16 @@ export function rollDice(
   );
   return {
     ok: true,
-    roll: { notation, label, total: rolled.total, dice, detail: rolled.output },
+    // The library's output opens with the notation it was given; the roll
+    // is said with the one that was written.
+    roll: {
+      notation,
+      label,
+      total: rolled.total,
+      dice,
+      detail: rolled.output.startsWith(read)
+        ? `${notation}${rolled.output.slice(read.length)}`
+        : rolled.output,
+    },
   };
 }

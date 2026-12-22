@@ -33,6 +33,13 @@ describe("parseChatCommand", () => {
     expect(parseChatCommand("/roll (1d6 + 2) * 2 damage")).toEqual(roll("(1d6 + 2) * 2", "damage"));
   });
 
+  it("reads dice multiplied with an x", () => {
+    expect(parseChatCommand("/roll 2d4x10 damage")).toEqual(roll("2d4x10", "damage"));
+    expect(parseChatCommand("/roll 1d4 x 10 + 20 hit points")).toEqual(
+      roll("1d4 x 10 + 20", "hit points"),
+    );
+  });
+
   it("keeps the notation's own modifiers with its dice", () => {
     expect(parseChatCommand("/roll 4d6kh3 strength")).toEqual(roll("4d6kh3", "strength"));
     expect(parseChatCommand("/roll 3d6! d%")).toEqual(roll("3d6!", "d%"));

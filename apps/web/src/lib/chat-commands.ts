@@ -11,13 +11,15 @@ const MAX_LABEL = 200;
 // ("4d6kh3", "3d6!", "4dF"), or a number, either in brackets. Whatever
 // follows is the roll's text, so it starts at the first word that does not
 // carry the sum on: "1d20 3 goblins" is 1d20 for "3 goblins", since a
-// number with no operator before it is not part of the roll. Anything the
-// shape lets through that the library cannot read is refused by rollDice.
+// number with no operator before it is not part of the roll. An x or a ×
+// multiplies as * does ("2d4x10"), which rollDice turns into the library's
+// own sign. Anything the shape lets through that the library cannot read is
+// refused by rollDice.
 const DICE = String.raw`\d*d(?:\d+|%|F)[a-z!<>=\d]*`;
 const NUMBER = String.raw`\d+(?:\.\d+)?`;
 const OPERAND = String.raw`\(*\s*(?:${DICE}|${NUMBER})(?:\s*\))*`;
 const NOTATION = new RegExp(
-  String.raw`^(${OPERAND}(?:\s*[-+*/^]\s*${OPERAND})*)(?=\s|$)([\s\S]*)$`,
+  String.raw`^(${OPERAND}(?:\s*[-+*/^x×]\s*${OPERAND})*)(?=\s|$)([\s\S]*)$`,
   "i",
 );
 

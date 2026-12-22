@@ -24,32 +24,54 @@ export const MAX_SIDES = 1000;
 /** What a roll beyond MAX_DICE or MAX_SIDES is told, at the table and in an editor alike. */
 export const DICE_LIMITS = `Keep a roll to ${MAX_DICE} dice of up to ${MAX_SIDES} sides each.`;
 
-/** One dice group as written, with its modifier: "2d6", "d8", "2d6 + 2". */
+/** The most a dice stat's dice may be multiplied by ("2d4x10"). */
+export const MAX_MULTIPLIER = 1000;
+
+/**
+ * One dice group as written, with what it is multiplied by and its modifier:
+ * "2d6", "d8", "2d6 + 2", "2d4x10", "1d4 x 10 + 20". The multiplier is
+ * written with an x, a × or a *.
+ */
 function readDiceGroup(text: string) {
-  const match = /^(\d*)d(\d+)(?:\s*([+-])\s*(\d+))?$/i.exec(text.trim());
+  const match = /^(\d*)d(\d+)(?:\s*[x×*]\s*(\d+))?(?:\s*([+-])\s*(\d+))?$/i.exec(text.trim());
   if (!match) return null;
   return {
     count: match[1] === "" ? 1 : Number(match[1]),
     sides: Number(match[2]),
-    sign: match[3],
-    modifier: match[4] === undefined ? 0 : Number(match[4]),
+    multiplier: match[3] === undefined ? 1 : Number(match[3]),
+    sign: match[4],
+    modifier: match[5] === undefined ? 0 : Number(match[5]),
   };
 }
 
 /**
- * The dice a dice stat holds, as "xdy" for x dice of y sides, with "+z" or
- * "-z" added on when there is one: "2d6", "1d8", "2d6+2". The count may be
- * left off ("d8") and reads as 1; a modifier of 0 is dropped. Written back
+ * A notation as the dice library reads it: an x or a × between two operands
+ * ("2d4x10", "2d6 × 3") becomes the library's *. The table writes a
+ * multiplied roll with an x, as the rule books do; the library knows only *.
+ */
+export function libraryNotation(notation: string): string {
+  return notation.replace(/(?<=[\d%F)])\s*[x×]\s*(?=[\d(])/gi, "*");
+}
+
+/**
+ * The dice a dice stat holds, as "xdy" for x dice of y sides, with "xp" when
+ * the dice are multiplied by p and "+z" or "-z" added on when there is one:
+ * "2d6", "1d8", "2d6+2", "2d4x10", "1d4x10+20". The count may be left off
+ * ("d8") and reads as 1; a multiplier of 1 and a modifier of 0 are dropped,
+ * and the multiplier, typed with an x, a × or a *, is kept as x. Written back
  * tidily, lower-case and without spaces, so the table can roll it as it
  * stands; null for anything else, and for more dice or sides than the roller
- * rolls (MAX_DICE, MAX_SIDES), so nothing is kept that the table would refuse.
+ * rolls (MAX_DICE, MAX_SIDES), so nothing is kept that the table would refuse;
+ * a multiplier is held between 1 and MAX_MULTIPLIER.
  */
 export function normalizeDice(text: string): string | null {
   const group = readDiceGroup(text);
   if (!group) return null;
-  const { count, sides, sign, modifier } = group;
+  const { count, sides, multiplier, sign, modifier } = group;
   if (count < 1 || sides < 1 || count > MAX_DICE || sides > MAX_SIDES) return null;
-  return `${count}d${sides}${modifier === 0 ? "" : `${sign}${modifier}`}`;
+  if (multiplier < 1 || multiplier > MAX_MULTIPLIER) return null;
+  const times = multiplier === 1 ? "" : `x${multiplier}`;
+  return `${count}d${sides}${times}${modifier === 0 ? "" : `${sign}${modifier}`}`;
 }
 
 /**

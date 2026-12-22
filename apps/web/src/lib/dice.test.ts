@@ -41,6 +41,24 @@ describe("rollDice", () => {
     expect(max.ok && max.roll.total).toBe(10);
   });
 
+  it("rolls dice multiplied with an x, said as they were written", () => {
+    expect(rollDice("2d4x10+5", null, NumberGenerator.engines.max)).toEqual({
+      ok: true,
+      roll: {
+        notation: "2d4x10+5",
+        label: null,
+        total: 85,
+        dice: [
+          { value: 4, dropped: false },
+          { value: 4, dropped: false },
+        ],
+        detail: "2d4x10+5: [4, 4]*10+5 = 85",
+      },
+    });
+    const spaced = rollDice("1d6 × 10", null, NumberGenerator.engines.min);
+    expect(spaced.ok && spaced.roll.total).toBe(10);
+  });
+
   it("marks a die the notation drops", () => {
     const result = rollDice("4d6kh3", null, NumberGenerator.engines.min);
     expect(result.ok && result.roll.dice.filter((die) => die.dropped)).toHaveLength(1);

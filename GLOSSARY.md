@@ -70,10 +70,12 @@ engineering skills consume this file.
   (exhaustion levels, rage uses).
 - **Rack**: a stat type whose value is one entry of an ordered list set by
   the definition ("d4", "d6", "d8"); the stored value is the entry itself.
-- **Dice**: a stat type holding dice as "xdy", x dice of y sides, with "+z"
-  or "-z" added on when there is one ("2d6", "2d6+2"); a count left off reads
-  as 1, so "d8" is stored as "1d8". Left blank, nothing is stored and the
-  table shows nothing.
+- **Dice**: a stat type holding dice as "xdy", x dice of y sides, with "xp"
+  when the dice are multiplied by p and "+z" or "-z" added on when there is
+  one ("2d6", "2d6+2", "2d4x10", "1d4x10+20"); a count left off reads as 1,
+  so "d8" is stored as "1d8", and a multiplier typed with × or * is stored
+  as x. The roller reads the x as times, in the chat's `/roll` too. Left
+  blank, nothing is stored and the table shows nothing.
 - **Computed**: a stat type that stores nothing and is worked out from a
   formula over other stats.
 - **Description**: what a stat is for (`description` on its definition, "" for

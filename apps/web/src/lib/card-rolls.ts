@@ -278,13 +278,16 @@ export function rollStatFrom(
   return { ...given, label: missing.label };
 }
 
-/** `dice` with a modifier added to it: "1d6+1" and 3 make "1d6+4". */
+/**
+ * `dice` with a modifier added to it: "1d6+1" and 3 make "1d6+4". What the
+ * dice are multiplied by stays on the dice: "2d4x10" and 3 make "2d4x10+3".
+ */
 function addModifier(dice: string, bonus: number): string {
-  const [, count, sides, sign, amount] = /^(\d+)d(\d+)(?:([+-])(\d+))?$/.exec(dice) ?? [];
-  if (!count) return dice;
+  const [, group, sign, amount] = /^(\d+d\d+(?:x\d+)?)(?:([+-])(\d+))?$/.exec(dice) ?? [];
+  if (!group) return dice;
   const total = (sign === "-" ? -1 : 1) * Number(amount ?? 0) + bonus;
   const modifier = total === 0 ? "" : `${total < 0 ? "-" : "+"}${Math.abs(total)}`;
-  return `${count}d${sides}${modifier}`;
+  return `${group}${modifier}`;
 }
 
 /**

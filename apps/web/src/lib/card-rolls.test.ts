@@ -405,6 +405,8 @@ describe("cardRollNotation", () => {
   it("folds a number into the card's modifier", () => {
     expect(cardRollNotation(roll("2d6"), number(3))).toBe("2d6+3");
     expect(cardRollNotation(roll("2d6"), number(-1))).toBe("2d6-1");
+    expect(cardRollNotation(roll("2d4x10"), number(3))).toBe("2d4x10+3");
+    expect(cardRollNotation(roll("2d4x10+2"), number(-2))).toBe("2d4x10");
     expect(cardRollNotation(roll("2d6"), number(0))).toBe("2d6");
     expect(cardRollNotation(roll("1d6+1"), number(3))).toBe("1d6+4");
     expect(cardRollNotation(roll("1d6+1"), number(-1))).toBe("1d6");
