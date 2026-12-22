@@ -52,7 +52,7 @@ type Props = {
  * a new element filed under it, and the items it holds (playStacks says
  * which), in the frame every table draws its stacks in (PlayStackFrame).
  * Each item is a pill (RunPlayPill) on the panel colour, 45% see-through,
- * or, where the scene is on cards, a portrait card (RunPlayCard).
+ * or, where the scene is on cards, a card (RunPlayCard).
  * The pill blurs what is behind it, so the cover shows through as colour
  * without its detail fighting the text. The button before the + widens the
  * stack to the whole play space, its pills widened with it, side by side

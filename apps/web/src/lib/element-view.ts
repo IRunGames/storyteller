@@ -41,7 +41,11 @@ export const EXPANDED_CARD_WIDTHS: Record<CardSize, string> = {
   XLARGE: "40rem",
 };
 
-/** A card's width over its height: portrait, as a playing card is cut. */
+/**
+ * A card's width over its height: portrait, as a playing card is cut. A
+ * card of a picture wider than tall is turned on its side, its width over
+ * its height the other way up (PlayCardFrame).
+ */
 export const CARD_ASPECT = 5 / 7;
 
 const isSceneView = (value: unknown): value is SceneElementView =>

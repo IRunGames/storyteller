@@ -28,7 +28,8 @@ type Props = RunPlayPillProps & {
 };
 
 /**
- * One item of the storyteller's play space as a portrait card: the pill
+ * One item of the storyteller's play space as a card, portrait or on its
+ * side as its picture is (PlayCardFrame): the pill
  * (RunPlayPill) drawn another way, with everything the pill offers and the
  * same behaviour, since both take it from useRunPlayPill. The element's
  * picture fills the card and opens full size when pressed; its tack, its
@@ -47,7 +48,7 @@ type Props = RunPlayPillProps & {
  * right (PlayCardFrame).
  *
  * The one difference from the pill is where the element panel and the stat
- * blocks open. A pill opens them underneath itself; a portrait card is too
+ * blocks open. A pill opens them underneath itself; a card is too
  * narrow to hold them, so they open in a popover beside the card, which
  * stays open until the chevron or the die is pressed again, its ✕ is, or
  * Escape: a press elsewhere on the table does not close it, as it does not
@@ -88,6 +89,7 @@ export function RunPlayCard(props: Props) {
           pinned={up !== null && up.idAttachment === null}
           dimmed={isTapped || isDisabled}
           italic={isDisabled}
+          pictureUrl={item.imageUrl}
           picture={
             item.imageUrl ? (
               <RunPillPreview

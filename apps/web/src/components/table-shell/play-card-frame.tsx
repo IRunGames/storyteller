@@ -6,6 +6,7 @@ import { Maximize2, Minimize2 } from "lucide-react";
 import { CARD_ASPECT, CARD_WIDTHS, EXPANDED_CARD_WIDTHS, type CardSize } from "@/lib/element-view";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
 import { glass } from "@/theme";
+import { usePictureOrientation } from "./use-picture-orientation";
 
 type Props = {
   /** What the element is called, which names the card. */
@@ -13,6 +14,11 @@ type Props = {
   size: CardSize;
   /** The element's picture, filling the card; nothing for an element without one. */
   picture?: ReactNode;
+  /**
+   * The picture's address, read for its shape: a picture wider than tall
+   * turns the card on its side (usePictureOrientation).
+   */
+  pictureUrl?: string | null;
   /** At the picture's upper left, under the name: the storyteller's tack, picture count and fog mark. */
   corner?: ReactNode;
   /** The name, inlaid in the upper right. */
@@ -44,7 +50,7 @@ type Props = {
 };
 
 /**
- * The face of a portrait card, the alternative to a pill in a play space
+ * The face of a card, the alternative to a pill in a play space
  * (lib/element-view.ts): the same on the storyteller's tables and the
  * players', which each put their own name, buttons and picture on it. The
  * element's picture fills the card, a little see-through so the scene's
@@ -55,8 +61,13 @@ type Props = {
  * picture is the panel colour alone.
  *
  * Its width is the size's and its height follows from the cut of a playing
- * card (CARD_ASPECT). The buttons wrap onto a second row where a small card
- * has not the width for them.
+ * card (CARD_ASPECT): portrait, or on its side once its picture has loaded
+ * and is wider than tall, as wide then as it would have been tall, so the
+ * picture is cropped as little as it is on a portrait card of a portrait
+ * picture. It is drawn portrait until the picture has loaded, then turns;
+ * a picture seen once on the page turns its cards at once after that. The
+ * buttons wrap onto a second row where a small card has not the width for
+ * them.
  *
  * A card is drawn expanded, at twice its width, while its own picture is up
  * for the players (pinned), in place of the full-size preview a pill's
@@ -70,6 +81,7 @@ export function PlayCardFrame({
   label,
   size,
   picture,
+  pictureUrl,
   corner,
   title,
   subtitle,
@@ -93,6 +105,8 @@ export function PlayCardFrame({
     setOwn(null);
   }
   const expanded = own ?? pinned;
+  const landscape = usePictureOrientation(picture ? pictureUrl : null) === "landscape";
+  const across = expanded ? EXPANDED_CARD_WIDTHS[size] : CARD_WIDTHS[size];
   const glow = pictureUp
     ? "0 0 10px 2px var(--chakra-colors-run-picture-up)"
     : hidden
@@ -104,9 +118,9 @@ export function PlayCardFrame({
       as="article"
       aria-label={label}
       position="relative"
-      w={expanded ? EXPANDED_CARD_WIDTHS[size] : CARD_WIDTHS[size]}
+      w={landscape ? `calc(${across} / ${CARD_ASPECT})` : across}
       maxW="full"
-      aspectRatio={CARD_ASPECT}
+      aspectRatio={landscape ? 1 / CARD_ASPECT : CARD_ASPECT}
       transition="width 0.15s"
       borderWidth={hidden ? "2px" : "1px"}
       borderColor={hidden ? "run.hidden" : undefined}
@@ -118,6 +132,7 @@ export function PlayCardFrame({
       data-picture-up={pictureUp}
       data-card-size={size}
       data-expanded={expanded}
+      data-orientation={landscape ? "landscape" : "portrait"}
     >
       {/* The picture's own layer, clipped to the card's corners; the card
           itself is not clipped, so its glow and what sits on it are whole. */}

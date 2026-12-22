@@ -205,7 +205,7 @@ export function PlaySpace(props: Props) {
   const [showBackground, setShowBackground] = useState(false);
   const detailsHidden = withBackgroundToggle && showBackground;
   const widths = useStackWidths(scene.scene?.idStoryScene ?? null, scene.wideTags);
-  // Pills, or portrait cards of a size. A scene card on the Storyboard is
+  // Pills, or cards of a size. A scene card on the Storyboard is
   // too narrow for cards, so it keeps the pills whatever the scene says.
   const elementView =
     props.variant === "card"

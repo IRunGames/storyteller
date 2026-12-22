@@ -44,7 +44,7 @@ type Props = {
 
 /**
  * The switch in the upper right of a play space: how its elements are
- * drawn, as pills or as portrait cards, and for a player as big text too,
+ * drawn, as pills or as cards, and for a player as big text too,
  * with the cards' four sizes after it while Cards is in use. The
  * storyteller's writes the scene (useElementView); a player's writes their
  * own choice for the story (usePlayerView). It only says what was pressed.

@@ -46,7 +46,8 @@ type Props = {
 };
 
 /**
- * One element in the players' play space as a portrait card: the players'
+ * One element in the players' play space as a card, portrait or on its side
+ * as its picture is: the players'
  * pill (PlayPill) drawn another way, on the face the storyteller's card has
  * (PlayCardFrame). The picture fills the card and opens full size when
  * pressed; the name the storyteller chose to show is inlaid at the upper
@@ -91,6 +92,7 @@ export function PlayCard({
         pinned={pinned}
         dimmed={isDisabled || isTapped}
         italic={isDisabled}
+        pictureUrl={item.imageUrl}
         picture={
           item.imageUrl ? (
             <PillPicturePreview
