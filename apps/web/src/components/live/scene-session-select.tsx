@@ -77,9 +77,11 @@ export function SceneSessionSelect({ idStory, idStoryScene }: Props) {
   }
 
   return (
-    <Field.Root>
+    // Disabled on the Field, not the NativeSelect.Root: inside a Field the
+    // select takes the Field's disabled and ignores its root's.
+    <Field.Root disabled={loaded === null}>
       <Field.Label>Session</Field.Label>
-      <NativeSelect.Root size="sm" disabled={loaded === null}>
+      <NativeSelect.Root size="sm">
         <NativeSelect.Field
           // "" is None.
           value={value === null ? "" : String(value)}

@@ -35,6 +35,7 @@ describe("SceneSessionSelect", () => {
   async function render() {
     renderWithProviders(<SceneSessionSelect idStory={7} idStoryScene={9} />);
     const select = screen.getByRole("combobox", { name: "Session" });
+    expect(select).toBeDisabled();
     await waitFor(() => expect(select).toBeEnabled());
     return select as HTMLSelectElement;
   }
