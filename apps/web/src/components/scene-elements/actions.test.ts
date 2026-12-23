@@ -445,6 +445,55 @@ describeWithDb(
       expect(JSON.stringify(edited)).not.toContain("Leaves before dawn.");
     });
 
+    it("hands back the element's other copies in the scene with an edit of one, each with its own label", async () => {
+      const target = await sceneIn("ACTIVE", "Fixture scene with copies");
+      const created = await actions.sa_createSceneElement(
+        mine,
+        target,
+        "scene",
+        form({ name: "Fixture gargoyle" }),
+      );
+      if (!created.ok) throw new Error("not created");
+      const idElement = elementIdOf(created.item);
+      const first = created.item.idSceneElement!;
+
+      // In the scene once, there is no other copy to hand back.
+      const alone = await actions.sa_updateSceneElement(
+        mine,
+        target,
+        first,
+        form({ name: "Fixture gargoyle" }),
+      );
+      expect(alone.ok && alone.copies).toEqual([]);
+
+      const copy = await actions.sa_linkSceneElement(mine, target, idElement);
+      if (!copy.ok) throw new Error("not linked");
+      const second = copy.item.idSceneElement!;
+
+      // The copy is edited: the element's name is every copy's, the label
+      // the copy's own.
+      const edited = await actions.sa_updateSceneElement(
+        mine,
+        target,
+        second,
+        form({ name: "Fixture grotesque", sceneLabel: "Fixture gate gargoyle" }),
+      );
+      if (!edited.ok) throw new Error("not edited");
+      expect(edited.item).toMatchObject({
+        key: `PLACE:${idElement}:${second}`,
+        label: "Fixture gate gargoyle",
+        fields: { name: "Fixture grotesque", label: "Fixture gate gargoyle" },
+      });
+      expect(edited.copies).toHaveLength(1);
+      expect(edited.copies[0]).toMatchObject({
+        key: `PLACE:${idElement}:${first}`,
+        idSceneElement: first,
+        // The first link shows the name, which it now reads as the edit left it.
+        label: "Fixture grotesque",
+        fields: { name: "Fixture grotesque", label: null },
+      });
+    });
+
     it("edits an element and its place in the scene from the info popover", async () => {
       const target = await sceneIn("ACTIVE", "Fixture scene for edits");
       const created = await actions.sa_createSceneElement(
@@ -496,6 +545,8 @@ describeWithDb(
           showing: "initial_name",
           link: null,
         },
+        // In the scene once, it has no other copy.
+        copies: [],
       });
       const detail = await elementActions.sa_getElementDetail(mine, idElement, target);
       expect(detail).toMatchObject({

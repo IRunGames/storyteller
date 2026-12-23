@@ -210,10 +210,12 @@ const sa_getElementDetail = mock.fn(
         }
       : null,
 );
+// The pill of link 9, the one the cases edit, as the action hands it back.
 const sa_updateSceneElement = mock.fn(async () => ({
   ok: true as const,
   item: {
-    key: "PLACE:5",
+    key: "PLACE:5:9",
+    idSceneElement: 9,
     kind: "PLACE" as const,
     label: "Dafydd's stall",
     detail: null,
@@ -221,6 +223,7 @@ const sa_updateSceneElement = mock.fn(async () => ({
     sceneTags: ["scene"],
     sceneStatus: "READY",
   },
+  copies: [],
 }));
 
 const sa_setUserPreference = mock.fn(async (_input: { key: string; value: unknown }) => ({

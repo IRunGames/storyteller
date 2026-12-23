@@ -91,7 +91,8 @@ type Props = {
  * the info toggle the pill has (RunInfoToggle), pressing the same way, and
  * at its right end a thumbnail of the link's cover for this scene, or a
  * placeholder for none, which opens the link's pictures in a popover. The
- * rows are Link and Private notes; an Audio element's Play for players
+ * rows are the link's own Label, Link and Private notes, each left out when
+ * empty; an Audio element's Play for players
  * switch, which the panel hands in, is at the card's foot. The link's stat
  * blocks are under the panel's Stat blocks
  * line (ElementStatBlocks, folded), beside the element's own.
@@ -197,7 +198,9 @@ export function RunSceneSection({
     </RunPicturesButton>
   );
 
+  // In the form's order.
   const rows: [string, ReactNode][] = [
+    ["Label", link.label],
     ["Link", linkCell(link)],
     ["Private notes", link.privateNotes],
   ];

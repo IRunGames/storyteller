@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   DEFAULT_ELEMENT_SHOWING,
+  elementIdOf,
   isElementShowing,
   pillText,
   SCENE_ELEMENT_DISABLED,
@@ -100,7 +101,7 @@ export function useRunPlayPill({
   onPictureUpChange,
   locked = false,
 }: RunPlayPillProps) {
-  const { replace, setStatus } = useSceneItemsContext();
+  const { replace, setImage, setStatus } = useSceneItemsContext();
   const status = item.sceneStatus;
   const linked = status !== undefined && idStoryScene !== null;
   // What may be pressed to change the link: linked, and the scene not complete.
@@ -196,6 +197,19 @@ export function useRunPlayPill({
     chooseShowing(next);
   }
 
+  // The element's own picture, picked from the + of a pill that shows
+  // none: the element's, so every pill of it shows it, as one given in the
+  // panel's story part does (setImage).
+  function pickElementPicture(imageUrl: string, picture: PictureState | null) {
+    setImage(
+      elementIdOf(item),
+      picture?.shownUrl ?? imageUrl,
+      picture?.isAnnotated === true,
+      picture?.fogCovered === true,
+      picture?.fogActive === true,
+    );
+  }
+
   const fields = item.fields;
   const highlighted = fields && item.showing ? pillText(fields, item.showing).highlighted : false;
 
@@ -219,6 +233,6 @@ export function useRunPlayPill({
     toggleInfo,
     pickShowing,
     highlighted,
-    replace,
+    pickElementPicture,
   };
 }

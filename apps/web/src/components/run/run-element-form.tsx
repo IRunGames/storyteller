@@ -72,9 +72,17 @@ type Props = {
   audioUploading?: boolean;
 } & (
   | {
-      target: Extract<ElementFormTarget, { kind: "create" | "scene" }>;
+      target: Extract<ElementFormTarget, { kind: "create" }>;
       /** What the save handed back: the pill as it now is. */
       onSaved: (saved: { item: SceneItem }) => void;
+    }
+  | {
+      target: Extract<ElementFormTarget, { kind: "scene" }>;
+      /**
+       * What the save handed back: the pill as it now is, and the element's
+       * other copies in the scene, which show its fields too.
+       */
+      onSaved: (saved: { item: SceneItem; copies: SceneItem[] }) => void;
     }
   | {
       /**

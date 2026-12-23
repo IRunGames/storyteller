@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { elementViewOf } from "@/lib/element-view";
 import { db } from "./index";
 import {
@@ -370,6 +370,39 @@ export async function linkedRow(
     )
     .limit(1);
   return row ? fromViewRow(row, await storyTemplate(idStory)) : null;
+}
+
+/**
+ * The element's links to a scene of the story other than `idSceneElement`,
+ * each as its pill now is, in the order they were made: read after an edit
+ * of one copy (sa_updateSceneElement), which changes the element every copy
+ * shows and none of the others' own fields. Empty for an element in the
+ * scene once.
+ */
+export async function elementCopies(
+  idStory: number,
+  idStoryScene: number,
+  idElement: number,
+  idSceneElement: number,
+): Promise<SceneItem[]> {
+  const rows = await db
+    .select(linkedColumns)
+    .from(vSceneElements)
+    .where(
+      and(
+        eq(vSceneElements.idStoryScene, idStoryScene),
+        eq(vSceneElements.idElement, idElement),
+        ne(vSceneElements.idSceneElement, idSceneElement),
+        eq(vSceneElements.idStory, idStory),
+      ),
+    )
+    .orderBy(asc(vSceneElements.idSceneElement));
+  if (rows.length === 0) return [];
+  const template = await storyTemplate(idStory);
+  return rows
+    .map((row) => fromViewRow(row, template))
+    .filter((row): row is LinkedRow => row !== null)
+    .map(linkedItem);
 }
 
 /**

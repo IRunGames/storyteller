@@ -222,6 +222,7 @@ const sa_updateSceneElement = mock.fn(
         title: values.title || null,
       },
     },
+    copies: [] as SceneItem[],
   }),
 );
 
@@ -519,18 +520,18 @@ describe("RunPlayPill", () => {
   afterEach(clearToasts);
 
   // The pill as the table holds it: in the table's own play space
-  // (useSceneItems), so the status menu's change shows.
+  // (useSceneItems), so the status menu's change shows. Given more than one
+  // item, a pill for each, as a stack draws them.
   function Holder({
     start,
     idStoryScene,
     otherStacks,
   }: {
-    start: SceneItem;
+    start: SceneItem | SceneItem[];
     idStoryScene: number | null;
     otherStacks: string[];
   }) {
-    const sceneItems = useSceneItems([start]);
-    const [item] = sceneItems.items;
+    const sceneItems = useSceneItems(Array.isArray(start) ? start : [start]);
     // The table's audio, as the run table mounts it around its play space.
     const audio = useRunAudio({ idStory: -4, idStoryScene, local: false, items: sceneItems.items });
     // Which pill has its picture up is the table's state, not the item's.
@@ -539,8 +540,9 @@ describe("RunPlayPill", () => {
       <SceneItemsProvider value={sceneItems}>
         <AudioPlayerProvider tracks={audio.tracks}>
           <RunAudioProvider value={audio}>
-            {item && (
+            {sceneItems.items.map((item) => (
               <RunPlayPill
+                key={item.key}
                 idStory={-4}
                 idStoryScene={idStoryScene}
                 item={item}
@@ -551,7 +553,7 @@ describe("RunPlayPill", () => {
                   setPictureUp((current) => up ?? (current?.key === key ? null : current))
                 }
               />
-            )}
+            ))}
           </RunAudioProvider>
         </AudioPlayerProvider>
       </SceneItemsProvider>
@@ -559,7 +561,7 @@ describe("RunPlayPill", () => {
   }
 
   const render = (
-    item: SceneItem,
+    item: SceneItem | SceneItem[],
     idStoryScene: number | null = -15,
     otherStacks: string[] = ["assets"],
   ) =>
@@ -925,6 +927,73 @@ describe("RunPlayPill", () => {
     expect(within(card).getByText("Armed tonight.")).toBeInTheDocument();
     expect(within(card).queryByText("Owes the abbot.")).not.toBeInTheDocument();
     expect(within(popover).getByText("Owes the abbot.")).toBeInTheDocument();
+  });
+
+  it("shows the link's own label in the scene's card", async () => {
+    const u = userEvent.setup();
+    sa_getElementDetail.mock.mockImplementationOnce(async () => ({
+      ...detail,
+      link: { ...detail.link!, label: "Gate gargoyle" },
+    }));
+    const { container } = render(linked("READY"));
+
+    await u.click(within(container).getByRole("button", { name: "About A hooded figure" }));
+    const popover = await screen.findByRole("region", { name: "About A hooded figure" });
+    const card = await within(popover).findByTestId("scene-card");
+    expect(within(card).getByText("Gate gargoyle")).toBeInTheDocument();
+  });
+
+  it("edits one of an element's two copies in the scene, and the other takes the element's name but keeps its own", async () => {
+    const u = userEvent.setup();
+    const fields = { initial_name: null, name: "Dafydd", title: "Shell seller", label: null };
+    // The first link shows the name; its copy, its own numbered label.
+    const first: SceneItem = { ...linked("READY"), label: "Dafydd", showing: "name", fields };
+    const copy: SceneItem = {
+      ...first,
+      key: "PERSON:5:12",
+      idSceneElement: 12,
+      label: "Dafydd 1",
+      showing: "label",
+      fields: { ...fields, label: "Dafydd 1" },
+    };
+    sa_getElementDetail.mock.mockImplementationOnce(async () => ({
+      element: { ...detail.element, initialName: null },
+      link: { ...detail.link!, idSceneElement: 12, label: "Dafydd 1" },
+    }));
+    // The server hands back the copy as edited and the first link as the
+    // element's new name leaves it.
+    sa_updateSceneElement.mock.mockImplementationOnce(async () => ({
+      ok: true as const,
+      item: {
+        ...copy,
+        label: "Gate guard",
+        fields: { ...copy.fields!, name: "Dai", label: "Gate guard" },
+      },
+      copies: [{ ...first, label: "Dai", fields: { ...fields, name: "Dai" } }],
+    }));
+    const { container } = render([first, copy]);
+
+    await u.click(within(container).getByRole("button", { name: "About Dafydd 1" }));
+    const popover = await screen.findByRole("region", { name: "About Dafydd 1" });
+    await u.click(await within(popover).findByRole("button", { name: "Edit Dafydd" }));
+    const name = await within(popover).findByRole("textbox", { name: /^Name/ });
+    await u.clear(name);
+    await u.type(name, "Dai");
+    const label = within(popover).getByRole("textbox", { name: /^Label in this scene/ });
+    await u.clear(label);
+    await u.type(label, "Gate guard");
+    await u.click(within(popover).getByRole("button", { name: "Save element" }));
+
+    await waitFor(() => expect(sa_updateSceneElement.mock.callCount()).toBe(1));
+    expect(sa_updateSceneElement.mock.calls[0].arguments[2]).toBe(12);
+    expect(
+      await within(container).findByRole("button", {
+        name: "Gate guard, choose what the pill shows",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(container).getByRole("button", { name: "Dai, choose what the pill shows" }),
+    ).toBeInTheDocument();
   });
 
   it("opens the stat blocks alone from the die, on an element whose link carries one", async () => {

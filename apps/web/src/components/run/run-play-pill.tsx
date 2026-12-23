@@ -18,7 +18,7 @@ import { glass } from "@/theme";
 import { RunPillName } from "./run-pill-name";
 import { RunPillPreview } from "./run-pill-preview";
 import { RunAudioControls } from "./run-audio-controls";
-import { useRunPlayPill, withPicture, type RunPlayPillProps } from "./use-run-play-pill";
+import { useRunPlayPill, type RunPlayPillProps } from "./use-run-play-pill";
 
 /**
  * One item in a stack of the play space. An element linked to the scene
@@ -48,7 +48,7 @@ import { useRunPlayPill, withPicture, type RunPlayPillProps } from "./use-run-pl
 export function RunPlayPill(props: RunPlayPillProps) {
   const pill = useRunPlayPill(props);
   const { idStory, idStoryScene, item, stackTag, sceneStacks, locked = false } = props;
-  const { replace } = pill;
+  const { pickElementPicture } = pill;
   const { status, linked, live, isHidden, isDisabled, isTapped, showInfo, open, toggle, rolls } =
     pill;
   const { up, toggleImage, pickStatus, toggleInfo, highlighted } = pill;
@@ -123,11 +123,7 @@ export function RunPlayPill(props: RunPlayPillProps) {
                 idStoryScene={idStoryScene}
                 idElement={elementIdOf(item)}
                 label={item.label}
-                onPicked={(imageUrl, picture) =>
-                  replace(
-                    picture ? withPicture({ ...item, imageUrl }, picture) : { ...item, imageUrl },
-                  )
-                }
+                onPicked={pickElementPicture}
               />
             </Box>
           )

@@ -114,7 +114,8 @@ type Loaded = ElementPanelDetail & {
  *
  * The pencil swaps the detail for RunElementForm, filled in. A SCENE
  * element is edited with its scene status (sa_updateSceneElement), which
- * hands the play space the pill as it now is; a STORY element, or one in a
+ * hands the play space the pill as it now is, and the element's other
+ * copies in the scene as the edit leaves them; a STORY element, or one in a
  * complete scene, is edited alone (sa_updateStoryElement). Either way the
  * panel goes back to the detail, loaded again.
  */
@@ -257,8 +258,11 @@ export function RunElementPanel({
           // A complete scene takes no change, so its element is edited as
           // the story's.
           link={inScene && !locked ? loaded.link : null}
-          onSavedInScene={(item) => {
+          // The copy edited, and the element's other copies in the scene,
+          // which show its fields too but keep their own.
+          onSavedInScene={(item, copies) => {
             sceneItems.replace(item);
+            for (const copy of copies) sceneItems.replace(copy);
             onChanged?.();
             setEditing(false);
             setLoaded(undefined);
@@ -436,7 +440,7 @@ function EditForm({
   idElement: number;
   element: ElementDetail;
   link: SceneLink | null;
-  onSavedInScene: (item: SceneItem) => void;
+  onSavedInScene: (item: SceneItem, copies: SceneItem[]) => void;
   onSavedInStory: (element: ElementDetail) => void;
   onCancel: () => void;
 }) {
@@ -467,7 +471,9 @@ function EditForm({
         idStory={idStory}
         initial={initial}
         target={{ kind: "scene", idStoryScene, idSceneElement: link.idSceneElement }}
-        onSaved={({ item }: { item: SceneItem }) => onSavedInScene(item)}
+        onSaved={({ item, copies }: { item: SceneItem; copies: SceneItem[] }) =>
+          onSavedInScene(item, copies)
+        }
         onCancel={onCancel}
         submitLabel="Save element"
       />

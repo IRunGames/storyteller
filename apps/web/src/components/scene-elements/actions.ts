@@ -26,6 +26,7 @@ import {
 } from "@/db/element-audio";
 import { soundStopOnEdit, stopSound } from "@/db/scene-audio";
 import {
+  elementCopies,
   linkAudio,
   linkedItem,
   linkedRow,
@@ -161,6 +162,15 @@ function stackTags(scene: OwnedScene, tag: string | null): string[] | null {
 
 export type SceneElementFormResult =
   { ok: true; item: SceneItem } | { ok: false; errors: Record<string, string> };
+
+/**
+ * The edit form's answer: the pill of the link edited, and the element's
+ * other copies in the scene as they now are (elementCopies), since the
+ * element's fields are every copy's and each copy's own fields are its own.
+ */
+export type UpdateSceneElementResult =
+  | { ok: true; item: SceneItem; copies: SceneItem[] }
+  | { ok: false; errors: Record<string, string> };
 
 // What the new-element form sends beside its fields: the pictures its two
 // Add pictures chose, the element's own and the link's for this scene, and
@@ -386,7 +396,8 @@ export async function sa_createSceneElement(
  * A scene the caller does not tell, or that is complete, comes back as
  * `root`, as does a link that is not the scene's. The link is named by its
  * own id, since an element may be in the scene more than once; the element's
- * fields are the element's, so every copy shows them.
+ * fields are the element's, so every copy shows them, and the other copies
+ * come back too (`copies`), each with its own label, status and stack.
  *
  * An Audio element changed to another kind stops playing: its links, in
  * every scene, are written as paused where they stand in the same
@@ -399,7 +410,7 @@ export async function sa_updateSceneElement(
   idStoryScene: number,
   idSceneElement: number,
   input: unknown,
-): Promise<SceneElementFormResult> {
+): Promise<UpdateSceneElementResult> {
   const user = await requireAccount();
   const writable = await writableScene(user.id, idStory, idStoryScene);
   if (!writable.ok) return { ok: false, errors: { root: writable.error } };
@@ -512,6 +523,7 @@ export async function sa_updateSceneElement(
         audio: await linkAudio(scene.idStory, link.data),
       }),
     ),
+    copies: await elementCopies(scene.idStory, scene.idStoryScene, element, link.data),
   };
 }
 

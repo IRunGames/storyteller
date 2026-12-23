@@ -32,9 +32,11 @@ export type SceneItems = {
    */
   removeLink: (idSceneElement: number) => void;
   /**
-   * An item edited or moved, in place. Matched by its element id rather than
-   * its key, which carries the kind: an edit that changes the kind comes back
-   * under a new key.
+   * An item edited or moved, in place. Matched by its link rather than its
+   * key, which carries the kind: an edit that changes the kind comes back
+   * under a new key. A link is one pill, so the element's other copies in
+   * the scene are left as they were; something the page alone holds has no
+   * link and is matched by its element.
    */
   replace: (item: SceneItem) => void;
   /**
@@ -173,11 +175,14 @@ export function useSceneItems(initial: SceneItem[]): SceneItems {
   const replace = useCallback(
     (item: SceneItem) =>
       setItems((current) =>
-        current.map((existing) =>
-          existing.kind !== "ATTACHMENT" && elementIdOf(existing) === elementIdOf(item)
-            ? item
-            : existing,
-        ),
+        current.map((existing) => {
+          if (existing.kind === "ATTACHMENT") return existing;
+          const same =
+            item.idSceneElement === undefined
+              ? existing.idSceneElement === undefined && elementIdOf(existing) === elementIdOf(item)
+              : existing.idSceneElement === item.idSceneElement;
+          return same ? item : existing;
+        }),
       ),
     [],
   );

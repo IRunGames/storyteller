@@ -56,10 +56,41 @@ describe("useSceneItems", () => {
     expect(result.current.items.map((item) => item.key)).toEqual(["PERSON:5:12"]);
   });
 
-  it("replaces every pill of the element, and sets a picture on each", () => {
+  it("replaces the pill of the item's link alone, leaving the element's other copy as it was", () => {
+    const { result } = renderHook(() => useSceneItems([dafydd, dafyddAgain, lantern]));
+    act(() => result.current.replace({ ...dafyddAgain, label: "Dai" }));
+    expect(result.current.items.map((item) => [item.key, item.label])).toEqual([
+      ["PERSON:5:9", "Dafydd"],
+      ["PERSON:5:12", "Dai"],
+      ["THING:6:10", "Lantern"],
+    ]);
+  });
+
+  it("replaces a pill whose edit changed its kind, under the new kind's key", () => {
+    const { result } = renderHook(() => useSceneItems([dafydd, dafyddAgain, lantern]));
+    act(() => result.current.replace({ ...dafydd, key: "PLACE:5:9", kind: "PLACE" }));
+    expect(result.current.items.map((item) => item.key)).toEqual([
+      "PLACE:5:9",
+      "PERSON:5:12",
+      "THING:6:10",
+    ]);
+  });
+
+  it("replaces something the page alone holds by its element", () => {
+    const held: SceneItem = {
+      key: "PERSON:7",
+      kind: "PERSON",
+      label: "Gwen",
+      detail: null,
+      imageUrl: null,
+    };
+    const { result } = renderHook(() => useSceneItems([held, lantern]));
+    act(() => result.current.replace({ ...held, label: "Gwenllian" }));
+    expect(result.current.items.map((item) => item.label)).toEqual(["Gwenllian", "Lantern"]);
+  });
+
+  it("sets a picture on every pill of the element", () => {
     const { result } = renderHook(() => useSceneItems([dafydd, lantern]));
-    act(() => result.current.replace({ ...dafydd, label: "Dai" }));
-    expect(result.current.items[0].label).toBe("Dai");
     act(() => result.current.setImage(5, "https://x.test/dai.png"));
     expect(result.current.items[0].imageUrl).toBe("https://x.test/dai.png");
     expect(result.current.items[1].imageUrl).toBeNull();

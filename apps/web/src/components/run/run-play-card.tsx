@@ -20,7 +20,7 @@ import { RunPillName } from "./run-pill-name";
 import { RunPillPreview } from "./run-pill-preview";
 import { RunAudioControls } from "./run-audio-controls";
 import { RunSceneStatusMenu } from "./run-scene-status-menu";
-import { useRunPlayPill, withPicture, type RunPlayPillProps } from "./use-run-play-pill";
+import { useRunPlayPill, type RunPlayPillProps } from "./use-run-play-pill";
 
 type Props = RunPlayPillProps & {
   /** How large the card is drawn, the scene's own (story_scenes.card_size). */
@@ -58,7 +58,7 @@ type Props = RunPlayPillProps & {
 export function RunPlayCard(props: Props) {
   const pill = useRunPlayPill(props);
   const { idStory, idStoryScene, item, stackTag, sceneStacks, locked = false, size } = props;
-  const { replace } = pill;
+  const { pickElementPicture } = pill;
   const { status, linked, live, isHidden, isDisabled, isTapped, showInfo, open, toggle, rolls } =
     pill;
   const { up, toggleImage, pickStatus, toggleInfo, highlighted } = pill;
@@ -161,13 +161,7 @@ export function RunPlayCard(props: Props) {
                     idStoryScene={idStoryScene}
                     idElement={elementIdOf(item)}
                     label={item.label}
-                    onPicked={(imageUrl, picture) =>
-                      replace(
-                        picture
-                          ? withPicture({ ...item, imageUrl }, picture)
-                          : { ...item, imageUrl },
-                      )
-                    }
+                    onPicked={pickElementPicture}
                   />
                 )}
                 {linked && rolls && (
