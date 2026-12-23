@@ -4,6 +4,7 @@ import { expect } from "expect";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Menu } from "@chakra-ui/react";
+import type { LinkProps } from "next/link";
 
 import { renderWithProviders } from "@/test/render";
 import { mockNavigation } from "@/test/mocks";
@@ -12,7 +13,7 @@ import { mockNavigation } from "@/test/mocks";
 let pathname = "/stories/-15";
 // Every Link the menu draws, as the props it was given: a link's prefetch is
 // not in the markup, so this is how the test sees it.
-const linkProps = mock.fn((_props: { href: string; prefetch?: boolean | "auto" | null }) => {});
+const linkProps = mock.fn((_props: { href: string; prefetch?: LinkProps["prefetch"] }) => {});
 // Run asks which session, as Play does: a suspended one to resume, or a new one.
 const sa_listUnfinishedSessions = mock.fn(async (_idStory: number) => [
   { idStorySession: 7, number: 3, title: "Kildealg", status: "SUSPENDED" },

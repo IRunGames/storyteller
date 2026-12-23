@@ -20,6 +20,8 @@ db/formforge/
 
 # Local Claude Code instructions
 CLAUDE.md
+# Agent rules `next dev` writes into apps/web
+AGENTS.md
 
 # Per-developer editor settings
 .vscode/settings.json
