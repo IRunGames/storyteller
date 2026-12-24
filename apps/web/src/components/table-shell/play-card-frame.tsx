@@ -185,7 +185,14 @@ export function PlayCardFrame({
               {title}
             </Box>
           </HStack>
-          {subtitle}
+          {/* Held to the bar's width: on its own the line would be as wide
+              as its text, and a long title would run off the card in place
+              of being cut off. */}
+          {subtitle && (
+            <Box minW="0" maxW="full">
+              {subtitle}
+            </Box>
+          )}
           {/* The bar's own width, read from the start: the controls are a
               row to use, not a line of the name. */}
           {audio && (
