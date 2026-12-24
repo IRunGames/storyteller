@@ -14,11 +14,13 @@ type Props = {
 };
 
 /**
- * A folded run of stat blocks or hands: Chakra's Collapsible, with a line of
+ * A folded part of the element panel: Chakra's Collapsible, with a line of
  * its own for the trigger (a chevron, right while closed and down while
  * open, and the summary). The element panel folds its stat blocks
  * (ElementStatBlocks, folded) and its hands (ElementHands) behind one
- * each, so the panel opens short and what they hold is drawn when wanted.
+ * each, so the panel opens short and what they hold is drawn when wanted,
+ * and its description and private notes behind one each that starts open
+ * (TextFold).
  * The content mounts on opening and goes with closing, since each block
  * view and hand loads as it mounts.
  */

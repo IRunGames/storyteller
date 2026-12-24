@@ -929,6 +929,50 @@ describe("RunPlayPill", () => {
     expect(within(popover).getByText("Owes the abbot.")).toBeInTheDocument();
   });
 
+  it("closes and opens the description and each private notes from its own line, and draws no line for one left blank", async () => {
+    const u = userEvent.setup();
+    sa_getElementDetail.mock.mockImplementationOnce(async () => ({
+      element: { ...detail.element, notes: "Limps.", privateNotes: "Owes the abbot." },
+      link: { ...detail.link!, privateNotes: "Armed tonight." },
+    }));
+    const { container } = render(linked("READY"));
+
+    await u.click(within(container).getByRole("button", { name: "About A hooded figure" }));
+    const popover = await screen.findByRole("region", { name: "About A hooded figure" });
+    const card = await within(popover).findByTestId("scene-card");
+
+    // The link's notes close on the scene's card, the element's stay.
+    await u.click(within(card).getByRole("button", { name: "Private notes" }));
+    await waitFor(() => expect(within(card).queryByText("Armed tonight.")).toBeNull());
+    expect(within(popover).getByText("Owes the abbot.")).toBeInTheDocument();
+    await u.click(within(card).getByRole("button", { name: "Private notes" }));
+    expect(await within(card).findByText("Armed tonight.")).toBeInTheDocument();
+
+    await u.click(within(popover).getByRole("button", { name: "Description" }));
+    await waitFor(() => expect(within(popover).queryByText(/Sells shells\./)).toBeNull());
+
+    // The notes close alone, the private notes beside them staying.
+    await u.click(within(popover).getByRole("button", { name: "Notes" }));
+    await waitFor(() => expect(within(popover).queryByText("Limps.")).toBeNull());
+    expect(within(popover).getByText("Owes the abbot.")).toBeInTheDocument();
+  });
+
+  it("draws no line for a description or private notes with nothing written", async () => {
+    const u = userEvent.setup();
+    sa_getElementDetail.mock.mockImplementationOnce(async () => ({
+      ...detail,
+      element: { ...detail.element, description: null },
+    }));
+    const { container } = render(linked("READY"));
+
+    await u.click(within(container).getByRole("button", { name: "About A hooded figure" }));
+    const popover = await screen.findByRole("region", { name: "About A hooded figure" });
+    await within(popover).findByTestId("scene-card");
+    expect(within(popover).queryByRole("button", { name: "Description" })).toBeNull();
+    expect(within(popover).queryByRole("button", { name: "Notes" })).toBeNull();
+    expect(within(popover).queryByRole("button", { name: "Private notes" })).toBeNull();
+  });
+
   it("shows the link's own label in the scene's card", async () => {
     const u = userEvent.setup();
     sa_getElementDetail.mock.mockImplementationOnce(async () => ({

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Badge,
   DataList,
@@ -27,6 +27,7 @@ import { sa_setElementTags } from "@/components/elements/actions";
 import { toaster } from "@/components/ui/toaster";
 import { TagsPopover } from "@/components/popovers/tags-popover";
 import { ElementAudioField } from "@/components/uploads/element-audio-field";
+import { Fold } from "@/components/stat-blocks/fold";
 import { RunElementPictures, RunPicturesButton } from "./run-pictures";
 import { partBadgeProps, tagList } from "./run-detail-parts";
 
@@ -50,7 +51,9 @@ import { partBadgeProps, tagList } from "./run-detail-parts";
  * way. An Audio element has two rows more, after its title: how it plays,
  * and its audio file (ElementAudioField), which is changed from there at
  * once, as its pictures are, and reported so the pills play the new file;
- * no other kind has either.
+ * no other kind has either. The description, the notes and the private notes
+ * follow the rows, each behind a line of its own that closes it (TextFold), as the
+ * stat blocks and hands under them are; one with nothing written is left out.
  *
  * The stat blocks
  * are the panel's to draw under these rows, as the pill's or the library's
@@ -122,9 +125,6 @@ export function ElementDetailRows({
         />
       </HStack>,
     ],
-    ["Description", element.description],
-    ["Notes", element.notes],
-    ["Private notes", element.privateNotes],
     ["Link", linkCell(element)],
   ];
   // Named as the scene's card above is, so the two parts read apart: what
@@ -172,7 +172,29 @@ export function ElementDetailRows({
         </HStack>
       </Grid>
       <DetailSection rows={rows} />
+      <TextFold title="Description" text={element.description} />
+      <TextFold title="Notes" text={element.notes} />
+      <TextFold title="Private notes" text={element.privateNotes} />
     </Stack>
+  );
+}
+
+/**
+ * A run of written text behind a line that names it and closes it, the fold
+ * the panel's stat blocks and hands have (Fold): the element's description,
+ * notes and private notes, and a link's private notes on its scene card. Open to
+ * start, since it is there to be read. Nothing at all for no text.
+ */
+export function TextFold({ title, text }: { title: string; text: string | null }) {
+  const [open, setOpen] = useState(true);
+  if (!text) return null;
+  return (
+    <Fold open={open} onOpenChange={setOpen} summary={title}>
+      {/* pre-wrap, so the text's own line breaks show. */}
+      <Text textStyle="sm" whiteSpace="pre-wrap" pl="4">
+        {text}
+      </Text>
+    </Fold>
   );
 }
 

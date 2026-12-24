@@ -10,7 +10,7 @@ import { sa_setSceneElementShowInfo } from "@/components/scene-elements/actions"
 import { toaster } from "@/components/ui/toaster";
 import { StatusPill } from "@/components/status/status-pill";
 import { LocalDate } from "@/components/dates/local-date";
-import { DetailSection, linkCell } from "./run-element-detail";
+import { DetailSection, linkCell, TextFold } from "./run-element-detail";
 import { partBadgeProps, tagList } from "./run-detail-parts";
 import { RunInfoToggle } from "./run-info-toggle";
 import {
@@ -91,8 +91,9 @@ type Props = {
  * the info toggle the pill has (RunInfoToggle), pressing the same way, and
  * at its right end a thumbnail of the link's cover for this scene, or a
  * placeholder for none, which opens the link's pictures in a popover. The
- * rows are the link's own Label, Link and Private notes, each left out when
- * empty; an Audio element's Play for players
+ * rows are the link's own Label and Link, each left out when empty, and
+ * under them its Private notes behind a line that closes them (TextFold);
+ * an Audio element's Play for players
  * switch, which the panel hands in, is at the card's foot. The link's stat
  * blocks are under the panel's Stat blocks
  * line (ElementStatBlocks, folded), beside the element's own.
@@ -202,7 +203,6 @@ export function RunSceneSection({
   const rows: [string, ReactNode][] = [
     ["Label", link.label],
     ["Link", linkCell(link)],
-    ["Private notes", link.privateNotes],
   ];
 
   // SCENE, riding over the card's top edge; when the element was added is
@@ -261,6 +261,7 @@ export function RunSceneSection({
           {picturesCell}
         </HStack>
         <DetailSection rows={rows} />
+        <TextFold title="Private notes" text={link.privateNotes} />
         {audio}
       </Stack>
     </Stack>
