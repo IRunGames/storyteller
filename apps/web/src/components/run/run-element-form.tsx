@@ -5,6 +5,7 @@ import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { z } from "zod";
 import { Button, Field, HStack, Input, Stack, Text, Textarea } from "@chakra-ui/react";
+import { Link as LinkIcon } from "lucide-react";
 import { runElementSchema, type RunElementValues } from "@/lib/element-schemas";
 import type { ElementDetail } from "@/lib/run";
 import type { SceneItem } from "@/lib/scene-elements";
@@ -17,6 +18,7 @@ import { StatusChoicePill } from "@/components/status/status-choice-pill";
 import { AudioModeChoice } from "@/components/prep/audio-mode-choice";
 import { ElementKindSelect } from "@/components/prep/element-kind-select";
 import { FormError } from "@/components/forms/form-error";
+import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
 
 /**
  * What the form writes, and with which action: a new element from a stack's
@@ -139,12 +141,53 @@ const FIELDS = [
 ] as const;
 
 /**
+ * The link icon at the upper right of a part of the form, which shows and
+ * hides that part's link and link text. Most elements have no link, so the
+ * two fields stay folded away until asked for. While they are folded and a
+ * link is set, the button is tinted, so a link that exists is not hidden
+ * without a sign of it.
+ */
+function LinkFieldsToggle({
+  label,
+  open,
+  hasLink,
+  controls,
+  onToggle,
+  ml,
+}: {
+  label: string;
+  open: boolean;
+  hasLink: boolean;
+  controls: string;
+  onToggle: () => void;
+  /** Pushes the button to the end of a row whose other items do not fill it. */
+  ml?: "auto";
+}) {
+  return (
+    <IconButtonWithTooltip
+      label={label}
+      expanded={open}
+      aria-controls={open ? controls : undefined}
+      // Only passed when it applies: an undefined variant spread over the
+      // button's own would take away the solid look it has while open.
+      {...(!open && hasLink ? { variant: "subtle" as const } : {})}
+      onClick={onToggle}
+      ml={ml}
+    >
+      <LinkIcon />
+    </IconButtonWithTooltip>
+  );
+}
+
+/**
  * The run page's element form, for a new element from a stack's + and for
  * an edit from a pill's info popover, so the two ask the same things in the
  * same order. How the element stands in this scene comes first, as a status
  * pill like the one in the info popover, with the link's own external link
  * for this scene; then every field the board's form has, the element's own
  * link among them, with its status in the story as a pill beside its kind.
+ * Each of the two links, with its text, sits behind a link icon at the upper
+ * right of its part, and opens under that row.
  *
  * Both workflows are read as the form opens, so the pill and the dropdown
  * offer exactly what the database will accept.
@@ -182,6 +225,15 @@ export function RunElementForm({
     defaultValues: initial,
   });
   const kindShown = useWatch({ control, name: "kind" });
+  const [sceneUrlShown, urlShown] = useWatch({ control, name: ["sceneUrl", "url"] });
+  const sceneLinkId = useId();
+  const elementLinkId = useId();
+  const [sceneLinkToggled, setSceneLinkToggled] = useState(false);
+  const [elementLinkToggled, setElementLinkToggled] = useState(false);
+  // A refused link or link text opens its fields, since an error on a field
+  // that is folded away would leave the save failing with nothing to read.
+  const sceneLinkOpen = sceneLinkToggled || !!errors.sceneUrl || !!errors.sceneUrlText;
+  const elementLinkOpen = elementLinkToggled || !!errors.url || !!errors.urlText;
 
   useEffect(() => {
     let live = true;
@@ -256,9 +308,34 @@ export function RunElementForm({
                     />
                   )}
                 />
+                <LinkFieldsToggle
+                  label="Link in this scene"
+                  open={sceneLinkOpen}
+                  hasLink={!!sceneUrlShown}
+                  controls={sceneLinkId}
+                  onToggle={() => setSceneLinkToggled(!sceneLinkOpen)}
+                  ml="auto"
+                />
               </HStack>
               <Field.ErrorText>{errors.sceneStatus?.message}</Field.ErrorText>
             </Field.Root>
+            {sceneLinkOpen && (
+              <Stack gap="3" id={sceneLinkId}>
+                <Field.Root invalid={!!errors.sceneUrl}>
+                  <Field.Label>Link in this scene (optional)</Field.Label>
+                  <Input size="sm" autoComplete="off" inputMode="url" {...register("sceneUrl")} />
+                  <Field.HelperText>
+                    A web address the players can open from the pill, in this scene only.
+                  </Field.HelperText>
+                  <Field.ErrorText>{errors.sceneUrl?.message}</Field.ErrorText>
+                </Field.Root>
+                <Field.Root invalid={!!errors.sceneUrlText}>
+                  <Field.Label>Link text in this scene (optional)</Field.Label>
+                  <Input size="sm" autoComplete="off" {...register("sceneUrlText")} />
+                  <Field.ErrorText>{errors.sceneUrlText?.message}</Field.ErrorText>
+                </Field.Root>
+              </Stack>
+            )}
             <Field.Root invalid={!!errors.sceneLabel}>
               <Field.Label>Label in this scene (optional)</Field.Label>
               <Input size="sm" autoComplete="off" {...register("sceneLabel")} />
@@ -268,19 +345,6 @@ export function RunElementForm({
                 added.
               </Field.HelperText>
               <Field.ErrorText>{errors.sceneLabel?.message}</Field.ErrorText>
-            </Field.Root>
-            <Field.Root invalid={!!errors.sceneUrl}>
-              <Field.Label>Link in this scene (optional)</Field.Label>
-              <Input size="sm" autoComplete="off" inputMode="url" {...register("sceneUrl")} />
-              <Field.HelperText>
-                A web address the players can open from the pill, in this scene only.
-              </Field.HelperText>
-              <Field.ErrorText>{errors.sceneUrl?.message}</Field.ErrorText>
-            </Field.Root>
-            <Field.Root invalid={!!errors.sceneUrlText}>
-              <Field.Label>Link text in this scene (optional)</Field.Label>
-              <Input size="sm" autoComplete="off" {...register("sceneUrlText")} />
-              <Field.ErrorText>{errors.sceneUrlText?.message}</Field.ErrorText>
             </Field.Root>
             <Field.Root invalid={!!errors.scenePrivateNotes}>
               <Field.Label>Private notes in this scene (optional)</Field.Label>
@@ -317,7 +381,29 @@ export function RunElementForm({
             />
             <Field.ErrorText>{errors.status?.message}</Field.ErrorText>
           </Field.Root>
+          <LinkFieldsToggle
+            label="Link"
+            open={elementLinkOpen}
+            hasLink={!!urlShown}
+            controls={elementLinkId}
+            onToggle={() => setElementLinkToggled(!elementLinkOpen)}
+          />
         </HStack>
+        {elementLinkOpen && (
+          <Stack gap="3" id={elementLinkId}>
+            <Field.Root invalid={!!errors.url}>
+              <Field.Label>Link (optional)</Field.Label>
+              <Input size="sm" autoComplete="off" inputMode="url" {...register("url")} />
+              <Field.HelperText>A web address the players can open from the pill.</Field.HelperText>
+              <Field.ErrorText>{errors.url?.message}</Field.ErrorText>
+            </Field.Root>
+            <Field.Root invalid={!!errors.urlText}>
+              <Field.Label>Link text (optional)</Field.Label>
+              <Input size="sm" autoComplete="off" {...register("urlText")} />
+              <Field.ErrorText>{errors.urlText?.message}</Field.ErrorText>
+            </Field.Root>
+          </Stack>
+        )}
         {/* Only an Audio element plays, so only it is asked how. */}
         {kindShown === "AUDIO" && (
           <>
@@ -370,17 +456,6 @@ export function RunElementForm({
           <Textarea size="sm" rows={3} {...register("privateNotes")} />
           <Field.HelperText>Yours alone: the players are never shown these.</Field.HelperText>
           <Field.ErrorText>{errors.privateNotes?.message}</Field.ErrorText>
-        </Field.Root>
-        <Field.Root invalid={!!errors.url}>
-          <Field.Label>Link (optional)</Field.Label>
-          <Input size="sm" autoComplete="off" inputMode="url" {...register("url")} />
-          <Field.HelperText>A web address the players can open from the pill.</Field.HelperText>
-          <Field.ErrorText>{errors.url?.message}</Field.ErrorText>
-        </Field.Root>
-        <Field.Root invalid={!!errors.urlText}>
-          <Field.Label>Link text (optional)</Field.Label>
-          <Input size="sm" autoComplete="off" {...register("urlText")} />
-          <Field.ErrorText>{errors.urlText?.message}</Field.ErrorText>
         </Field.Root>
         {/* Cancel at the start and the action at the end, as a dialog's
             footer lays them out. */}
