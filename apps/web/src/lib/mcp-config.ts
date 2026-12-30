@@ -39,8 +39,26 @@ export function mcpResource(): string {
  */
 export const MCP_CLIENT_ORIGINS = ["https://claude.ai", "https://chatgpt.com"];
 
-/** Whether a client id is a document published by one of the apps let in. */
+/**
+ * The client id of the Gemini CLI. Gemini publishes no metadata document:
+ * it registers itself with a server that lets anyone, which this one does
+ * not, or is given a client id by hand. So it has one client row of its own,
+ * made by a migration, and whoever sets the CLI up puts this id in its
+ * settings (docs/mcp.md). It is a public client with no secret: what it may
+ * do rests on PKCE and on its redirect address being the person's own
+ * machine.
+ */
+export const GEMINI_CLI_CLIENT_ID = "gemini-cli";
+
+/** The apps let in that have a client row of their own, by client id. */
+export const MCP_CLIENT_IDS: readonly string[] = [GEMINI_CLI_CLIENT_ID];
+
+/**
+ * Whether a client id is one of the apps let in: a document published by a
+ * listed origin, or a listed client id of our own making.
+ */
 export function isAllowedClient(clientId: string): boolean {
+  if (MCP_CLIENT_IDS.includes(clientId)) return true;
   try {
     return MCP_CLIENT_ORIGINS.includes(new URL(clientId).origin);
   } catch {

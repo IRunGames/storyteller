@@ -25,7 +25,7 @@ import {
 import { USER_TYPES } from "@/lib/user-types";
 
 const TEST_USER_EMAIL = "api-mcp-uploads@example.test";
-const CLIENT = "https://mcp-upload-tests.example.test/client.json";
+const CLIENT = "https://claude.ai/storyteller-test-fixtures/mcp-upload-tests/client.json";
 const STORE = "https://abc.public.blob.vercel-storage.com";
 const PNG_START = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -261,7 +261,8 @@ describeWithDb("the MCP file tools", { email: TEST_USER_EMAIL }, (suite) => {
       mock.timers.reset();
       const stranger = signUploadLink({
         ...signed,
-        clientId: "https://mcp-upload-tests.example.test/never-connected.json",
+        clientId:
+          "https://claude.ai/storyteller-test-fixtures/mcp-upload-tests/never-connected.json",
       });
 
       const replies = [

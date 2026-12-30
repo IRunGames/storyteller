@@ -94,6 +94,7 @@ export const JOIN_CODE_TAKEN = "Another story already uses this code.";
 export const MCP_UNPAID =
   "Connecting an AI app is for paid storytellers, and this account is not one.";
 export const MCP_BLOCKED = "This account cannot connect an AI app.";
+export const MCP_APP_NOT_ALLOWED = "That app is not one Storyteller connects to.";
 export const APP_NOT_CONNECTED = "That app is not connected to your account.";
 export const APP_DISCONNECTED = "This app is no longer connected to the account. Connect it again.";
 export const NOT_YOUR_STORY = "That story is not one of yours.";

@@ -18,7 +18,7 @@ import { makeSceneFixture, type SceneFixture } from "@/test/scene-fixtures";
 import { USER_TYPES } from "@/lib/user-types";
 
 const TEST_USER_EMAIL = "api-mcp-reads@example.test";
-const CLIENT = "https://mcp-read-tests.example.test/client.json";
+const CLIENT = "https://claude.ai/storyteller-test-fixtures/mcp-read-tests/client.json";
 
 let POST: typeof import("../route").POST;
 let db: Db;

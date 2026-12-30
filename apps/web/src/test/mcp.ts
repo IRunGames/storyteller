@@ -6,7 +6,7 @@
 import type { Db, Tables } from "./db-suite";
 
 /** The app every test here acts as: an address no real app is served from. */
-export const TEST_MCP_CLIENT = "https://mcp-tests.example.test/client.json";
+export const TEST_MCP_CLIENT = "https://claude.ai/storyteller-test-fixtures/mcp-tests/client.json";
 
 export type TokenOptions = {
   idUser: string;

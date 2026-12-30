@@ -453,7 +453,23 @@ AI app ──► /.well-known/oauth-protected-resource/api/mcp      which server
   `MCP_CLIENT_ORIGINS` ([`mcp-config.ts`](../src/lib/mcp-config.ts)) is
   fetched at all: asking to connect needs no sign-in and a fetched document
   is kept as a client row, so without the list a stranger could fill that
-  table. Dynamic Client Registration is off.
+  table. Dynamic Client Registration is off, and so are the provider's
+  client endpoints (`disabledPaths`: `/oauth2/create-client`,
+  `update-client`, `delete-client`, `client/rotate-secret`,
+  `client/rotate-keys`, `register`), which would let any signed-in account
+  make a client of its own under any name. The consent hook and every MCP
+  call (`mayActFor`) check the list again, so a client off it can neither be
+  said yes to nor acted for.
+- **The Gemini CLI is the one app with a row of our own.** It publishes no
+  document, so `ensureGeminiClient`
+  ([`mcp-clients.ts`](../src/db/mcp-clients.ts)) makes its public client
+  (`gemini-cli`, loopback redirects only) when its sign-in begins, and
+  `MCP_CLIENT_IDS` lets that id in. Setup is in [`mcp.md`](mcp.md).
+- **A new password disconnects every app.** `onPasswordReset`, and a
+  password change with "sign out my other devices" ticked, call
+  `disconnectAllApps` ([`mcp-access.ts`](../src/db/mcp-access.ts)): an app
+  connected by whoever held the old password would otherwise keep its
+  refresh token for thirty days.
 - **Scopes:** `stories:read`, `stories:write` and `offline_access`
   ([`mcp-config.ts`](../src/lib/mcp-config.ts)). No OpenID scopes: an app is
   given the stories, never the account's name or email.

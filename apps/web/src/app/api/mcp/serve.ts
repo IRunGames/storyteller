@@ -7,7 +7,7 @@ import { db, schema } from "@/db";
 import { mcpAccess } from "@/db/mcp-access";
 import { runAsUser } from "@/lib/acting-user";
 import { appOrigin } from "@/lib/email";
-import { mcpResource } from "@/lib/mcp-config";
+import { isAllowedClient, mcpResource } from "@/lib/mcp-config";
 import { APP_DISCONNECTED, MCP_BLOCKED, MCP_UNPAID } from "@/lib/messages";
 import { buildServer } from "./server";
 
@@ -63,7 +63,9 @@ export async function mayActFor(
   idUser: string,
   clientId: string,
 ): Promise<{ ok: true } | { ok: false; status: 401 | 403; message: string }> {
-  if (!(await isConnected(idUser, clientId))) {
+  // An app off the list is acted for by nobody, whatever consent or token
+  // it holds: the list is the gate, and this is its last check.
+  if (!isAllowedClient(clientId) || !(await isConnected(idUser, clientId))) {
     return { ok: false, status: 401, message: APP_DISCONNECTED };
   }
   const access = await mcpAccess(idUser);

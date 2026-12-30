@@ -23,7 +23,7 @@ import {
 import { USER_TYPES } from "@/lib/user-types";
 
 const TEST_USER_EMAIL = "api-mcp-writes@example.test";
-const CLIENT = "https://mcp-write-tests.example.test/client.json";
+const CLIENT = "https://claude.ai/storyteller-test-fixtures/mcp-write-tests/client.json";
 
 let POST: typeof import("../route").POST;
 let db: Db;

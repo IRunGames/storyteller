@@ -26,8 +26,8 @@ import {
 import { USER_TYPES } from "@/lib/user-types";
 
 const TEST_USER_EMAIL = "api-mcp-deletes@example.test";
-const CLIENT = "https://mcp-delete-tests.example.test/client.json";
-const OTHER_CLIENT = "https://mcp-delete-tests.example.test/other.json";
+const CLIENT = "https://claude.ai/storyteller-test-fixtures/mcp-delete-tests/client.json";
+const OTHER_CLIENT = "https://claude.ai/storyteller-test-fixtures/mcp-delete-tests/other.json";
 
 /** An app that can put a question to the person. */
 const ASKS = { capabilities: { elicitation: {} } };

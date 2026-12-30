@@ -9,12 +9,19 @@ import { nextCookies } from "better-auth/next-js";
 import { anonymous, jwt } from "better-auth/plugins";
 import { db, schema } from "@/db";
 import { moveGuestToUser } from "@/db/guests";
-import { mcpAccess } from "@/db/mcp-access";
+import { disconnectAllApps, mcpAccess } from "@/db/mcp-access";
+import { ensureGeminiClient } from "@/db/mcp-clients";
 import { isSeedWithoutDatabase } from "@/lib/auth-log";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth-schemas";
 import { serverEnv } from "@/lib/env";
-import { isAllowedClient, MCP_CONSENT_PAGE, MCP_SCOPES, mcpResource } from "@/lib/mcp-config";
-import { MCP_BLOCKED, MCP_UNPAID } from "@/lib/messages";
+import {
+  GEMINI_CLI_CLIENT_ID,
+  isAllowedClient,
+  MCP_CONSENT_PAGE,
+  MCP_SCOPES,
+  mcpResource,
+} from "@/lib/mcp-config";
+import { MCP_APP_NOT_ALLOWED, MCP_BLOCKED, MCP_UNPAID } from "@/lib/messages";
 import { RESET_PASSWORD_TTL_SECONDS, sendPasswordResetLink } from "@/lib/password-reset-email";
 import { notifySupportOfSignup } from "@/lib/signup-email";
 import { sendVerificationLink, VERIFY_EMAIL_TTL_SECONDS } from "@/lib/verification-email";
@@ -60,8 +67,13 @@ export const auth = betterAuth({
     // verification link does, so the email is marked verified too. That is
     // safe for Google joining the account later (emailVerification, below):
     // whatever password someone else might have set is gone with the reset.
+    // A reset is also what someone does when another person may have got
+    // into the account, so every AI app connected to it is disconnected:
+    // an app connected by whoever held the old password would otherwise keep
+    // its refresh token for thirty days.
     onPasswordReset: async ({ user }) => {
       await db.update(schema.user).set({ emailVerified: true }).where(eq(schema.user.id, user.id));
+      await disconnectAllApps(user.id);
     },
   },
   // A link that proves the account's owner holds its email: mailed on
@@ -94,7 +106,24 @@ export const auth = betterAuth({
   // /token is the jwt plugin's: it hands whoever holds a session cookie a
   // signed JWT of that session. The plugin is here only to sign the MCP
   // access tokens (below), and nothing of ours asks for a session JWT.
-  disabledPaths: ["/sign-in/anonymous", "/delete-anonymous-user", "/token"],
+  //
+  // The OAuth provider's client endpoints are off as well. They let any
+  // signed-in account make an OAuth client of its own, under any name and
+  // with any redirect address, which would go round the list of apps let in
+  // (MCP_CLIENT_ORIGINS): a client called "Claude" that sends the code to a
+  // stranger. Nothing of ours calls them; an app's client row is made only
+  // from its metadata document (cimd, below).
+  disabledPaths: [
+    "/sign-in/anonymous",
+    "/delete-anonymous-user",
+    "/token",
+    "/oauth2/register",
+    "/oauth2/create-client",
+    "/oauth2/update-client",
+    "/oauth2/delete-client",
+    "/oauth2/client/rotate-secret",
+    "/oauth2/client/rotate-keys",
+  ],
   // Optional: with no client id or secret, Better Auth refuses the Google
   // sign-in when it is tried (CLIENT_ID_AND_SECRET_REQUIRED) and email sign-in
   // is unaffected. An unset id is passed as "", not left undefined: Better
@@ -126,7 +155,19 @@ export const auth = betterAuth({
   // again on every call, for the account that is downgraded afterwards.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
+      // The Gemini CLI publishes no document for a client row to be made
+      // from, so its row is made here, as its sign-in begins.
+      if (ctx.path === "/oauth2/authorize" && ctx.query?.client_id === GEMINI_CLI_CLIENT_ID) {
+        await ensureGeminiClient();
+        return;
+      }
       if (ctx.path !== "/oauth2/consent" || ctx.body?.accept !== true) return;
+      // Only an app on the list is said yes to, however its client row came
+      // to exist. The query is signed, and the endpoint checks that itself.
+      const query = typeof ctx.body.oauth_query === "string" ? ctx.body.oauth_query : "";
+      if (!isAllowedClient(new URLSearchParams(query).get("client_id") ?? "")) {
+        throw new APIError("FORBIDDEN", { message: MCP_APP_NOT_ALLOWED });
+      }
       const session = await getSessionFromCtx(ctx);
       // No session: the endpoint refuses that itself, in its own words.
       if (!session) return;
@@ -136,6 +177,14 @@ export const auth = betterAuth({
           message: access.reason === "unpaid" ? MCP_UNPAID : MCP_BLOCKED,
         });
       }
+    }),
+    // Changing the password with "sign out my other devices" ticked is the
+    // same wish as a reset, so the AI apps are disconnected with them.
+    after: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== "/change-password" || ctx.body?.revokeOtherSessions !== true) return;
+      if (ctx.context.returned instanceof APIError) return;
+      const idUser = ctx.context.newSession?.user.id ?? (await getSessionFromCtx(ctx))?.user.id;
+      if (idUser) await disconnectAllApps(idUser);
     }),
   },
   plugins: [

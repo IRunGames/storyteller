@@ -32,3 +32,23 @@ export async function mcpAccess(idUser: string): Promise<McpAccess> {
   if (!canUseMcp(user.idUserType)) return { ok: false, reason: "unpaid" };
   return { ok: true, user };
 }
+
+/**
+ * Disconnects every AI app from an account: its consents go, and with them
+ * every token the apps hold for it, in one transaction, as the profile's
+ * Disconnect does for one app (sa_disconnectApp). Called when the account's
+ * password is reset, or changed with its other devices signed out: whoever
+ * could sign in before may have connected an app, and a refresh token would
+ * otherwise outlast the password by thirty days. The MCP endpoint refuses a
+ * token whose consent is gone, which cuts off an access token still inside
+ * its fifteen minutes.
+ */
+export async function disconnectAllApps(idUser: string): Promise<void> {
+  const { oauthConsent, oauthAccessToken, oauthRefreshToken } = schema;
+  await db.transaction(async (tx) => {
+    await tx.delete(oauthConsent).where(eq(oauthConsent.userId, idUser));
+    // Access tokens first: one made from a refresh token points at it.
+    await tx.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, idUser));
+    await tx.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, idUser));
+  });
+}

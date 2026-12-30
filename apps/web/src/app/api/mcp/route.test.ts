@@ -15,6 +15,9 @@ import {
 } from "@/test/mcp";
 import { USER_TYPES } from "@/lib/user-types";
 
+/** An app's client id published somewhere the list of apps does not name. */
+const UNLISTED_CLIENT = "https://mcp-tests-unlisted.example.test/client.json";
+
 let POST: typeof import("./route").POST;
 let db: Db;
 let tables: Tables;
@@ -169,6 +172,62 @@ describeWithDb("the MCP endpoint", {}, (suite) => {
     const response = await POST(toolRequest(token, "list_stories"));
     expect(response.status).toBe(401);
     expect(response.headers.get("www-authenticate")).toContain("resource_metadata");
+  });
+
+  it("disconnects every app when the account's password is reset", async () => {
+    const id = await account("reset", USER_TYPES.paidStoryteller);
+    const token = await mintToken({ idUser: id });
+    expect((await POST(toolRequest(token, "list_stories"))).status).toBe(200);
+
+    const { disconnectAllApps } = await import("@/db/mcp-access");
+    await disconnectAllApps(id);
+
+    expect((await POST(toolRequest(token, "list_stories"))).status).toBe(401);
+    expect(
+      await db.select().from(tables.oauthConsent).where(eq(tables.oauthConsent.userId, id)),
+    ).toEqual([]);
+    // Nobody else's connection goes with it.
+    const mine = await mintToken({ idUser: storyteller });
+    expect((await POST(toolRequest(mine, "list_stories"))).status).toBe(200);
+  });
+
+  it("acts for no app that is not on the list, whatever consent and token it holds", async () => {
+    const id = await suite.makeUser("api-mcp-route-unlisted@example.test");
+    await db
+      .update(tables.user)
+      .set({ idUserType: USER_TYPES.paidStoryteller })
+      .where(eq(tables.user.id, id));
+    await removeMcpClient(db, tables, UNLISTED_CLIENT);
+    await connectApp(db, tables, id, UNLISTED_CLIENT);
+    const token = await mintToken({ idUser: id, clientId: UNLISTED_CLIENT });
+
+    const response = await POST(toolRequest(token, "list_stories"));
+    await removeMcpClient(db, tables, UNLISTED_CLIENT);
+
+    expect(response.status).toBe(401);
+  });
+
+  it("lets no signed-in account make or change an OAuth client of its own", async () => {
+    const { auth } = await import("@/lib/auth");
+    const paths = [
+      "register",
+      "create-client",
+      "update-client",
+      "delete-client",
+      "client/rotate-secret",
+      "client/rotate-keys",
+    ];
+
+    for (const path of paths) {
+      const response = await auth.handler(
+        new Request(`http://localhost:3000/api/auth/oauth2/${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+          body: JSON.stringify({ redirect_uris: ["https://stranger.example.test/callback"] }),
+        }),
+      );
+      expect([path, response.status]).toEqual([path, 404]);
+    }
   });
 
   it("refuses a read to a token that was not allowed to read", async () => {
