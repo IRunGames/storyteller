@@ -14,7 +14,7 @@ import {
   Text,
 } from "@chakra-ui/react";
 import type { SortingState } from "@tanstack/react-table";
-import { ChevronsRight, Search } from "lucide-react";
+import { ChevronsRight, Plus, Search } from "lucide-react";
 import { STORY_SEARCH_DELAY_MS } from "@/lib/search";
 import { PAGE_SIZE, SECTION_TITLES, type StoryCardData } from "@/lib/stories";
 import {
@@ -237,13 +237,32 @@ export function MyStories({ initial, initialFavorites, allowance }: Props) {
         />
       )}
       <Stack as="section" aria-labelledby="my-stories-heading" gap="4">
-        {/* The title and its switch at the start; the search, New story and
-          the view toggle at the far end of the same line. */}
-        <HStack justify="space-between" align="center" wrap="wrap" gap="4">
-          <HStack align="center" wrap="wrap" gap="6">
+        {/* The title and New story at the start, the switch and the search in
+          the middle, the view toggle at the far end of the same line. The two
+          outer groups grow equally, which is what holds the middle one at the
+          center of the line. */}
+        <HStack align="center" wrap="wrap" gap="4">
+          <HStack align="center" wrap="wrap" gap="6" flex="1">
             <Heading id="my-stories-heading" size="xl">
               My Stories
             </Heading>
+            {canCreate ? (
+              <Button asChild>
+                <NextLink href="/stories/new">
+                  <Plus /> New story
+                </NextLink>
+              </Button>
+            ) : (
+              // aria-disabled rather than disabled, so the tooltip that says
+              // why still opens on hover and on focus.
+              <WithTooltip tooltip={activeStoryLimitMessage(allowance.limit)}>
+                <Button aria-disabled opacity={0.5} cursor="not-allowed">
+                  <Plus /> New story
+                </Button>
+              </WithTooltip>
+            )}
+          </HStack>
+          <HStack align="center" wrap="wrap" gap="6">
             <Switch.Root
               checked={showInactive}
               onCheckedChange={(details) => setShowInactive(details.checked)}
@@ -257,31 +276,18 @@ export function MyStories({ initial, initialFavorites, allowance }: Props) {
               </Switch.Control>
               <Switch.Label>Show inactive</Switch.Label>
             </Switch.Root>
-          </HStack>
-          <HStack gap="3" wrap="wrap" ms="auto">
             <InputGroup startElement={<Search size={14} />} w={{ base: "full", sm: "64" }}>
               <Input
                 type="search"
                 size="sm"
-                aria-label="Search stories"
-                placeholder="Search stories"
+                aria-label="Filter stories"
+                placeholder="Filter stories"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
             </InputGroup>
-            {canCreate ? (
-              <Button asChild>
-                <NextLink href="/stories/new">New story</NextLink>
-              </Button>
-            ) : (
-              // aria-disabled rather than disabled, so the tooltip that says
-              // why still opens on hover and on focus.
-              <WithTooltip tooltip={activeStoryLimitMessage(allowance.limit)}>
-                <Button aria-disabled opacity={0.5} cursor="not-allowed">
-                  New story
-                </Button>
-              </WithTooltip>
-            )}
+          </HStack>
+          <HStack flex="1" justify="flex-end">
             {toggle}
           </HStack>
         </HStack>

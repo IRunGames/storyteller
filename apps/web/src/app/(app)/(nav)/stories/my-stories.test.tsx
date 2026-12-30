@@ -117,19 +117,31 @@ describe("MyStories", () => {
     expect(sa_listMyStoryPage.mock.callCount()).toBe(0);
   });
 
-  it("puts the search, New story and the view toggle at the end of the heading line", () => {
+  it("puts New story beside the title, the switch and the search together, and the view toggle last", () => {
     renderPage();
 
     const heading = screen.getByRole("heading", { name: "My Stories" });
     const line = heading.parentElement!.parentElement!;
-    const search = screen.getByRole("searchbox", { name: "Search stories" });
     const newStory = screen.getByRole("link", { name: "New story" });
+    const inactive = screen.getByRole("switch", { name: "Show inactive" });
+    const search = screen.getByRole("searchbox", { name: "Filter stories" });
     const group = screen.getByRole("group", { name: "View" });
-    for (const element of [search, newStory, group]) expect(line).toContainElement(element);
-    expect(
-      search.compareDocumentPosition(newStory) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(newStory.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const element of [newStory, inactive, search, group]) {
+      expect(line).toContainElement(element);
+    }
+    // New story sits in the title's own group; the switch and the search share
+    // the middle one, apart from both the title and the view toggle.
+    const middle = Array.from(line.children).find((child) => child.contains(inactive))!;
+    expect(heading.parentElement).toContainElement(newStory);
+    expect(middle).toContainElement(search);
+    expect(middle).not.toContainElement(heading);
+    expect(middle).not.toContainElement(group);
+    const inOrder = [heading, newStory, inactive, search, group];
+    for (let i = 1; i < inOrder.length; i++) {
+      expect(
+        inOrder[i - 1].compareDocumentPosition(inOrder[i]) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
     expect(newStory).toHaveAttribute("href", "/stories/new");
   });
 
@@ -171,7 +183,7 @@ describe("MyStories", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.type(screen.getByRole("searchbox", { name: "Search stories" }), "kil");
+    await user.type(screen.getByRole("searchbox", { name: "Filter stories" }), "kil");
     await waitFor(() =>
       expect(sa_listMyStoryPage.mock.calls.at(-1)?.arguments[0]).toEqual({
         search: "kil",
