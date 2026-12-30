@@ -10,17 +10,10 @@ import { anonymous, jwt } from "better-auth/plugins";
 import { db, schema } from "@/db";
 import { moveGuestToUser } from "@/db/guests";
 import { disconnectAllApps, mcpAccess } from "@/db/mcp-access";
-import { ensureGeminiClient } from "@/db/mcp-clients";
 import { isSeedWithoutDatabase } from "@/lib/auth-log";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth-schemas";
 import { serverEnv } from "@/lib/env";
-import {
-  GEMINI_CLI_CLIENT_ID,
-  isAllowedClient,
-  MCP_CONSENT_PAGE,
-  MCP_SCOPES,
-  mcpResource,
-} from "@/lib/mcp-config";
+import { isAllowedClient, MCP_CONSENT_PAGE, MCP_SCOPES, mcpResource } from "@/lib/mcp-config";
 import { MCP_APP_NOT_ALLOWED, MCP_BLOCKED, MCP_UNPAID } from "@/lib/messages";
 import { RESET_PASSWORD_TTL_SECONDS, sendPasswordResetLink } from "@/lib/password-reset-email";
 import { notifySupportOfSignup } from "@/lib/signup-email";
@@ -155,12 +148,6 @@ export const auth = betterAuth({
   // again on every call, for the account that is downgraded afterwards.
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      // The Gemini CLI publishes no document for a client row to be made
-      // from, so its row is made here, as its sign-in begins.
-      if (ctx.path === "/oauth2/authorize" && ctx.query?.client_id === GEMINI_CLI_CLIENT_ID) {
-        await ensureGeminiClient();
-        return;
-      }
       if (ctx.path !== "/oauth2/consent" || ctx.body?.accept !== true) return;
       // Only an app on the list is said yes to, however its client row came
       // to exist. The query is signed, and the endpoint checks that itself.

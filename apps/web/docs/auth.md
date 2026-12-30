@@ -460,11 +460,6 @@ AI app ──► /.well-known/oauth-protected-resource/api/mcp      which server
   make a client of its own under any name. The consent hook and every MCP
   call (`mayActFor`) check the list again, so a client off it can neither be
   said yes to nor acted for.
-- **The Gemini CLI is the one app with a row of our own.** It publishes no
-  document, so `ensureGeminiClient`
-  ([`mcp-clients.ts`](../src/db/mcp-clients.ts)) makes its public client
-  (`gemini-cli`, loopback redirects only) when its sign-in begins, and
-  `MCP_CLIENT_IDS` lets that id in. Setup is in [`mcp.md`](mcp.md).
 - **A new password disconnects every app.** `onPasswordReset`, and a
   password change with "sign out my other devices" ticked, call
   `disconnectAllApps` ([`mcp-access.ts`](../src/db/mcp-access.ts)): an app

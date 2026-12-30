@@ -357,36 +357,21 @@ accepts only its own tokens. To connect Claude Code to a local server:
 claude mcp add --transport http storyteller-local http://localhost:3000/api/mcp
 ```
 
-### Gemini CLI
+### Antigravity CLI
 
-The Gemini CLI publishes no metadata document, so it has a client row of
-our own making: client id `gemini-cli` (`GEMINI_CLI_CLIENT_ID`), a public
-client with no secret whose redirect addresses are loopback only.
-`ensureGeminiClient` ([`mcp-clients.ts`](../src/db/mcp-clients.ts)) makes
-the row and links it to this deployment's endpoint as a sign-in by that
-client begins; it is not a migration because the link names the endpoint's
-own address. In `~/.gemini/settings.json`:
+Google's Antigravity CLI (`agy`, which replaced the Gemini CLI) names itself
+with a metadata document on `antigravity.google`, so it needs no settings
+beyond the endpoint:
 
-```json
-{
-  "mcpServers": {
-    "storyteller": {
-      "httpUrl": "https://<the app's address>/api/mcp",
-      "oauth": {
-        "enabled": true,
-        "clientId": "gemini-cli",
-        "authorizationUrl": "https://<the app's address>/api/auth/oauth2/authorize",
-        "tokenUrl": "https://<the app's address>/api/auth/oauth2/token",
-        "scopes": ["stories:read", "stories:write", "offline_access"]
-      }
-    }
-  }
-}
+```
+agy mcp add storyteller https://<the app's address>/api/mcp
 ```
 
-Then `/mcp auth storyteller` in the CLI. No port need be fixed: a loopback
-redirect is matched whatever its port. `offline_access` is what gets the
-CLI a refresh token.
+Then `/mcp` in the CLI, choose the server and Authenticate. Its redirect is
+a page of Google's that shows a code to paste back into the CLI. It asks
+the person itself before each tool that writes, and shows the delete
+confirmation as a form. Run headless (`agy -p`) it refuses any tool that
+writes unless its own settings allow that tool.
 
 ## Current gaps
 
@@ -394,21 +379,17 @@ CLI a refresh token.
   planned and not configured.
 - **Dynamic Client Registration is off, and the apps let in are listed.** An
   app must name itself with a Client ID Metadata Document published on an
-  origin in `MCP_CLIENT_ORIGINS` (claude.ai, which Claude Code uses too, and
-  chatgpt.com), or be the Gemini CLI, which has a client row of its own
-  (`MCP_CLIENT_IDS`). Any other is refused before its document is fetched;
-  to let one in, add its origin. ChatGPT's origin is from its documentation and has
-  not been tried.
-- **The Gemini CLI has not been run against the server.** Its sign-in was
-  exercised with `curl` as its client id on a random loopback port; the CLI
-  itself was not installed. Whether it can show the delete confirmation is
-  unknown.
+  origin in `MCP_CLIENT_ORIGINS` (claude.ai, which Claude Code uses too,
+  chatgpt.com, and antigravity.google). Any other is refused before its
+  document is fetched; to let one in, add its origin. ChatGPT's origin is
+  from its documentation and has not been tried.
 - **The delete confirmation trusts the app** to show the question to the
   person (see Deleting).
-- **Not yet run from a real AI app.** The sign-in, the tools, the delete
-  confirmation and the upload link have been exercised by tests and by hand
-  with `curl`; an upload has not been sent to a real Blob store through
-  either route.
+- **Run from one real AI app, in part.** The Antigravity CLI has signed in
+  to a local server, listed stories, made an element and deleted it through
+  the confirmation. The other tools and the upload link have been exercised
+  by tests and by hand with `curl` only; an upload has not been sent to a
+  real Blob store through either route.
 - **ChatGPT's delete confirmation is unknown.** Whether it can show the
   confirmation form is not published; if it cannot, its deletes are refused
   with the message that sends the person to the board.
