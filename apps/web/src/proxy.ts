@@ -74,5 +74,12 @@ export const config = {
   // and a redirect here would leave it blank), the window icons in
   // public/icons (lib/app-icons.ts; a browser asks for them on the login
   // page too, and would be handed the page instead) and Next internals.
-  matcher: ["/((?!api/auth|api/cron|images/|icons/|_next/static|_next/image).*)"],
+  // Also /api/mcp and the OAuth discovery documents under /.well-known
+  // (docs/mcp.md): an AI app calls them with no cookie, the first with a
+  // bearer token the route checks itself and the others with nothing, and a
+  // redirect to the login page would tell the app there is no MCP server
+  // here.
+  matcher: [
+    "/((?!api/auth|api/cron|api/mcp|\\.well-known/|images/|icons/|_next/static|_next/image).*)",
+  ],
 };

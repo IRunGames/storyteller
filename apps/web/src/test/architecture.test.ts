@@ -198,3 +198,93 @@ describe("components/ui", () => {
     expect(strangers).toEqual([]);
   });
 });
+
+describe("the MCP server", () => {
+  const MCP = "app/api/mcp/";
+
+  // An AI app's call has no session; the endpoint verifies its token and
+  // then runs the actions as the token's user (lib/acting-user.ts). Being
+  // able to say "run this as that user" is being able to be anyone, so it
+  // is kept to the one place that has verified who is asking (docs/mcp.md).
+  it("is the only code that runs anything as another user", () => {
+    const callers = sources.flatMap((source) => {
+      const found: string[] = [];
+      const visit = (node: ts.Node) => {
+        if (
+          ts.isCallExpression(node) &&
+          ts.isIdentifier(node.expression) &&
+          node.expression.text === "runAsUser"
+        ) {
+          found.push(`${source.path}:${lineOf(source, node)}`);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(source.sourceFile);
+      return found;
+    });
+    expect(callers.filter((where) => !where.startsWith(MCP))).toEqual([]);
+    expect(callers.length).toBeGreaterThan(0);
+  });
+
+  // What an AI app must never do: anything that plays the game (docs/mcp.md,
+  // "Out of scope"). Showing, hiding and pulsing for the players, audio
+  // playback, choosing the live session or scene, card play, rolls and table
+  // stats, display settings, and the fog of war, which is every action under
+  // components/annotations/.
+  const LIVE_PLAY = new Set([
+    "sa_setSceneElementShowing",
+    "sa_setSceneElementShowInfo",
+    "sa_pulseSceneElement",
+    "sa_setSceneElementAudio",
+    "sa_startPlaying",
+    "sa_createRunScene",
+    "sa_setHandState",
+    "sa_drawCards",
+    "sa_pickCards",
+    "sa_spendCard",
+    "sa_discardCard",
+    "sa_returnCard",
+    "sa_setCardTapped",
+    "sa_setCardCounter",
+    "sa_untapHand",
+    "sa_setCardSelected",
+    "sa_stepTrack",
+    "sa_setCardSlot",
+    "sa_rollStat",
+    "sa_rollGroupRows",
+    "sa_rollCard",
+    "sa_setStat",
+    "sa_setStackWide",
+    "sa_setSceneElementView",
+    "sa_postChat",
+  ]);
+
+  it("imports no action that plays the game", () => {
+    const leaks = sources
+      .filter((source) => source.path.startsWith(MCP))
+      .flatMap((source) =>
+        source.sourceFile.statements
+          .filter(ts.isImportDeclaration)
+          .flatMap((statement) => {
+            const from = (statement.moduleSpecifier as ts.StringLiteral).text;
+            if (from.startsWith("@/components/annotations/")) return [from];
+            const names = statement.importClause?.namedBindings;
+            if (!names || !ts.isNamedImports(names)) return [];
+            return names.elements
+              .map((element) => (element.propertyName ?? element.name).text)
+              .filter((name) => LIVE_PLAY.has(name));
+          })
+          .map((name) => `${source.path} ${name}`),
+      );
+    expect(leaks).toEqual([]);
+  });
+
+  it("names only live-play actions that still exist", () => {
+    const actions = new Set(
+      sources
+        .filter((source) => hasDirective(source, "use server"))
+        .flatMap((source) => exportedFunctions(source).map((fn) => fn.name)),
+    );
+    expect([...LIVE_PLAY].filter((name) => !actions.has(name))).toEqual([]);
+  });
+});

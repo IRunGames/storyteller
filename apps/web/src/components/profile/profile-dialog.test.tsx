@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
 import { UserProvider } from "@/components/auth/user-provider";
+import { USER_TYPES } from "@/lib/user-types";
 import type { ComponentProps } from "react";
 import type { CurrentUser } from "@/lib/current-user";
 import type { LikedSystem, Profile } from "@/lib/profile";
@@ -60,13 +61,16 @@ let ProfileDialog: typeof import("./profile-dialog").ProfileDialog;
 type PreferencesModule = typeof import("@/components/preferences/user-preferences-provider");
 let UserPreferencesProvider: PreferencesModule["UserPreferencesProvider"];
 
+const sa_listConnectedApps = mock.fn(async () => []);
+
 function renderDialog(
   preferences: UserPreferenceMap = {},
   props: Partial<ComponentProps<typeof ProfileDialog>> = {},
+  as: CurrentUser = user,
 ) {
   const onClose = mock.fn();
   renderWithProviders(
-    <UserProvider user={user}>
+    <UserProvider user={as}>
       <UserPreferencesProvider preferences={preferences}>
         <ProfileDialog open onClose={onClose} {...props} />
       </UserPreferencesProvider>
@@ -93,6 +97,8 @@ describe("ProfileDialog", () => {
         sa_removeLikedSystem,
         sa_listOwnedStories,
         sa_listPlayingStories,
+        sa_listConnectedApps,
+        sa_disconnectApp: mock.fn(),
       },
     });
     mock.module("@/components/preferences/actions", { namedExports: { sa_setUserPreference } });
@@ -328,5 +334,26 @@ describe("ProfileDialog", () => {
       await within(dialog).findByText("You are not telling any stories yet."),
     ).toBeInTheDocument();
     expect(sa_listOwnedStories.mock.callCount()).toBeGreaterThan(0);
+  });
+
+  it("shows Connected apps to a paid storyteller and to an administrator", async () => {
+    for (const idUserType of [USER_TYPES.paidStoryteller, USER_TYPES.administrator]) {
+      const u = userEvent.setup();
+      renderDialog({}, {}, { ...user, idUserType });
+      const dialog = await openedDialog();
+
+      await u.click(within(dialog).getByRole("tab", { name: "Connected apps" }));
+
+      await waitFor(() => expect(sa_listConnectedApps.mock.callCount()).toBeGreaterThan(0));
+      sa_listConnectedApps.mock.resetCalls();
+      cleanup();
+    }
+  });
+
+  it("shows no Connected apps tab to an account that may not connect one", async () => {
+    renderDialog({}, {}, { ...user, idUserType: USER_TYPES.unpaidStoryteller });
+    const dialog = await openedDialog();
+
+    expect(within(dialog).queryByRole("tab", { name: "Connected apps" })).toBeNull();
   });
 });

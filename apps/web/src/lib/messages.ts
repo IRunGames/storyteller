@@ -88,3 +88,40 @@ export const SESSION_HAS_INTRO = "That session already has an introduction.";
  * puts a fresh one in its place.
  */
 export const JOIN_CODE_TAKEN = "Another story already uses this code.";
+
+// The MCP server (docs/mcp.md): said on the consent page, by Better Auth
+// when the consent is posted anyway, and by the endpoint on every call.
+export const MCP_UNPAID =
+  "Connecting an AI app is for paid storytellers, and this account is not one.";
+export const MCP_BLOCKED = "This account cannot connect an AI app.";
+export const APP_NOT_CONNECTED = "That app is not connected to your account.";
+export const APP_DISCONNECTED = "This app is no longer connected to the account. Connect it again.";
+export const NOT_YOUR_STORY = "That story is not one of yours.";
+export const MCP_TOOL_FAILED = "Storyteller could not do that. Try again in a moment.";
+
+// The MCP server's write tools (app/api/mcp/tools/writes.ts).
+export const MCP_SCENE_AT_TABLE =
+  "That scene is at the table now. Its title, description and notes can be written; the rest waits until the table moves on.";
+export const MCP_NOTHING_TO_CHANGE = "Name at least one thing to change.";
+
+// The MCP server's delete tool (app/api/mcp/tools/deletes.ts).
+export const MCP_DELETE_CANNOT_ASK =
+  "This app cannot show Storyteller's confirmation, so nothing can be deleted through it. Do not try again: tell the person to delete it in Storyteller. To take an element out of play without deleting it, set its placement's status to DISABLED with update_placement.";
+export const MCP_DELETE_AT_TABLE =
+  "That is in the scene at the table now, so it cannot be deleted from here until the table moves on.";
+export const MCP_CONFIRM_MISMATCH =
+  "That confirmation was for something else. Nothing was deleted; ask again.";
+export const MCP_NOT_THERE = "That is not there to delete; it may already be gone.";
+
+// The MCP server's file tools (app/api/mcp/tools/uploads.ts) and its upload
+// link (app/api/mcp/uploads/[token]/route.ts).
+export const MCP_NOT_THIS_STORYS = "That is not one of this story's.";
+export const MCP_FILE_NOT_THIS_STORYS = "That file is not one of this story's.";
+export const MCP_UPLOAD_NOT_WAITING = "That upload is not waiting for its file.";
+export const MCP_UPLOAD_LINK_SPENT =
+  "That upload link is not valid, has run out, or has already been used.";
+export const MCP_UPLOAD_WRONG_TYPE =
+  "That file is not of the type it was started as, so it was not stored. Start the upload again with the file's real type.";
+export const MCP_UPLOAD_FAILED = "The file could not be stored. Start the upload again.";
+export const MCP_HOLDER_AT_TABLE =
+  "That is in the scene at the table now, so its pictures and sound wait until the table moves on.";

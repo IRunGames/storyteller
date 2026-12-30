@@ -1,19 +1,36 @@
-import { betterAuth } from "better-auth";
+import { cimd } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
+import { mcp } from "@better-auth/mcp";
+import { betterAuth, createLogger } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { eq } from "drizzle-orm";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
-import { anonymous } from "better-auth/plugins";
+import { anonymous, jwt } from "better-auth/plugins";
 import { db, schema } from "@/db";
 import { moveGuestToUser } from "@/db/guests";
+import { mcpAccess } from "@/db/mcp-access";
+import { isSeedWithoutDatabase } from "@/lib/auth-log";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth-schemas";
 import { serverEnv } from "@/lib/env";
+import { isAllowedClient, MCP_CONSENT_PAGE, MCP_SCOPES, mcpResource } from "@/lib/mcp-config";
+import { MCP_BLOCKED, MCP_UNPAID } from "@/lib/messages";
 import { RESET_PASSWORD_TTL_SECONDS, sendPasswordResetLink } from "@/lib/password-reset-email";
 import { notifySupportOfSignup } from "@/lib/signup-email";
 import { sendVerificationLink, VERIFY_EMAIL_TTL_SECONDS } from "@/lib/verification-email";
 
 const env = serverEnv();
 
+// Better Auth's own logger, which `logger.log` below hands every line but one.
+const betterAuthLog = createLogger();
+
 export const auth = betterAuth({
+  logger: {
+    log(level, message, ...args) {
+      if (isSeedWithoutDatabase(message, args)) return;
+      betterAuthLog[level](message, ...args);
+    },
+  },
   database: drizzleAdapter(db, { provider: "pg", schema }),
   advanced: {
     database: {
@@ -73,7 +90,11 @@ export const auth = betterAuth({
   // Left open over HTTP, anyone could make guests without a link. Deleting
   // a guest is ours too (db/guests.ts), so the plugin's delete stays shut.
   // These paths close only the HTTP handler; auth.api still reaches them.
-  disabledPaths: ["/sign-in/anonymous", "/delete-anonymous-user"],
+  //
+  // /token is the jwt plugin's: it hands whoever holds a session cookie a
+  // signed JWT of that session. The plugin is here only to sign the MCP
+  // access tokens (below), and nothing of ours asks for a session JWT.
+  disabledPaths: ["/sign-in/anonymous", "/delete-anonymous-user", "/token"],
   // Optional: with no client id or secret, Better Auth refuses the Google
   // sign-in when it is tried (CLIENT_ID_AND_SECRET_REQUIRED) and email sign-in
   // is unaffected. An unset id is passed as "", not left undefined: Better
@@ -97,6 +118,26 @@ export const auth = betterAuth({
       },
     },
   },
+  // Letting an AI app connect is for a paid storyteller or an administrator
+  // (mcpAccess). The /connect page offers anyone else only Deny, but that
+  // decides what is drawn: the yes itself is this endpoint, which anyone
+  // signed in can post to, so it is refused here. A no is always allowed,
+  // since it sends the app away. The MCP endpoint asks the same question
+  // again on every call, for the account that is downgraded afterwards.
+  hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== "/oauth2/consent" || ctx.body?.accept !== true) return;
+      const session = await getSessionFromCtx(ctx);
+      // No session: the endpoint refuses that itself, in its own words.
+      if (!session) return;
+      const access = await mcpAccess(session.user.id);
+      if (!access.ok) {
+        throw new APIError("FORBIDDEN", {
+          message: access.reason === "unpaid" ? MCP_UNPAID : MCP_BLOCKED,
+        });
+      }
+    }),
+  },
   plugins: [
     // Guests: someone who follows a story's join link without an account
     // gets an anonymous user row and session (is_anonymous on s_users), and
@@ -107,6 +148,41 @@ export const auth = betterAuth({
     anonymous({
       onLinkAccount: ({ anonymousUser, newUser }) =>
         moveGuestToUser(anonymousUser.user.id, newUser.user.id),
+    }),
+    // The MCP server's sign-in (docs/mcp.md): an AI app the person connects
+    // gets an OAuth access token for /api/mcp, and that route acts for them.
+    // jwt() signs those tokens, so the route can verify one against the
+    // keys in s_jwks without a database read of the token itself. Its other
+    // job, putting a JWT of the session on every getSession response, is
+    // turned off: nothing reads it.
+    jwt({ disableSettingJwtHeader: true }),
+    // The authorization server. PKCE is required of every client by
+    // default. An access token lasts fifteen minutes, so one that leaks is
+    // soon useless and a downgraded account is re-checked often; the refresh
+    // token that renews it lasts thirty days and is replaced on each use.
+    // Dynamic client registration is left off, its default: the AI apps
+    // name themselves with a Client ID Metadata Document (cimd, below).
+    mcp({
+      resource: mcpResource(),
+      scopes: MCP_SCOPES,
+      loginPage: "/login",
+      consentPage: MCP_CONSENT_PAGE,
+      accessTokenExpiresIn: 15 * 60,
+      refreshTokenExpiresIn: 30 * 24 * 60 * 60,
+    }),
+    // An app's client id is the https address of a document describing it,
+    // which is fetched and checked when the app first asks to connect. The
+    // profile pins the rules to the ones the MCP specification of 2026-07-28
+    // names, and the fetch refuses any address that is not on the public
+    // internet, so the document's address cannot be used to reach into ours.
+    // Only the apps listed in mcp-config.ts are fetched at all: asking to
+    // connect needs no sign-in, and a document fetched is kept as a client
+    // row, so a stranger with addresses of their own could otherwise fill
+    // the table and spend the fetches a real app's first connection needs.
+    cimd({
+      fetchClientMetadataResource,
+      metadataProfile: "mcp-2026-07-28",
+      isMetadataDocumentUrlAllowed: isAllowedClient,
     }),
     // Must stay last so server-action responses can set cookies.
     nextCookies(),

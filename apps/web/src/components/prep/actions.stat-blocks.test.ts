@@ -243,7 +243,7 @@ describeWithDb("libraries stat block actions", { email: TEST_USER_EMAIL }, (suit
         },
       },
     });
-    expect(created).toEqual({ ok: true });
+    expect(created).toMatchObject({ ok: true });
     const [element] = await db
       .select({ idElement: tables.elements.idElement })
       .from(tables.elements)

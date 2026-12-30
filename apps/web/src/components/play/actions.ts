@@ -17,8 +17,15 @@ import {
 } from "@/db/scene-items";
 import { storyTemplate } from "@/db/stat-block-systems";
 import { appendActivityLog } from "@/db/activity-log";
-import { writableScene } from "@/db/story-access";
-import { chatById, insertChat, listChats, type ChatPage } from "@/db/chats";
+import { ownedScene, ownedSession, writableScene } from "@/db/story-access";
+import {
+  chatById,
+  insertChat,
+  listChats,
+  listSceneChats,
+  listSessionChats,
+  type ChatPage,
+} from "@/db/chats";
 import { auth } from "@/lib/auth";
 import { requireAccount, requireUser } from "@/lib/authorize";
 import { serverEnv } from "@/lib/env";
@@ -807,6 +814,48 @@ export async function sa_listChats(idStory: number, before?: number): Promise<Ch
     atTableCount(story.idStory),
   ]);
   return { ...page, atTable };
+}
+
+const NO_CHAT: ChatPage = { chats: [], hasPrevious: false };
+
+/**
+ * A scene's chat lines and rolls as the storyteller reads them back at any
+ * time: the last CHAT_PAGE_SIZE said on the scene, oldest first, and with
+ * `before` the page before that line. sa_listChats answers nothing once no
+ * session is being played, which is exactly when a scene is written up, so
+ * this one does not ask whether there is a table. Nothing for anyone but the
+ * story's storyteller: a player reads the chat at the table, through
+ * sa_listChats.
+ */
+export async function sa_listSceneChat(idStoryScene: number, before?: number): Promise<ChatPage> {
+  const user = await requireAccount();
+  const scene = idSchema.safeParse(idStoryScene);
+  const cursor = before === undefined ? undefined : idSchema.safeParse(before);
+  if (!scene.success || (cursor && !cursor.success)) return NO_CHAT;
+
+  // A read, so a complete scene is answered: those are the ones written up.
+  const owned = await ownedScene(user.id, scene.data, { allowLocked: true });
+  if (!owned.ok) return NO_CHAT;
+  return listSceneChats(owned.scene.idStory, owned.scene.idStoryScene, cursor?.data);
+}
+
+/**
+ * A whole sitting's chat as the storyteller reads it back: the lines said
+ * on the scenes played in it and those said on no scene while it ran, paged
+ * as sa_listSceneChat pages. Nothing for anyone but the story's storyteller.
+ */
+export async function sa_listSessionChat(
+  idStorySession: number,
+  before?: number,
+): Promise<ChatPage> {
+  const user = await requireAccount();
+  const session = idSchema.safeParse(idStorySession);
+  const cursor = before === undefined ? undefined : idSchema.safeParse(before);
+  if (!session.success || (cursor && !cursor.success)) return NO_CHAT;
+
+  const owned = await ownedSession(user.id, session.data);
+  if (!owned) return NO_CHAT;
+  return listSessionChats(owned.idStory, owned.idStorySession, cursor?.data);
 }
 
 export type ChatResult = { ok: true; chat: PublicChat } | { ok: false; error: string };

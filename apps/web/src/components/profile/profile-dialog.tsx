@@ -5,7 +5,10 @@ import { usePathname } from "next/navigation";
 import { Alert, CloseButton, Dialog, Grid, Portal, Skeleton, Stack, Tabs } from "@chakra-ui/react";
 import type { Profile } from "@/lib/profile";
 import { sa_getProfile } from "./actions";
+import { useUser } from "@/components/auth/user-provider";
+import { canUseMcp } from "@/lib/user-types";
 import { ProfileCard } from "./profile-card";
+import { ProfileConnectedAppsTab } from "./profile-connected-apps-tab";
 import { ProfileSignInTab } from "./profile-sign-in-tab";
 import { ProfileStoriesTab } from "./profile-stories-tab";
 import { ProfileSystemsTab } from "./profile-systems-tab";
@@ -78,6 +81,7 @@ function ProfileBody({
     if (pathname !== openedOn.current) onClose();
   }, [pathname, onClose]);
 
+  const mayConnectApps = canUseMcp(useUser().idUserType);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -125,6 +129,9 @@ function ProfileBody({
           <Tabs.Trigger value="mine">My Stories</Tabs.Trigger>
           <Tabs.Trigger value="playing">Playing</Tabs.Trigger>
           <Tabs.Trigger value="sign-in">Sign-in</Tabs.Trigger>
+          {/* Only an account that may connect an AI app has any to list
+              (canUseMcp, docs/mcp.md). */}
+          {mayConnectApps && <Tabs.Trigger value="apps">Connected apps</Tabs.Trigger>}
         </Tabs.List>
         <Tabs.Content value="systems">
           <ProfileSystemsTab initialSystems={profile.systems} />
@@ -144,6 +151,11 @@ function ProfileBody({
             notice={notice}
           />
         </Tabs.Content>
+        {mayConnectApps && (
+          <Tabs.Content value="apps">
+            <ProfileConnectedAppsTab />
+          </Tabs.Content>
+        )}
       </Tabs.Root>
     </Grid>
   );

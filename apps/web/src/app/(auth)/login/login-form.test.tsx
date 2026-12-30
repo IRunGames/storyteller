@@ -4,6 +4,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithProviders } from "@/test/render";
+import { pause } from "@/test/act";
 import { mockNavigation, mockRouter } from "@/test/mocks";
 
 type Credentials = { email: string; password: string };
@@ -174,6 +175,26 @@ describe("LoginForm", () => {
     expect(router.push.mock.calls[0].arguments[0]).toBe("/play");
     // Layouts cached the signed-out session, so a refresh has to follow.
     expect(router.refresh.mock.callCount()).toBe(1);
+  });
+
+  it("leaves an AI app's sign-in to Better Auth, which is already taking the browser on", async () => {
+    // Signing in from an app's authorization request: Better Auth answers
+    // with where the request goes next and its client navigates there.
+    signIn.email.mock.mockImplementationOnce(async () => ({
+      data: { redirect: true, url: "/connect?client_id=app&sig=abc" },
+      error: null,
+    }));
+    const user = userEvent.setup();
+    renderWithProviders(<LoginForm redirectTo="/home" />);
+
+    await user.type(screen.getByLabelText(/email/i), "gandalf@irun.games");
+    await user.type(screen.getByLabelText(/password/i), "speak-friend");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    await waitFor(() => expect(signIn.email.mock.callCount()).toBe(1));
+    // Long enough for a push to have been made, had the form made one.
+    await pause(50);
+    expect(router.push.mock.callCount()).toBe(0);
   });
 
   it("sends a Google sign-in that fails back here, still headed where it was", async () => {

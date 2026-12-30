@@ -12,6 +12,9 @@
   - Zod for SQL checking and form schemas
   - react-hook-form for form state, wired to Zod via @hookform/resolvers
   - better-auth for authentication (drizzle adapter), with its anonymous plugin for guests who join a story by link (docs/auth.md)
+  - @better-auth/mcp, with better-auth's jwt plugin, for the MCP server's sign-in: an OAuth 2.1 authorization server whose access tokens are signed and bound to /api/mcp. @better-auth/oauth-provider, which it is built on, is named for the discovery route and the auth client's plugin
+  - @better-auth/cimd so an AI app names itself with a Client ID Metadata Document instead of registering
+  - @modelcontextprotocol/server, the MCP SDK the /api/mcp endpoint is served with
   - Chakra ui v3
     - @emotion/cache for the cache `src/components/providers/emotion-registry.tsx` hands Chakra's Emotion, so the server's styles go into `<head>` through `useServerInsertedHTML` rather than inline in `<body>`, where moving them broke hydration
   - lucide-react for icons; the only hand-drawn SVGs are marks (the themes' marks in `src/components/nav/icons.tsx`, the Google mark in the sign-in button), and the story resources icon, Lucide's own File and Paperclip drawn as one since Lucide has no document with a paperclip (`src/components/uploads/story-resources-icon.tsx`)

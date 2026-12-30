@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { actingUser } from "@/lib/acting-user";
 import { getSession } from "@/lib/require-session";
 import { isBlockedStatus, USER_TYPES } from "@/lib/user-types";
 
@@ -30,24 +31,35 @@ export class UnauthorizedError extends Error {
  * Returns the database row, so callers use `user.id` from here and never an id
  * sent by the client.
  *
- * Wrapped in React's cache() like getSession(): the Stories page runs three
- * list actions in parallel and each one calls this, which would otherwise be
- * three identical `users` lookups per render. Outside a React render cache()
- * is a pass-through, so a server action invoked on its own still re-checks.
+ * The session's lookup is wrapped in React's cache() like getSession(): the
+ * Stories page runs three list actions in parallel and each one calls this,
+ * which would otherwise be three identical `users` lookups per render.
+ * Outside a React render cache() is a pass-through, so a server action
+ * invoked on its own still re-checks.
+ *
+ * An AI app's call has no session: the MCP endpoint has verified its token
+ * and runs the action inside runAsUser() (lib/acting-user.ts), and the user
+ * is then the token's. That lookup is never cached, so nothing made for one
+ * token's user can be handed to another's.
  */
-export const requireUser = cache(async function requireUser(): Promise<DbUser> {
+export async function requireUser(): Promise<DbUser> {
+  const acting = actingUser();
+  return acting ? activeUser(acting.idUser) : sessionUser();
+}
+
+const sessionUser = cache(async function sessionUser(): Promise<DbUser> {
   const session = await getSession();
   if (!session) throw new UnauthorizedError();
+  return activeUser(session.user.id);
+});
 
-  const [user] = await db
-    .select()
-    .from(schema.vUsers)
-    .where(eq(schema.vUsers.id, session.user.id))
-    .limit(1);
+/** The v_users row of `idUser`, refused when it is gone or its status blocks the app. */
+async function activeUser(idUser: string): Promise<DbUser> {
+  const [user] = await db.select().from(schema.vUsers).where(eq(schema.vUsers.id, idUser)).limit(1);
   if (!user || isBlockedStatus(user.status)) throw new UnauthorizedError();
 
   return user;
-});
+}
 
 /**
  * The gate for every server action a guest must not reach: requireUser()

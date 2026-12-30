@@ -1,6 +1,7 @@
 "use server";
 
 import { and, asc, count, eq, exists, ilike, not, sql } from "drizzle-orm";
+import { z } from "zod";
 import { searchSchema } from "@/lib/schemas";
 import { db, schema } from "@/db";
 import { cardOrder, cardQuery, notArchived } from "@/db/story-cards";
@@ -10,6 +11,8 @@ import type { LikedSystem, Profile } from "@/lib/profile";
 import { MAX_LIKED_SYSTEMS, profileDetailsSchema, systemIdSchema } from "@/lib/profile-schemas";
 import { systemLabel, type StoryCardData } from "@/lib/stories";
 import { formErrors } from "@/lib/forms";
+import { appAddress, scopeLines, type ScopeLine } from "@/lib/mcp-consent";
+import { APP_NOT_CONNECTED } from "@/lib/messages";
 
 const { account: accounts, stories, storyPlayers, systems, user: users, userSystems } = schema;
 
@@ -239,4 +242,104 @@ export async function sa_listPlayingStories(): Promise<StoryCardData[]> {
   return cardQuery(user.id)
     .where(and(playsIn, notArchived, sql`${stories.idCreatedByUser} is distinct from ${user.id}`))
     .orderBy(...cardOrder);
+}
+
+/** One AI app the caller let connect to their account, as the Connected apps tab lists it. */
+export type ConnectedApp = {
+  /** The consent's id, which is what Disconnect names. */
+  idConsent: string;
+  /** The app as it names itself, or where it is served from when it gave no name. */
+  name: string;
+  /** The host its client id is served from; null when the id is not an address. */
+  address: string | null;
+  /** What the caller allowed it, in words. */
+  scopes: ScopeLine[];
+  connectedAt: Date | null;
+  /** When it last called a tool for the caller (mcp_tool_calls); null when it never has. */
+  lastUsedAt: Date | null;
+};
+
+/**
+ * The AI apps the caller has connected through the MCP server (docs/mcp.md):
+ * one row per yes they gave on the /connect page, newest first. Read from
+ * Better Auth's own tables, which it fills in when a consent is given.
+ */
+export async function sa_listConnectedApps(): Promise<ConnectedApp[]> {
+  const user = await requireAccount();
+  const { oauthConsent, oauthClient, mcpToolCalls } = schema;
+
+  const rows = await db
+    .select({
+      idConsent: oauthConsent.id,
+      clientId: oauthConsent.clientId,
+      name: oauthClient.name,
+      scopes: oauthConsent.scopes,
+      connectedAt: oauthConsent.createdAt,
+      // Read as text and parsed below: a raw subquery's timestamp comes back
+      // unparsed, so the driver's string is made a Date here.
+      lastUsedAt: sql<string | null>`(
+        SELECT max(${mcpToolCalls.createdAt})
+        FROM ${mcpToolCalls}
+        WHERE ${mcpToolCalls.idCreatedByUser} = ${oauthConsent.userId}
+          AND ${mcpToolCalls.clientId} = ${oauthConsent.clientId}
+      )`,
+    })
+    .from(oauthConsent)
+    .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
+    .where(eq(oauthConsent.userId, user.id))
+    .orderBy(sql`${oauthConsent.createdAt} desc nulls last`, oauthConsent.id);
+
+  return rows.map((row) => {
+    const address = appAddress(row.clientId);
+    return {
+      idConsent: row.idConsent,
+      name: row.name?.trim() || address || "An app",
+      address,
+      scopes: scopeLines(row.scopes),
+      connectedAt: row.connectedAt,
+      lastUsedAt: row.lastUsedAt === null ? null : new Date(row.lastUsedAt),
+    };
+  });
+}
+
+export type DisconnectAppResult = { ok: true } | { ok: false; error: string };
+
+/**
+ * Disconnects one AI app from the caller's account: the consent goes, and
+ * with it every token that app holds for this account, in one transaction.
+ * Deleting the consent alone would leave the app its refresh token, and so
+ * a way back in for thirty days; the MCP endpoint also refuses a token whose
+ * consent is gone, which is what cuts off an access token still inside its
+ * fifteen minutes. The app's own row stays, since other accounts may use it.
+ * Refused for a consent that is not the caller's.
+ */
+export async function sa_disconnectApp(idConsent: unknown): Promise<DisconnectAppResult> {
+  const user = await requireAccount();
+  const id = z.uuid().safeParse(idConsent);
+  if (!id.success) return { ok: false, error: APP_NOT_CONNECTED };
+  const { oauthConsent, oauthAccessToken, oauthRefreshToken } = schema;
+
+  return db.transaction(async (tx) => {
+    const [consent] = await tx
+      .delete(oauthConsent)
+      .where(and(eq(oauthConsent.id, id.data), eq(oauthConsent.userId, user.id)))
+      .returning({ clientId: oauthConsent.clientId });
+    if (!consent) return { ok: false, error: APP_NOT_CONNECTED };
+
+    // Access tokens first: one made from a refresh token points at it.
+    await tx
+      .delete(oauthAccessToken)
+      .where(
+        and(eq(oauthAccessToken.userId, user.id), eq(oauthAccessToken.clientId, consent.clientId)),
+      );
+    await tx
+      .delete(oauthRefreshToken)
+      .where(
+        and(
+          eq(oauthRefreshToken.userId, user.id),
+          eq(oauthRefreshToken.clientId, consent.clientId),
+        ),
+      );
+    return { ok: true };
+  });
 }

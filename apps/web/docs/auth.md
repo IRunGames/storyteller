@@ -4,13 +4,14 @@ How sign-up, sign-in and route protection work in the web app.
 
 ## Stack
 
-| Piece                                        | What it does                                                           |
-| -------------------------------------------- | ---------------------------------------------------------------------- |
-| [better-auth](https://better-auth.com) 1.7.x | Issues sessions, hashes passwords, runs the OAuth dance                |
-| Drizzle adapter                              | Lets Better Auth read/write our own tables instead of its default ones |
-| node-postgres (`pg`)                         | The driver, pointed at the `irun` schema                               |
-| Next.js 16 App Router                        | Route groups for access tiers, `proxy.ts` for the cheap gate           |
-| Chakra UI v3                                 | The forms                                                              |
+| Piece                                          | What it does                                                                          |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [better-auth](https://better-auth.com) 1.7.x   | Issues sessions, hashes passwords, runs the OAuth dance                               |
+| Drizzle adapter                                | Lets Better Auth read/write our own tables instead of its default ones                |
+| node-postgres (`pg`)                           | The driver, pointed at the `irun` schema                                              |
+| Next.js 16 App Router                          | Route groups for access tiers, `proxy.ts` for the cheap gate                          |
+| Chakra UI v3                                   | The forms                                                                             |
+| `@better-auth/mcp`, `@better-auth/cimd`, `jwt` | An OAuth 2.1 authorization server for AI apps; see [AI apps](#ai-apps-the-mcp-server) |
 
 Two sign-in methods are enabled:
 
@@ -26,18 +27,21 @@ Route groups set the access tier. The group name is not part of the URL.
 
 These are the only pages reachable without a session.
 
-| URL                | Source                                                                      | Who can reach it                                                                                                                           |
-| ------------------ | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/`                | [`(public)/page.tsx`](<../src/app/(public)/page.tsx>)                       | Anyone, signed in or not                                                                                                                   |
-| `/login`           | [`(auth)/login/`](<../src/app/(auth)/login/page.tsx>)                       | Signed-out only — signed-in users bounce to `/home`, guests excepted                                                                       |
-| `/signup`          | [`(auth)/signup/`](<../src/app/(auth)/signup/page.tsx>)                     | Signed-out only — same bounce                                                                                                              |
-| `/forgot-password` | [`(auth)/forgot-password/`](<../src/app/(auth)/forgot-password/page.tsx>)   | Signed-out only — same bounce; see [Passwords](#passwords)                                                                                 |
-| `/reset-password`  | [`(public)/reset-password/`](<../src/app/(public)/reset-password/page.tsx>) | Anyone holding a password reset link, signed in or not; see [Passwords](#passwords)                                                        |
-| `/join/[code]`     | [`(public)/join/[code]/`](<../src/app/(public)/join/[code]/page.tsx>)       | Anyone holding a story's join link; see [Guests](#guests)                                                                                  |
-| `/invite/[token]`  | [`(public)/invite/[token]/`](<../src/app/(public)/invite/[token]/page.tsx>) | Anyone holding an invitation's link; see [Invitations](#invitations)                                                                       |
-| `/api/auth/*`      | [`api/auth/[...all]/route.ts`](../src/app/api/auth/[...all]/route.ts)       | Better Auth's own handler                                                                                                                  |
-| `/api/cron/*`      | [`api/cron/`](../src/app/api/cron/)                                         | Vercel Cron only — no session, each job checks `Authorization: Bearer $CRON_SECRET` itself: `blob-sweep` and `guest-sweep`                 |
-| `/images/*`        | [`public/images/`](../public/images/)                                       | Anyone — the pictures the landing, waiting and error pages paint; the proxy skips them so a visitor with no cookie sees the landing page's |
+| URL                        | Source                                                                            | Who can reach it                                                                                                                           |
+| -------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/`                        | [`(public)/page.tsx`](<../src/app/(public)/page.tsx>)                             | Anyone, signed in or not                                                                                                                   |
+| `/login`                   | [`(auth)/login/`](<../src/app/(auth)/login/page.tsx>)                             | Signed-out only — signed-in users bounce to `/home`, guests excepted                                                                       |
+| `/signup`                  | [`(auth)/signup/`](<../src/app/(auth)/signup/page.tsx>)                           | Signed-out only — same bounce                                                                                                              |
+| `/forgot-password`         | [`(auth)/forgot-password/`](<../src/app/(auth)/forgot-password/page.tsx>)         | Signed-out only — same bounce; see [Passwords](#passwords)                                                                                 |
+| `/reset-password`          | [`(public)/reset-password/`](<../src/app/(public)/reset-password/page.tsx>)       | Anyone holding a password reset link, signed in or not; see [Passwords](#passwords)                                                        |
+| `/join/[code]`             | [`(public)/join/[code]/`](<../src/app/(public)/join/[code]/page.tsx>)             | Anyone holding a story's join link; see [Guests](#guests)                                                                                  |
+| `/invite/[token]`          | [`(public)/invite/[token]/`](<../src/app/(public)/invite/[token]/page.tsx>)       | Anyone holding an invitation's link; see [Invitations](#invitations)                                                                       |
+| `/api/auth/*`              | [`api/auth/[...all]/route.ts`](../src/app/api/auth/[...all]/route.ts)             | Better Auth's own handler                                                                                                                  |
+| `/api/cron/*`              | [`api/cron/`](../src/app/api/cron/)                                               | Vercel Cron only — no session, each job checks `Authorization: Bearer $CRON_SECRET` itself: `blob-sweep` and `guest-sweep`                 |
+| `/api/mcp`                 | [`api/mcp/route.ts`](../src/app/api/mcp/route.ts)                                 | An AI app holding an access token for this endpoint — no session; see [AI apps](#ai-apps-the-mcp-server)                                   |
+| `/api/mcp/uploads/[token]` | [`api/mcp/uploads/[token]/route.ts`](../src/app/api/mcp/uploads/[token]/route.ts) | Anyone holding an upload link `start_upload` signed — no session; see [`mcp.md`](mcp.md#uploading-files)                                   |
+| `/.well-known/oauth-*`     | [`.well-known/`](../src/app/.well-known/)                                         | Anyone — the two OAuth discovery documents an AI app reads before it sends the person to sign in                                           |
+| `/images/*`                | [`public/images/`](../public/images/)                                             | Anyone — the pictures the landing, waiting and error pages paint; the proxy skips them so a visitor with no cookie sees the landing page's |
 
 ### Private pages
 
@@ -423,6 +427,68 @@ can set a later day from the Edit dialog, which also brings an expired
 invitation back. An accepted invitation cannot be edited. Deleting one
 removes only the record; the seat or type it gave stays.
 
+## AI apps (the MCP server)
+
+A paid storyteller or an administrator can connect an AI app to their
+account. What the app can then do is in [`mcp.md`](mcp.md); this section is
+the sign-in.
+
+Better Auth is also an OAuth 2.1 authorization server here, through three
+plugins in [`auth.ts`](../src/lib/auth.ts): `mcp()` (the provider, with the
+MCP endpoint bound in as the resource), `cimd()` and `jwt()`.
+
+```
+AI app ──► /.well-known/oauth-protected-resource/api/mcp      which server signs people in
+       ──► /.well-known/oauth-authorization-server/api/auth   where its endpoints are
+       ──► /api/auth/oauth2/authorize   (PKCE, client_id = the app's metadata document)
+             └─► /login if signed out ─► /connect: Allow or Deny
+       ◄── code ──► /api/auth/oauth2/token ──► access token + refresh token
+       ──► POST /api/mcp   Authorization: Bearer <access token>
+```
+
+- **The app names itself with a document.** Its client id is the https
+  address of a Client ID Metadata Document, fetched and checked when it first
+  asks (`cimd`, profile `mcp-2026-07-28`); the fetch refuses any address not
+  on the public internet. Only a document on an origin listed in
+  `MCP_CLIENT_ORIGINS` ([`mcp-config.ts`](../src/lib/mcp-config.ts)) is
+  fetched at all: asking to connect needs no sign-in and a fetched document
+  is kept as a client row, so without the list a stranger could fill that
+  table. Dynamic Client Registration is off.
+- **Scopes:** `stories:read`, `stories:write` and `offline_access`
+  ([`mcp-config.ts`](../src/lib/mcp-config.ts)). No OpenID scopes: an app is
+  given the stories, never the account's name or email.
+- **Tokens:** the access token is a signed JWT (`at+jwt`) good for 15 minutes
+  and bound to `<BETTER_AUTH_URL>/api/mcp` as its audience, so another
+  deployment refuses it. The refresh token lasts 30 days and is rotated.
+- **Login carries on to consent.** `loginPage` is `/login`; the auth client's
+  `oauthProviderClient()` takes an email sign-in on to `/connect`, and the
+  login form stands back when Better Auth answers a sign-in with a redirect.
+- **Consent** is [`(nav)/connect/`](<../src/app/(app)/(nav)/connect/page.tsx>).
+  It verifies the signed query, shows the app's name beside the host of its
+  client id (the name is the app's own claim), and the scopes in plain words.
+  An account that may not use the server sees why and can only Deny.
+- **The yes is enforced where it is posted.** A `hooks.before` in `auth.ts`
+  refuses `/oauth2/consent` with `accept: true` from an account `mcpAccess`
+  ([`mcp-access.ts`](../src/db/mcp-access.ts)) refuses, so the page is not
+  the only gate.
+- **Every call checks again.** The token is verified in-process, then the
+  consent must still exist and `mcpAccess` must still pass
+  ([`serve.ts`](../src/app/api/mcp/serve.ts)). A status change or a
+  downgrade therefore reaches a connected app on its next call, without
+  waiting for its token to run out.
+- **Connected apps** is a tab in the profile dialog, shown to accounts
+  `canUseMcp` lets in: each app, what it was allowed, when, and when it last
+  called a tool. Disconnect asks first, then `sa_disconnectApp` deletes the
+  consent and every token that app holds for the account in one transaction.
+  Deleting the consent alone would leave the refresh token.
+
+`proxy.ts` leaves `/api/mcp` and `/.well-known/` alone: an AI app calls them
+with no cookie and must get their own answers, not a redirect to `/login`.
+The MCP endpoint, the upload link and the protected-resource document are
+route handlers with no session gate;
+[`guest-gate.test.ts`](../src/test/guest-gate.test.ts) lists each by name
+with what stands in for one.
+
 ## Storage
 
 Better Auth's four models map onto our own tables in the `irun` schema via
@@ -433,6 +499,11 @@ looks tables up by those keys; the SQL names are ours.
 Primary keys are `uuidv7()` defaults generated by Postgres, not the app — v7 is
 time-ordered, so inserts append to the right edge of the index. Password hashes
 live in `accounts.password`; a Google-only user simply has no password there.
+
+The OAuth plugins' models are named the same way: `s_oauth_clients`,
+`s_oauth_resources`, `s_oauth_client_resources`, `s_oauth_refresh_tokens`,
+`s_oauth_access_tokens`, `s_oauth_consents`, `s_oauth_client_assertions` and
+`s_jwks` ([`create_oauth_tables.sql`](../../../db/custom/create_oauth_tables.sql)).
 
 dbmate owns the schema (see [`db/README.md`](../../../db/README.md)).
 `schema.ts` describes what dbmate already built — it is not the source of truth.

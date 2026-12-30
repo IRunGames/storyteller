@@ -35,6 +35,7 @@ import {
   SCENE_COMPLETE,
 } from "@/lib/messages";
 import { likeContains } from "@/lib/filter-text";
+import { isOwnStoreBlobUrl } from "@/lib/blob-store";
 import { isOwnUploadedBlobUrl, isUploadedBlobUrl } from "@/lib/image-uploads";
 import {
   attachHolderKindSchema,
@@ -320,10 +321,12 @@ export async function sa_markAttachmentReady(
   const readyUrl = attachmentUrlSchema.parse(url);
   const preview = previewUrl === null ? null : attachmentUrlSchema.parse(previewUrl);
 
-  if (isUploadedBlobUrl(readyUrl) && !isOwnUploadedBlobUrl(readyUrl, user.id)) {
+  // In our own store as well as under the caller's folder: a folder of that
+  // name in somebody else's store is theirs to fill and to change.
+  if (isUploadedBlobUrl(readyUrl) && !isOwnStoreBlobUrl(readyUrl, user.id)) {
     throw new Error("That upload does not belong to you.");
   }
-  if (preview !== null && !isOwnUploadedBlobUrl(preview, user.id)) {
+  if (preview !== null && !isOwnStoreBlobUrl(preview, user.id)) {
     throw new Error("That preview does not belong to you.");
   }
 

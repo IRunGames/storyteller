@@ -20,10 +20,12 @@
 //     where the code says `process.env.NEXT_PUBLIC_…` literally, so they stay
 //     literal reads where they are used (lib/environment.ts,
 //     lib/auth-client.ts).
-//   - Those only a library reads, for itself: Better Auth reads
-//     BETTER_AUTH_SECRET and @vercel/blob reads BLOB_READ_WRITE_TOKEN.
-//     Better Auth reads BETTER_AUTH_URL too, which is in the schema only
-//     because appOrigin (lib/email.ts) builds links from it as well.
+//   - Those only a library reads, for itself. Three a library reads are in
+//     the schema because the app reads them too: BETTER_AUTH_URL, which
+//     appOrigin (lib/email.ts) builds links from; BETTER_AUTH_SECRET, which
+//     the MCP server's confirmations are signed with a key made from
+//     (lib/mcp-state.ts); and BLOB_READ_WRITE_TOKEN, whose store id says
+//     which Blob store is ours (lib/blob-store.ts).
 //   - TZ, which only the test setup sets.
 // .example.env lists all of them.
 //
@@ -53,6 +55,12 @@ const serverSchema = z.object({
   DATABASE_URL: unsetWhenEmpty,
   // This deployment's own origin, which the links in mail start with.
   BETTER_AUTH_URL: asGiven,
+  // Better Auth's own secret. The MCP server signs what it hands an AI app
+  // to bring back with a key derived from it, never with the secret itself.
+  BETTER_AUTH_SECRET: unsetWhenEmpty,
+  // @vercel/blob's own token. Only the store's id in it is read here, to
+  // tell an address in our store from one in somebody else's.
+  BLOB_READ_WRITE_TOKEN: unsetWhenEmpty,
   // Google sign-in. Without them the Google button fails and email sign-in
   // carries on.
   GOOGLE_CLIENT_ID: asGiven,

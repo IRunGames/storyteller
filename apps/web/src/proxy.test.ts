@@ -94,6 +94,20 @@ describe("proxy", () => {
     expect(unstable_doesMiddlewareMatch({ config, url: "/api/cron/blob-sweep" })).toBe(false);
   });
 
+  // An AI app calls these with no cookie: the MCP endpoint with a bearer
+  // token, its upload link with the link's own token, and the OAuth
+  // discovery documents with nothing at all.
+  it("never runs for /api/mcp or the OAuth discovery documents", () => {
+    for (const url of [
+      "/api/mcp",
+      "/api/mcp/uploads/a-signed.token",
+      "/.well-known/oauth-protected-resource/api/mcp",
+      "/.well-known/oauth-authorization-server/api/auth",
+    ]) {
+      expect(unstable_doesMiddlewareMatch({ config, url })).toBe(false);
+    }
+  });
+
   it("still runs for the other API routes", () => {
     expect(unstable_doesMiddlewareMatch({ config, url: "/api/blob/upload" })).toBe(true);
   });

@@ -61,11 +61,22 @@ const GUEST_ACTIONS = new Set([
 
 // Actions with no session to check: the join and invite pages before anyone
 // is signed in, and the guest's sign-in itself, which checks the link
-// instead.
+// instead. The last is not an action but a route handler that has no caller
+// to check either: the OAuth discovery document an AI app reads before it
+// has signed anyone in (docs/mcp.md), which is public and says only where
+// the authorization server is. The MCP endpoint itself has no session to
+// check either: its gate is the app's access token, then the account check
+// every call makes (db/mcp-access.ts), and each action a tool calls runs
+// its own gate as the token's user. Its upload link is the same: the gate
+// is the link's signed token (lib/mcp-state.ts), then that account check,
+// and the actions it ends with run their own gate as the link's user.
 const UNGATED_ACTIONS = new Set([
   "app/(public)/join/[code]/actions.ts sa_getJoinStory",
   "app/(public)/join/[code]/actions.ts sa_joinAsGuest",
   "app/(public)/invite/[token]/actions.ts sa_getInvitation",
+  "app/.well-known/oauth-protected-resource/[[...path]]/route.ts GET",
+  "app/api/mcp/route.ts POST",
+  "app/api/mcp/uploads/[token]/route.ts PUT",
 ]);
 
 const GATES = new Set(["requireUser", "requireAccount", "requireAdmin"]);

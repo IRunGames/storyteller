@@ -526,6 +526,9 @@ const SCENE_LOCKED_MESSAGE = "A completed scene can no longer be edited.";
  */
 export type CreateResult = { ok: true } | SceneFormResult;
 
+/** What sa_createElement answers: the new element's id, for a caller that goes on to use it. */
+export type CreateElementResult = { ok: true; idElement: number } | SceneFormResult;
+
 /**
  * Parses the form, and checks that the sitting it names, if any, is one of
  * this story's: the select only offers those, but the id comes from the
@@ -763,7 +766,8 @@ async function parseStatBlocks(
  * Validates and adds an element to a story the caller created, from the
  * board's New element dialog. The status is left to the column default, the
  * workflow's first. Field errors come back for the form; ok means the dialog
- * can close and the element's kind column load it.
+ * can close and the element's kind column load it, and comes with the new
+ * element's id, which the MCP server's create_element hands on.
  *
  * An `idAudioAttachment` beside the fields is the audio file the form's
  * audio field uploaded into the story's pool, or chose from it, before the
@@ -772,7 +776,10 @@ async function parseStatBlocks(
  * it was given. Only an Audio element takes one, and only one of the
  * story's finished audio files (newElementAudio).
  */
-export async function sa_createElement(idStory: number, input: unknown): Promise<CreateResult> {
+export async function sa_createElement(
+  idStory: number,
+  input: unknown,
+): Promise<CreateElementResult> {
   const user = await requireAccount();
   const id = idSchema.safeParse(idStory);
   if (!id.success || (await ownedStory(user.id, id.data)) === null) {
@@ -787,7 +794,7 @@ export async function sa_createElement(idStory: number, input: unknown): Promise
   const audio = await newElementAudio(id.data, values.kind, input);
   if (!audio.ok) return { ok: false, errors: { root: audio.error } };
 
-  await db.transaction(async (tx) => {
+  const idElement = await db.transaction(async (tx) => {
     const [created] = await tx
       .insert(elements)
       .values({
@@ -801,9 +808,10 @@ export async function sa_createElement(idStory: number, input: unknown): Promise
     if (audio.idAttachment !== null) {
       await setElementAudio(tx, created.idElement, audio.idAttachment, user.id);
     }
+    return created.idElement;
   });
 
-  return { ok: true };
+  return { ok: true, idElement };
 }
 
 export type CreateAudioElementResult =

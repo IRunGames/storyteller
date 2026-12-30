@@ -55,6 +55,16 @@ export function LoginForm({
       return;
     }
 
+    // Signing in part-way through an AI app's request to connect (the
+    // address still carries the request Better Auth signed, and the auth
+    // client sends it along with the credentials): Better Auth answers with
+    // where the request goes next, and its client is already taking the
+    // browser there. That is the consent page, or the app's own address
+    // when this account allowed the app before. Pushing redirectTo as well
+    // would race it, so this page stays as it is until the browser leaves.
+    // See docs/mcp.md.
+    if (result.data.redirect && result.data.url) return;
+
     router.push(redirectTo);
     // Server Components cached the signed-out state; refresh re-runs the
     // layout session check with the new cookie in place.

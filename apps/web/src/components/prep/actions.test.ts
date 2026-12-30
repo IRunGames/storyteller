@@ -1195,18 +1195,17 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
       await db.delete(tables.elements).where(eq(tables.elements.name, NAME));
     });
 
-    it("creates an element of the kind chosen on the caller's story", async () => {
-      expect(
-        await actions.sa_createElement(myStory, {
-          ...blank,
-          kind: "PLACE",
-          name: `  ${NAME}  `,
-          title: "Under the dun",
-          privateNotes: "The vault is under it.",
-        }),
-      ).toEqual({ ok: true });
+    it("creates an element of the kind chosen on the caller's story, and answers its id", async () => {
+      const made = await actions.sa_createElement(myStory, {
+        ...blank,
+        kind: "PLACE",
+        name: `  ${NAME}  `,
+        title: "Under the dun",
+        privateNotes: "The vault is under it.",
+      });
 
       const [row] = await written();
+      expect(made).toEqual({ ok: true, idElement: row.id });
       expect(row).toMatchObject({
         kind: "PLACE",
         name: NAME,
@@ -1360,7 +1359,7 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
             name: AUDIO,
             audioMode: "BACKGROUND",
           }),
-        ).toEqual({ ok: true });
+        ).toMatchObject({ ok: true });
         const [row] = await audioRows();
         expect(row).toMatchObject({ kind: "AUDIO", audioMode: "BACKGROUND" });
         expect((await actions.sa_getElementForEdit(row.id))?.values.audioMode).toBe("BACKGROUND");
@@ -1390,7 +1389,7 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
             audioMode: "EFFECT",
             idAudioAttachment: sound,
           }),
-        ).toEqual({ ok: true });
+        ).toMatchObject({ ok: true });
         const [row] = await audioRows();
         expect(row.audioMode).toBe("EFFECT");
         expect(await audioUses(row.id)).toEqual([{ idAttachment: sound, tags: ["audio"] }]);

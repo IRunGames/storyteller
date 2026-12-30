@@ -187,6 +187,210 @@ export const verification = pgTable(
 );
 
 // ---------------------------------------------------------------------------
+// The MCP server's sign-in (docs/mcp.md): Better Auth's OAuth authorization
+// server and the jwt plugin's keys, built by db/custom/create_oauth_tables.sql.
+// Better Auth owns every column. The export names are the plugins' model
+// names and the keys their field names, which is how the adapter finds them;
+// only `id`, `userId` and `sessionId` map to columns named our way.
+// ---------------------------------------------------------------------------
+
+export const oauthClient = pgTable(
+  "s_oauth_clients",
+  {
+    id: uuid("id_oauth_client")
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    clientId: text("client_id").notNull().unique(),
+    clientSecret: text("client_secret"),
+    clientDiscoveryId: text("client_discovery_id"),
+    disabled: boolean("disabled").default(false),
+    skipConsent: boolean("skip_consent"),
+    enableEndSession: boolean("enable_end_session"),
+    subjectType: text("subject_type"),
+    scopes: text("scopes").array(),
+    clientCredentialsScopes: text("client_credentials_scopes").array(),
+    userId: uuid("id_user").references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }),
+    name: text("name"),
+    uri: text("uri"),
+    icon: text("icon"),
+    contacts: text("contacts").array(),
+    tos: text("tos"),
+    policy: text("policy"),
+    softwareId: text("software_id"),
+    softwareVersion: text("software_version"),
+    softwareStatement: text("software_statement"),
+    redirectUris: text("redirect_uris").array().notNull(),
+    postLogoutRedirectUris: text("post_logout_redirect_uris").array(),
+    backchannelLogoutUri: text("backchannel_logout_uri"),
+    backchannelLogoutSessionRequired: boolean("backchannel_logout_session_required"),
+    tokenEndpointAuthMethod: text("token_endpoint_auth_method"),
+    applicationType: text("application_type"),
+    jwks: text("jwks"),
+    jwksUri: text("jwks_uri"),
+    grantTypes: text("grant_types").array(),
+    responseTypes: text("response_types").array(),
+    requirePKCE: boolean("require_pkce"),
+    dpopBoundAccessTokens: boolean("dpop_bound_access_tokens").default(false),
+    referenceId: text("reference_id"),
+    metadata: jsonb("metadata"),
+  },
+  (table) => [index("s_oauth_clients_id_user_idx").on(table.userId)],
+);
+
+export const oauthResource = pgTable("s_oauth_resources", {
+  id: uuid("id_oauth_resource")
+    .primaryKey()
+    .default(sql`uuidv7()`),
+  identifier: text("identifier").notNull().unique(),
+  name: text("name").notNull(),
+  accessTokenTtl: integer("access_token_ttl"),
+  refreshTokenTtl: integer("refresh_token_ttl"),
+  signingAlgorithm: text("signing_algorithm"),
+  signingKeyId: text("signing_key_id"),
+  allowedScopes: text("allowed_scopes").array(),
+  customClaims: jsonb("custom_claims"),
+  dpopBoundAccessTokensRequired: boolean("dpop_bound_access_tokens_required").default(false),
+  disabled: boolean("disabled").default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }),
+  policyVersion: integer("policy_version").default(1),
+  metadata: jsonb("metadata"),
+});
+
+export const oauthClientResource = pgTable(
+  "s_oauth_client_resources",
+  {
+    id: uuid("id_oauth_client_resource")
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    clientId: text("client_id")
+      .notNull()
+      .references(() => oauthClient.clientId, { onDelete: "cascade" }),
+    resourceId: text("resource_id")
+      .notNull()
+      .references(() => oauthResource.identifier, { onDelete: "cascade" }),
+    metadata: jsonb("metadata"),
+    createdAt: timestamp("created_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("s_oauth_client_resources_client_id_idx").on(table.clientId),
+    index("s_oauth_client_resources_resource_id_idx").on(table.resourceId),
+  ],
+);
+
+export const oauthRefreshToken = pgTable(
+  "s_oauth_refresh_tokens",
+  {
+    id: uuid("id_oauth_refresh_token")
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    token: text("token").notNull().unique(),
+    clientId: text("client_id")
+      .notNull()
+      .references(() => oauthClient.clientId, { onDelete: "cascade" }),
+    sessionId: uuid("id_session").references(() => session.id, { onDelete: "set null" }),
+    userId: uuid("id_user")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    referenceId: text("reference_id"),
+    authorizationCodeId: text("authorization_code_id"),
+    resources: text("resources").array(),
+    requestedUserInfoClaims: text("requested_user_info_claims").array(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }),
+    revoked: timestamp("revoked", { withTimezone: true }),
+    rotatedAt: timestamp("rotated_at", { withTimezone: true }),
+    rotationReplayResponse: text("rotation_replay_response"),
+    rotationReplayExpiresAt: timestamp("rotation_replay_expires_at", { withTimezone: true }),
+    authTime: timestamp("auth_time", { withTimezone: true }),
+    confirmation: jsonb("confirmation"),
+    scopes: text("scopes").array().notNull(),
+  },
+  (table) => [
+    index("s_oauth_refresh_tokens_client_id_idx").on(table.clientId),
+    index("s_oauth_refresh_tokens_id_session_idx").on(table.sessionId),
+    index("s_oauth_refresh_tokens_id_user_idx").on(table.userId),
+    index("s_oauth_refresh_tokens_authorization_code_id_idx").on(table.authorizationCodeId),
+  ],
+);
+
+export const oauthAccessToken = pgTable(
+  "s_oauth_access_tokens",
+  {
+    id: uuid("id_oauth_access_token")
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    token: text("token").unique(),
+    clientId: text("client_id")
+      .notNull()
+      .references(() => oauthClient.clientId, { onDelete: "cascade" }),
+    sessionId: uuid("id_session").references(() => session.id, { onDelete: "set null" }),
+    userId: uuid("id_user").references(() => user.id, { onDelete: "cascade" }),
+    referenceId: text("reference_id"),
+    authorizationCodeId: text("authorization_code_id"),
+    resources: text("resources").array(),
+    requestedUserInfoClaims: text("requested_user_info_claims").array(),
+    refreshId: uuid("refresh_id").references(() => oauthRefreshToken.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }),
+    revoked: timestamp("revoked", { withTimezone: true }),
+    confirmation: jsonb("confirmation"),
+    scopes: text("scopes").array().notNull(),
+  },
+  (table) => [
+    index("s_oauth_access_tokens_client_id_idx").on(table.clientId),
+    index("s_oauth_access_tokens_id_session_idx").on(table.sessionId),
+    index("s_oauth_access_tokens_id_user_idx").on(table.userId),
+    index("s_oauth_access_tokens_authorization_code_id_idx").on(table.authorizationCodeId),
+    index("s_oauth_access_tokens_refresh_id_idx").on(table.refreshId),
+  ],
+);
+
+export const oauthConsent = pgTable(
+  "s_oauth_consents",
+  {
+    id: uuid("id_oauth_consent")
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    clientId: text("client_id")
+      .notNull()
+      .references(() => oauthClient.clientId, { onDelete: "cascade" }),
+    userId: uuid("id_user").references(() => user.id, { onDelete: "cascade" }),
+    referenceId: text("reference_id"),
+    resources: text("resources").array(),
+    requestedUserInfoClaims: text("requested_user_info_claims").array(),
+    scopes: text("scopes").array().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("s_oauth_consents_client_id_idx").on(table.clientId),
+    index("s_oauth_consents_id_user_idx").on(table.userId),
+  ],
+);
+
+export const oauthClientAssertion = pgTable("s_oauth_client_assertions", {
+  id: uuid("id_oauth_client_assertion")
+    .primaryKey()
+    .default(sql`uuidv7()`),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
+export const jwks = pgTable("s_jwks", {
+  id: uuid("id_jwk")
+    .primaryKey()
+    .default(sql`uuidv7()`),
+  publicKey: text("public_key").notNull(),
+  privateKey: text("private_key").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  alg: text("alg"),
+  crv: text("crv"),
+});
+
+// ---------------------------------------------------------------------------
 // Story tables. Built by dbmate (db/custom/create_foundation_tables.sql and
 // later migrations); described here so the app can query them with types.
 // ---------------------------------------------------------------------------
@@ -1356,6 +1560,24 @@ export const newsReads = pgTable("news_reads", {
   idNewsRead: integer("id_news_read").primaryKey().generatedByDefaultAsIdentity(),
   idNews: integer("id_news").notNull(),
   idUser: uuid("id_user").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+  idCreatedByUser: uuid("id_created_by_user"),
+  idUpdatedByUser: uuid("id_updated_by_user"),
+});
+
+// One tool call an AI app made through the MCP server
+// (db/custom/create_mcp_tool_calls_table.sql, docs/mcp.md). The storyteller
+// the app acted for is id_created_by_user, the standard audit column;
+// clientId is the app as its token names it, and deliberately no foreign
+// key, so the record outlives the app's row.
+export const mcpToolCalls = pgTable("mcp_tool_calls", {
+  idMcpToolCall: integer("id_mcp_tool_call").primaryKey().generatedByDefaultAsIdentity(),
+  clientId: text("client_id").notNull(),
+  tool: text("tool").notNull(),
+  idStory: integer("id_story"),
+  outcome: text("outcome", { enum: ["ok", "refused", "error"] }).notNull(),
+  durationMs: integer("duration_ms").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
   idCreatedByUser: uuid("id_created_by_user"),

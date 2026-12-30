@@ -20,6 +20,13 @@ import { makeTestUser, removeTestUser, type TestUserDetails } from "./test-user"
 // string.
 loadEnvConfig(process.cwd());
 
+// .env.local also names a real Blob store. No test may reach it: each one
+// that stores or deletes a file swaps @vercel/blob's functions for its own,
+// and writes addresses in stores it made up. Without the token a call that
+// slipped past a swap fails instead of touching real files, and nothing
+// compares those made-up addresses with the real store's (lib/blob-store.ts).
+delete process.env.BLOB_READ_WRITE_TOKEN;
+
 export const hasDb = Boolean(process.env.DATABASE_URL);
 
 export type DbModule = typeof import("@/db");

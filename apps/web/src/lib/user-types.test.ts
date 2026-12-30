@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import { expect } from "expect";
 
-import { isUserTypeShown, USER_TYPES } from "./user-types";
+import { canUseMcp, isUserTypeShown, USER_TYPES } from "./user-types";
 
 const { unpaidPlayer, paidPlayer, unpaidStoryteller, paidStoryteller, administrator } = USER_TYPES;
 const ALL = [unpaidPlayer, paidPlayer, unpaidStoryteller, paidStoryteller, administrator];
@@ -46,5 +46,17 @@ describe("isUserTypeShown", () => {
 
   it("hides with no rule", () => {
     expect(isUserTypeShown(administrator, {})).toBe(false);
+  });
+});
+
+describe("canUseMcp", () => {
+  it("lets in a paid storyteller and an administrator, and no other type", () => {
+    expect(ALL.filter(canUseMcp)).toEqual([paidStoryteller, administrator]);
+  });
+
+  it("refuses a type that is neither, whatever its rank", () => {
+    // A type seeded later between the two would pass a `<=` comparison.
+    expect(canUseMcp(-50)).toBe(false);
+    expect(canUseMcp(-200)).toBe(false);
   });
 });

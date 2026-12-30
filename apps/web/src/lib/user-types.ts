@@ -19,6 +19,19 @@ export function isAdministrator(idUserType: number): boolean {
 }
 
 /**
+ * Whether an account of this type may connect an AI app through the MCP
+ * server (docs/mcp.md): a paid storyteller or an administrator, and nobody
+ * else. The two types are named rather than compared with `<=`, as
+ * activeStoryLimit does, because that comparison would also let in any type
+ * seeded later between them, and connecting an app is something a type is
+ * given on purpose. Asked on the consent page and again on every call, so an
+ * account that is downgraded stops on its next one.
+ */
+export function canUseMcp(idUserType: number): boolean {
+  return idUserType === USER_TYPES.paidStoryteller || idUserType === USER_TYPES.administrator;
+}
+
+/**
  * The one-word states v_users gives an account (db/views/v_users.sql): the
  * four statuses of the Users Status Workflow (db/seeds/seed_s_statuses.sql)
  * in lower case, and 'guest' for an anonymous user who came in by a join

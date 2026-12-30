@@ -2,7 +2,7 @@ import { and, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
 
 import { db } from "./index";
 import type { CurrentScene } from "./scene-items";
-import { chats, stories, storySessions, user, userPreferences } from "./schema";
+import { chats, stories, storyScenes, storySessions, user, userPreferences } from "./schema";
 import { PROFILE_PREFERENCE_KEYS } from "@/lib/preference-keys";
 import { avatarSrc, chosenProfileColor } from "@/lib/profile";
 import type { PublicChat } from "@/lib/realtime/chat-events";
@@ -137,6 +137,51 @@ export async function listChats(
       sql`${chats.createdAt} >= (SELECT coalesce(${storySessions.openAt}, ${storySessions.createdAt}) FROM ${storySessions} WHERE ${storySessions.idStorySession} = ${current.idStorySession})`,
     );
   }
+  return chatPage(conditions, before);
+}
+
+/**
+ * The lines said on one scene, whenever they were said, paged as listChats
+ * pages. For the storyteller writing a scene up after the table has closed,
+ * when listChats answers nothing.
+ */
+export async function listSceneChats(
+  idStory: number,
+  idStoryScene: number,
+  before?: number,
+): Promise<ChatPage> {
+  return chatPage([eq(chats.idStory, idStory), eq(chats.idStoryScene, idStoryScene)], before);
+}
+
+/**
+ * The lines of one sitting, paged as listChats pages: those said on the
+ * scenes played in it, and those said on no scene from when it opened until
+ * it was done (or until now, for one still open).
+ */
+export async function listSessionChats(
+  idStory: number,
+  idStorySession: number,
+  before?: number,
+): Promise<ChatPage> {
+  const session = sql`(SELECT s.* FROM ${storySessions} s WHERE s.id_story_session = ${idStorySession})`;
+  return chatPage(
+    [
+      eq(chats.idStory, idStory),
+      sql`(
+        ${chats.idStoryScene} IN (SELECT sc.id_story_scene FROM ${storyScenes} sc WHERE sc.id_story_session = ${idStorySession})
+        OR (
+          ${chats.idStoryScene} IS NULL
+          AND ${chats.createdAt} >= (SELECT coalesce(s.open_at, s.created_at) FROM ${session} s)
+          AND ${chats.createdAt} <= (SELECT coalesce(s.done_at, now()) FROM ${session} s)
+        )
+      )`,
+    ],
+    before,
+  );
+}
+
+/** One page of the lines that meet `conditions`, oldest first, ending before the line `before`. */
+async function chatPage(conditions: SQL[], before?: number): Promise<ChatPage> {
   if (before !== undefined) {
     conditions.push(
       sql`(${chats.createdAt}, ${chats.idChat}) < (SELECT c.created_at, c.id_chat FROM chats c WHERE c.id_chat = ${before})`,
