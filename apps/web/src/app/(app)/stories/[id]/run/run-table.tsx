@@ -37,6 +37,7 @@ import { SceneTextPopover } from "@/components/play/scene-text-popover";
 import { useStoryChannel } from "@/components/play/use-story-channel";
 import { StoryPlayingBox } from "@/components/stories/story-playing-box";
 import { RunStatsPane } from "./run-stats-pane";
+import { RunLinkedScenes } from "./run-linked-scenes";
 import { RunTableHeader } from "./run-table-header";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
 import { glass } from "@/theme";
@@ -462,6 +463,20 @@ export function RunTable({
                         }
                       />
                     </Box>
+                    {/* The scenes linked to this one, and the move to one of
+                  them; drawn only for a scene that has links, and only with
+                  a session, since there is no table to move without one.
+                  Keyed by the scene, so another scene starts from its own
+                  links. */}
+                    {session !== null && (
+                      <RunLinkedScenes
+                        key={scene.idStoryScene}
+                        idStory={idStory}
+                        scene={scene}
+                        statusOptions={sceneStatusOptions}
+                        onLoaded={loadSpace}
+                      />
+                    )}
                     {/* Elements copied in from another scene of the story; not on
                   a complete scene, which takes nothing in. */}
                     {!isComplete && (

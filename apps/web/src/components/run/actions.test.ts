@@ -814,6 +814,108 @@ describeWithDb("run table actions", { email: "run-actions@example.test" }, (suit
     ).toEqual({ ok: false, errors: { tags: "That stack is no longer one of the scene's tags." } });
   });
 
+  describe("moving along a link", () => {
+    // A link between two scenes, stored as the table stores it, lower id first.
+    const linkScenes = (x: number, y: number) =>
+      db.insert(tables.storySceneLinks).values({
+        idStorySceneA: Math.min(x, y),
+        idStorySceneB: Math.max(x, y),
+        idCreatedByUser: testUser,
+      });
+
+    it("completes the scene the table is on and makes the linked one active", async () => {
+      const from = await sceneIn("ACTIVE", "Fixture scene being left");
+      const to = await sceneIn("PENDING", "Fixture scene being entered");
+      await linkScenes(from, to);
+      const session = await openSession(mine, from);
+
+      const result = await actions.sa_transitionRunScene(mine, from, to);
+
+      expect(result.ok && result.space.scene?.idStoryScene).toBe(to);
+      expect(result.ok && result.space.scene?.status).toBe("ACTIVE");
+      expect((await sceneRow(from)).status).toBe("COMPLETE");
+      expect(await sceneRow(to)).toEqual({ status: "ACTIVE", idStorySession: session });
+      expect(await currentSceneOf(session)).toBe(to);
+    });
+
+    it("moves to a complete linked scene and leaves it complete", async () => {
+      const from = await sceneIn("ACTIVE");
+      const to = await sceneIn("COMPLETE");
+      await linkScenes(from, to);
+      const session = await openSession(mine, from);
+
+      const result = await actions.sa_transitionRunScene(mine, from, to);
+
+      expect(result.ok && result.space.scene?.status).toBe("COMPLETE");
+      expect((await sceneRow(from)).status).toBe("COMPLETE");
+      expect((await sceneRow(to)).status).toBe("COMPLETE");
+      expect(await currentSceneOf(session)).toBe(to);
+    });
+
+    it("moves from a scene that is complete already", async () => {
+      const from = await sceneIn("COMPLETE");
+      const to = await sceneIn("PENDING");
+      await linkScenes(from, to);
+      const session = await openSession(mine, from);
+
+      const result = await actions.sa_transitionRunScene(mine, from, to);
+
+      expect(result.ok).toBe(true);
+      expect((await sceneRow(from)).status).toBe("COMPLETE");
+      expect((await sceneRow(to)).status).toBe("ACTIVE");
+      expect(await currentSceneOf(session)).toBe(to);
+    });
+
+    it("refuses scenes that are not linked, and changes nothing", async () => {
+      const from = await sceneIn("ACTIVE");
+      const to = await sceneIn("PENDING");
+      const session = await openSession(mine, from);
+
+      const result = await actions.sa_transitionRunScene(mine, from, to);
+
+      expect(result.ok).toBe(false);
+      expect((await sceneRow(from)).status).toBe("ACTIVE");
+      expect((await sceneRow(to)).status).toBe("PENDING");
+      expect(await currentSceneOf(session)).toBe(from);
+    });
+
+    it("refuses with no session being played", async () => {
+      const from = await sceneIn("ACTIVE");
+      const to = await sceneIn("PENDING");
+      await linkScenes(from, to);
+
+      const result = await actions.sa_transitionRunScene(mine, from, to);
+
+      expect(result.ok).toBe(false);
+      expect((await sceneRow(from)).status).toBe("ACTIVE");
+      expect((await sceneRow(to)).status).toBe("PENDING");
+    });
+
+    it("refuses when the table is on another scene, and completes nothing", async () => {
+      const from = await sceneIn("ACTIVE");
+      const to = await sceneIn("PENDING");
+      await linkScenes(from, to);
+      const session = await openSession(mine, scene);
+
+      const result = await actions.sa_transitionRunScene(mine, from, to);
+
+      expect(result.ok).toBe(false);
+      expect((await sceneRow(from)).status).toBe("ACTIVE");
+      expect((await sceneRow(to)).status).toBe("PENDING");
+      expect(await currentSceneOf(session)).toBe(scene);
+    });
+
+    it("refuses a scene of someone else's story", async () => {
+      const from = await sceneIn("ACTIVE");
+      await openSession(mine, from);
+
+      const result = await actions.sa_transitionRunScene(mine, from, theirScene);
+
+      expect(result.ok).toBe(false);
+      expect((await sceneRow(from)).status).toBe("ACTIVE");
+    });
+  });
+
   describe("intro scene", () => {
     const introsOf = (idStory: number) =>
       db

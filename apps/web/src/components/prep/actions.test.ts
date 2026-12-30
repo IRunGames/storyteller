@@ -1745,10 +1745,11 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
 
     // What deleting leans on: a session's current scene goes blank, a
     // scene's element links go with it (its picture uses go by trigger, not
-    // by key), and the table chat's lines said in it stay, with no scene.
+    // by key), so do its links to other scenes, from either end, and the
+    // table chat's lines said in it stay, with no scene.
     // Nothing else points at story_scenes; a new key that does should say
     // here what it does.
-    it("blanks a session's scene and the chat's, and cascades a scene's element links", async () => {
+    it("blanks a session's scene and the chat's, and cascades a scene's element and scene links", async () => {
       const keys = await db.execute<{ from_table: string; col: string; on_delete: string }>(sql`
         select c.conrelid::regclass::text as from_table, a.attname as col,
                c.confdeltype as on_delete
@@ -1760,6 +1761,8 @@ describeWithDb("libraries actions", { email: TEST_USER_EMAIL }, (suite) => {
       expect(keys.rows).toEqual([
         { from_table: "chats", col: "id_story_scene", on_delete: "n" },
         { from_table: "scene_elements", col: "id_story_scene", on_delete: "c" },
+        { from_table: "story_scene_links", col: "id_story_scene_a", on_delete: "c" },
+        { from_table: "story_scene_links", col: "id_story_scene_b", on_delete: "c" },
         { from_table: "story_sessions", col: "id_story_scene", on_delete: "n" },
       ]);
     });

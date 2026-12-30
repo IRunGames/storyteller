@@ -691,7 +691,9 @@ export type DeleteSceneResult = { ok: true } | { ok: false; error: string };
  * does the rest: a session that was on it is left on no scene
  * (story_sessions.id_story_scene is ON DELETE SET NULL), its links to
  * elements go (scene_elements.id_story_scene is ON DELETE CASCADE) while the
- * elements stay, and its uses of attachments go by trigger
+ * elements stay, its links to other scenes go (story_scene_links, both
+ * columns ON DELETE CASCADE) while those scenes stay, and its uses of
+ * attachments go by trigger
  * (tr_ad_story_scenes_attachment_uses) while the files stay the story's.
  *
  * Refused for a scene that is not there or is on someone else's story,

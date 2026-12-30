@@ -158,6 +158,7 @@ describe("LiveTable", () => {
       namedExports: {
         sa_listAttachments,
         sa_searchAttachments: async () => [],
+        sa_attachToHolder: mock.fn(),
         sa_moveStoryAttachmentToSceneCover: mock.fn(),
         sa_moveStoryAttachmentsToScene: mock.fn(),
         sa_moveSceneAttachmentsToStory: mock.fn(),
@@ -170,6 +171,16 @@ describe("LiveTable", () => {
         sa_updateStoryElement: mock.fn(),
         sa_listSceneLibraryElements: mock.fn(async () => []),
         sa_setElementTags: mock.fn(),
+      },
+    });
+    // The Linked scenes dropdown beside the title reads its own list; nothing
+    // is linked in these tests.
+    mock.module("@/components/scene-links/actions", {
+      namedExports: {
+        sa_listLinkedScenes: async () => [],
+        sa_searchLinkableScenes: async () => [],
+        sa_linkScenes: mock.fn(),
+        sa_unlinkScenes: mock.fn(),
       },
     });
     mock.module("@/components/scene-elements/actions", {
@@ -213,7 +224,10 @@ describe("LiveTable", () => {
       namedExports: { sa_listStatusOptions: mock.fn(async () => []), sa_setRowStatus },
     });
     mock.module("@/components/prep/actions", {
-      namedExports: { sa_listStoryElements: mock.fn(async () => []) },
+      namedExports: {
+        sa_listStoryElements: mock.fn(async () => []),
+        sa_getStoryScene: mock.fn(async () => null),
+      },
     });
 
     ({ LiveTable } = await import("./live-table"));

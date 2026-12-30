@@ -300,6 +300,21 @@ export const storyFavorites = pgTable("story_favorites", {
   idUpdatedByUser: uuid("id_updated_by_user"),
 });
 
+// A link between two scenes of a story, listed from either end in the Linked
+// scenes dropdown beside a scene's title. A pair is stored once, the lower id
+// as idStorySceneA (story_scene_links_ordered and story_scene_links_pair in
+// db/custom/create_story_scene_links_table.sql), so a read looks at both
+// columns and a write orders the pair first (db/scene-links.ts).
+export const storySceneLinks = pgTable("story_scene_links", {
+  idStorySceneLink: integer("id_story_scene_link").primaryKey().generatedByDefaultAsIdentity(),
+  idStorySceneA: integer("id_story_scene_a").notNull(),
+  idStorySceneB: integer("id_story_scene_b").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+  idCreatedByUser: uuid("id_created_by_user"),
+  idUpdatedByUser: uuid("id_updated_by_user"),
+});
+
 // The kinds of account a user can hold (db/seeds/seed_s_user_types.sql),
 // read here only for their names. The ids are ranked, smaller is more
 // powerful; USER_TYPES in lib/user-types.ts names them in code.
@@ -1401,6 +1416,17 @@ export const storyFavoritesRelations = relations(storyFavorites, ({ one }) => ({
     references: [stories.idStory],
   }),
   user: one(user, { fields: [storyFavorites.idUser], references: [user.id] }),
+}));
+
+export const storySceneLinksRelations = relations(storySceneLinks, ({ one }) => ({
+  sceneA: one(storyScenes, {
+    fields: [storySceneLinks.idStorySceneA],
+    references: [storyScenes.idStoryScene],
+  }),
+  sceneB: one(storyScenes, {
+    fields: [storySceneLinks.idStorySceneB],
+    references: [storyScenes.idStoryScene],
+  }),
 }));
 
 export const storySessionsRelations = relations(storySessions, ({ one, many }) => ({

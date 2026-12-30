@@ -31,6 +31,14 @@ export const STATUS_REFUSED = "The database refused that change of status.";
 export const COMPLETE_NEEDS_SESSION = "A complete scene was played in a session, so it keeps one.";
 export const NO_SESSION_FOR_SCENE = "Start a session before choosing a scene.";
 export const SESSION_NOT_BEING_PLAYED = "That session is not being played.";
+
+// Linked scenes: making a link (components/scene-links/actions.ts) and
+// moving the table along one (sa_transitionRunScene).
+export const SCENE_LINKS_ITSELF = "A scene cannot be linked to itself.";
+export const LINK_NEEDS_OPEN_SCENE = "That scene is complete, so it cannot be linked.";
+export const SCENES_NOT_LINKED = "Those scenes are not linked.";
+export const TABLE_ON_ANOTHER_SCENE =
+  "The table is on another scene now. Reload the scene and try again.";
 export const SCENE_NOT_BEING_PLAYED = "That scene is not being played.";
 export const NO_TABLE_TO_TALK_AT =
   "The story is not being played, so there is no table to talk at.";

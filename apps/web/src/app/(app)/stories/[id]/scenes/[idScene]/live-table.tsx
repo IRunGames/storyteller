@@ -30,6 +30,7 @@ import { StoryTitleMenu } from "@/components/stories/story-title-menu";
 import { SceneTextPopover } from "@/components/play/scene-text-popover";
 import { StatusPill } from "@/components/status/status-pill";
 import { SceneSessionSelect } from "@/components/live/scene-session-select";
+import { LinkedScenesMenu } from "@/components/scene-links/linked-scenes-menu";
 import { HeaderFold } from "@/components/play/header-fold";
 import { useNarrowerThan } from "@/hooks/use-narrower-than";
 import { LiveSceneSelect } from "./live-scene-select";
@@ -336,6 +337,19 @@ export function LiveTable({
                         onChanged={(status) => setScene((current) => ({ ...current, status }))}
                       />
                     </Box>
+                    {/* The scenes linked to this one: always here, where
+                  links are made, and choosing one opens it in the builder.
+                  Keyed by the scene, so another scene starts from its own
+                  links. */}
+                    <LinkedScenesMenu
+                      key={scene.idStoryScene}
+                      idStory={idStory}
+                      scene={scene}
+                      statusOptions={sceneStatusOptions}
+                      alwaysShown
+                      canLink
+                      onChoose={(target) => openScene(target.idStoryScene)}
+                    />
                     {/* Elements copied in from another scene of the story; not on
                   a complete scene, which takes nothing in. */}
                     {!isComplete && (

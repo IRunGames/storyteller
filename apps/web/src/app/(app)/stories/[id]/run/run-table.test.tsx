@@ -373,6 +373,7 @@ describe("RunTable", () => {
         sa_listStoryResources: async () => [],
         sa_listAttachments: async (kind: string) => (kind === "STORY" ? storyAttachments : []),
         sa_searchAttachments: async () => [],
+        sa_attachToHolder: mock.fn(),
         sa_createAttachment,
         sa_moveStoryAttachmentToSceneCover: mock.fn(),
         sa_moveStoryAttachmentsToScene: mock.fn(),
@@ -426,12 +427,23 @@ describe("RunTable", () => {
       namedExports: {
         sa_listRunScenes: async () => [],
         sa_loadRunScene: mock.fn(),
+        sa_transitionRunScene: mock.fn(),
         sa_createRunScene: mock.fn(),
         sa_setSceneText,
         sa_openRunPlaySpace,
         sa_setSceneStacks,
         sa_setStackWide,
         sa_setSceneElementView,
+      },
+    });
+    // The Linked scenes dropdown beside the title reads its own list; with
+    // nothing linked the run page draws none.
+    mock.module("@/components/scene-links/actions", {
+      namedExports: {
+        sa_listLinkedScenes: async () => [],
+        sa_searchLinkableScenes: async () => [],
+        sa_linkScenes: mock.fn(),
+        sa_unlinkScenes: mock.fn(),
       },
     });
     mock.module("@/components/scene-elements/actions", {
@@ -475,7 +487,7 @@ describe("RunTable", () => {
     mock.module("@/components/storyboard/intro-recap", recapMock);
     mock.module("mqtt", { defaultExport: { connect } });
     mock.module("@/components/prep/actions", {
-      namedExports: { sa_listStoryElements },
+      namedExports: { sa_listStoryElements, sa_getStoryScene: mock.fn(async () => null) },
     });
 
     ({ RunTable } = await import("./run-table"));

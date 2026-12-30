@@ -6,6 +6,7 @@ import { z } from "zod";
 import { idSchema } from "@/lib/schemas";
 import { db, schema } from "@/db";
 import { insertChat } from "@/db/chats";
+import { areLinked } from "@/db/scene-links";
 import { pauseSceneAudio } from "@/db/scene-audio";
 import { spaceFor } from "@/db/scene-space";
 import { copyableLinks, copySceneLinks } from "@/db/copy-scene-links";
@@ -14,7 +15,7 @@ import { ownedScene, ownedStory, playingSession, shownSession } from "@/db/story
 import { requireAccount } from "@/lib/authorize";
 import { elementViewOf, sceneElementViewSchema, type ElementView } from "@/lib/element-view";
 import { sceneEntryText } from "@/lib/chat";
-import { isUniqueViolation } from "@/lib/db-errors";
+import { isTransitionRefusal, isUniqueViolation } from "@/lib/db-errors";
 import { formErrors } from "@/lib/forms";
 import {
   CHANGE_FAILED,
@@ -22,8 +23,11 @@ import {
   NO_SESSION_FOR_SCENE,
   NO_SUCH_STACK,
   SCENE_COMPLETE,
+  SCENES_NOT_LINKED,
   SESSION_HAS_INTRO,
   SESSION_NOT_BEING_PLAYED,
+  STATUS_REFUSED,
+  TABLE_ON_ANOTHER_SCENE,
 } from "@/lib/messages";
 import type { PublicChat } from "@/lib/realtime/chat-events";
 import { publishChat, publishLater } from "@/lib/realtime/publish";
@@ -371,6 +375,79 @@ export async function sa_loadRunScene(
   publishLater(() => publishSceneChanged(story.data));
   publishEntry(story.data, entry);
   return { ok: true, space: await spaceFor(story.data, scene.data) };
+}
+
+/**
+ * Moves the table along a link, from the scene it is on to a scene linked
+ * to it (the Linked scenes dropdown beside the scene's title): the scene
+ * being left becomes COMPLETE and the session is put on the other, as
+ * sa_loadRunScene puts it, so a PENDING one becomes ACTIVE and a COMPLETE
+ * one is loaded as it is, locked. The two land together: a move the
+ * workflow refuses leaves the scene being left as it was. A scene already
+ * complete is left so.
+ *
+ * The sound of the scene being left is paused where it stands by the move
+ * itself (putSessionOn), and the players' tables, told the scene changed,
+ * read the new one afresh, so nothing more is said about the old one's
+ * sound as completing a scene the table stays on must (sa_setRowStatus).
+ *
+ * Refused when either scene is not this story's or the caller is not its
+ * storyteller, which are one answer; when the two are not linked; when no
+ * session is being played; and when the session is not on the scene being
+ * left, since the table moved in another window and the scene that would be
+ * completed is not the one the storyteller was asked about.
+ */
+export async function sa_transitionRunScene(
+  idStory: number,
+  idFromScene: number,
+  idToScene: number,
+): Promise<LoadRunSceneResult> {
+  const user = await requireAccount();
+
+  const story = idSchema.safeParse(idStory);
+  const from = idSchema.safeParse(idFromScene);
+  const to = idSchema.safeParse(idToScene);
+  if (!story.success || !from.success || !to.success) return { ok: false, error: NOT_THIS_STORY };
+  const access = { idStory: story.data, allowLocked: true };
+  const left = await ownedScene(user.id, from.data, access);
+  const entered = await ownedScene(user.id, to.data, access);
+  if (!left.ok || !entered.ok) return { ok: false, error: NOT_THIS_STORY };
+  if (!(await areLinked(from.data, to.data))) return { ok: false, error: SCENES_NOT_LINKED };
+
+  const session = await playingSession(user.id, story.data);
+  if (session === null) return { ok: false, error: NO_SESSION_FOR_SCENE };
+
+  let moved: { on: true; entry: PublicChat | null } | { on: false };
+  try {
+    moved = await db.transaction(async (tx) => {
+      // Read inside the transaction, so the scene completed below is the
+      // one the session is on when the move is made.
+      const [before] = await tx
+        .select({ idStoryScene: storySessions.idStoryScene })
+        .from(storySessions)
+        .where(eq(storySessions.idStorySession, session))
+        .limit(1);
+      if (before?.idStoryScene !== from.data) return { on: false as const };
+      await tx
+        .update(storyScenes)
+        .set({ status: SCENE_LOCKED_STATUS, idUpdatedByUser: user.id })
+        .where(
+          and(eq(storyScenes.idStoryScene, from.data), ne(storyScenes.status, SCENE_LOCKED_STATUS)),
+        );
+      return { on: true as const, entry: await putSessionOn(user.id, session, to.data, tx) };
+    });
+  } catch (error) {
+    // The transition trigger raises rather than returns, and what it says
+    // names database internals; both writes are rolled back, so the table
+    // is where it was.
+    if (!isTransitionRefusal(error)) throw error;
+    return { ok: false, error: STATUS_REFUSED };
+  }
+  if (!moved.on) return { ok: false, error: TABLE_ON_ANOTHER_SCENE };
+
+  publishLater(() => publishSceneChanged(story.data));
+  publishEntry(story.data, moved.entry);
+  return { ok: true, space: await spaceFor(story.data, to.data) };
 }
 
 export type CreateRunSceneResult =
