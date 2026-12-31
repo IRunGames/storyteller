@@ -6,6 +6,7 @@ import { Heart } from "lucide-react";
 import { sa_setFavorite } from "./actions";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
 import { useOptimisticAction } from "@/hooks/use-optimistic-action";
+import { FAVORITE_NOT_SAVED } from "@/lib/messages";
 
 type Props = {
   idStory: number;
@@ -50,7 +51,7 @@ export function StoryFavoriteButton({
       const result = await sa_setFavorite(idStory, next);
       return result.ok ? { ok: true, value: result.isFavorite } : result;
     },
-    { failed: "Could not change your favorites. Try again." },
+    { failed: FAVORITE_NOT_SAVED },
   );
   const own = onToggle === undefined;
   const pressed = own ? shown : isFavorite;

@@ -201,19 +201,32 @@ export function MyStories({ initial, initialFavorites, allowance }: Props) {
   // The heart turns at once and turns back if the save is refused
   // (useFavorites). A row sorted by favorite stays where it is until the
   // next query, while the Favorites section gains the story at its top or
-  // loses it at once.
-  const { pending: pendingFavorites, toggle: onToggleFavorite } = useFavorites((story, to) => {
-    setListed((current) => ({
-      ...current,
-      stories: current.stories.map((s) =>
-        s.idStory === story.idStory ? { ...s, isFavorite: to } : s,
-      ),
-    }));
-    setFavorites((current) => {
-      const others = current.stories.filter((s) => s.idStory !== story.idStory);
-      return { ...current, stories: to ? [{ ...story, isFavorite: true }, ...others] : others };
-    });
-  });
+  // loses it at once. A removal that is refused puts the story back at the
+  // place remembered when it went, not at the top as a new favorite.
+  const removedAt = useRef(new Map<number, number>());
+  const { pending: pendingFavorites, toggle: onToggleFavorite } = useFavorites(
+    (story, to, undo) => {
+      setListed((current) => ({
+        ...current,
+        stories: current.stories.map((s) =>
+          s.idStory === story.idStory ? { ...s, isFavorite: to } : s,
+        ),
+      }));
+      setFavorites((current) => {
+        const at = current.stories.findIndex((s) => s.idStory === story.idStory);
+        const others = current.stories.filter((s) => s.idStory !== story.idStory);
+        if (!to) {
+          if (at !== -1) removedAt.current.set(story.idStory, at);
+          return { ...current, stories: others };
+        }
+        const put = undo ? (removedAt.current.get(story.idStory) ?? 0) : 0;
+        return {
+          ...current,
+          stories: [...others.slice(0, put), { ...story, isFavorite: true }, ...others.slice(put)],
+        };
+      });
+    },
+  );
 
   const toggle = (
     <ViewToggle value={view} onChange={(next) => void preferences.set(STORIES_VIEW_KEY, next)} />

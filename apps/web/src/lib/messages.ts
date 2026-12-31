@@ -20,6 +20,7 @@ export const NOT_YOUR_SESSION = "That session is not one of your story's.";
 export const SCENE_NOT_YOURS = "That scene is not one of your story's.";
 export const STORY_NOT_YOURS = "That story is not yours to change.";
 export const STORY_NOT_FOUND = "That story could not be found.";
+export const FAVORITE_NOT_SAVED = "Could not change your favorites. Try again.";
 export const NOT_A_PLAYER = "That is not a player of this story.";
 export const ELEMENT_NOT_YOURS = "That element is not one of your story's.";
 export const SESSION_NOT_AT_YOUR_TABLE = "This session is not at a table of yours.";

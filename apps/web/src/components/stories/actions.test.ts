@@ -1497,6 +1497,30 @@ describeWithDb("stories actions", { email: TEST_USER_EMAIL }, (suite) => {
     });
   });
 
+  it("removes the caller's favorite on a story they may no longer read", async () => {
+    // B is the other user's and private, and the test user's favorite on it
+    // is a fixture: a story hearted while it was public and since closed.
+    // The heart is the caller's own row, so it comes off all the same.
+    const mine = and(
+      eq(tables.storyFavorites.idStory, storyB),
+      eq(tables.storyFavorites.idUser, testUser),
+    );
+    try {
+      expect(await actions.sa_setFavorite(storyB, false)).toEqual({ ok: true, isFavorite: false });
+      expect(await db.select().from(tables.storyFavorites).where(mine)).toHaveLength(0);
+      // Putting it back is still refused: they may not read the story.
+      expect(await actions.sa_setFavorite(storyB, true)).toEqual({
+        ok: false,
+        error: STORY_NOT_FOUND,
+      });
+    } finally {
+      await db
+        .insert(tables.storyFavorites)
+        .values({ idStory: storyB, idUser: testUser })
+        .onConflictDoNothing();
+    }
+  });
+
   it("gives the storyteller the sitting's scenes, in the order they were played", async () => {
     // On storyD, which the test user owns: scenes are the storyteller's, and
     // the caller is only the storyteller of their own stories.

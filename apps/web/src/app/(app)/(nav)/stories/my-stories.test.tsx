@@ -281,6 +281,23 @@ describe("MyStories", () => {
     expect(screen.queryByRole("region", { name: "Favorites" })).toBeNull();
   });
 
+  it("puts a favorite back where it was when its removal cannot be saved", async () => {
+    const user = userEvent.setup();
+    sa_setFavorite.mock.mockImplementationOnce(async () => {
+      throw new Error("refused");
+    });
+    const first = story(101, "First", { isFavorite: true });
+    renderPage({}, [vampire, kildealg], [first, kildealg]);
+    const favorites = screen.getByRole("region", { name: "Favorites" });
+
+    const card = within(favorites).getByRole("article", { name: "Kildealg" });
+    await user.click(within(card).getByRole("button", { name: "Remove from Favorites" }));
+    await waitFor(() => expect(sa_setFavorite.mock.callCount()).toBe(1));
+    await waitFor(() =>
+      expect(titles(within(favorites).getAllByRole("article"))).toEqual(["First", "Kildealg"]),
+    );
+  });
+
   it("brings the next favorites from the Favorites section's own More", async () => {
     const user = userEvent.setup();
     const full = Array.from({ length: PAGE_SIZE }, (_, i) =>

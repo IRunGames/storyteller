@@ -1302,9 +1302,11 @@ export type SetFavoriteResult = { ok: true; isFavorite: boolean } | { ok: false;
  * Adds or removes the caller's favorite on a story. Idempotent in both
  * directions: adding twice relies on the (id_story, id_user) unique constraint
  * and removing an absent row is a no-op. Only ever touches rows for user.id.
- * A story the caller may not read (db/story-access.ts) is refused as one
- * that is not there is: the heart is only ever shown on a card they were
- * given, so the card puts its heart back and says so.
+ * Adding to a story the caller may not read (db/story-access.ts) is refused
+ * as one that is not there is, and the card puts its heart back and says so.
+ * Removing asks no such thing: the row is the caller's own, and a story
+ * hearted while it was public and since closed still shows among their
+ * favorites, where the heart has to come off.
  */
 export async function sa_setFavorite(
   idStory: number,
@@ -1313,7 +1315,8 @@ export async function sa_setFavorite(
   const user = await requireAccount();
   const id = idSchema.safeParse(idStory);
   const wanted = z.boolean().safeParse(isFavorite);
-  if (!id.success || !wanted.success || !(await mayReadStory(user.id, id.data))) {
+  if (!id.success || !wanted.success) return { ok: false, error: STORY_NOT_FOUND };
+  if (wanted.data && !(await mayReadStory(user.id, id.data))) {
     return { ok: false, error: STORY_NOT_FOUND };
   }
 
