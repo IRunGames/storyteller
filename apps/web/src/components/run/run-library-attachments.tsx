@@ -296,6 +296,10 @@ export function RunAttachments({
                 onFileNameChange: (fileName) => setFileName(row.idAttachment, fileName),
               };
             }}
+            infoFor={(item) => {
+              const row = byKey.get(item.key);
+              return row && { createdAt: row.createdAt, byteSize: row.byteSize };
+            }}
             renderActions={(item) => {
               const row = byKey.get(item.key);
               if (!row) return null;

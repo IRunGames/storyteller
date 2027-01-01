@@ -10,6 +10,7 @@ export const USER_SORT_KEYS = [
   "createdAt",
   "lastLogin",
   "hoursPlayed",
+  "isPngAllowed",
 ] as const;
 export type UserSortKey = (typeof USER_SORT_KEYS)[number];
 

@@ -12,6 +12,7 @@ import {
 } from "@/components/uploads/actions";
 import { toaster } from "@/components/ui/toaster";
 import { ALLOWED_IMAGE_TYPES, MAX_IMAGE_BYTES, uploadPrefix } from "@/lib/image-uploads";
+import { PICTURE_NOT_CONVERTED, pictureForUpload } from "@/lib/picture-conversion";
 import { glass } from "@/theme";
 
 type Props = {
@@ -54,7 +55,7 @@ export function SceneCoverDrop({
   onPicturesChange,
   children,
 }: Props) {
-  const { id: userId } = useUser();
+  const { id: userId, isPngAllowed } = useUser();
   const [over, setOver] = useState(false);
   const [uploading, setUploading] = useState(false);
   // dragenter and dragleave fire for each element inside the space the
@@ -64,21 +65,31 @@ export function SceneCoverDrop({
   const takes = (event: DragEvent) => !locked && carriesFiles(event);
 
   async function makeCover(files: File[]) {
-    const file = files.find(isPicture);
-    if (!file) {
+    const dropped = files.find(isPicture);
+    if (!dropped) {
       toaster.create({
         title: "Only PNG, JPEG, WebP or GIF images can be the cover.",
         type: "error",
       });
       return;
     }
-    if (file.size > MAX_IMAGE_BYTES) {
+    if (dropped.size > MAX_IMAGE_BYTES) {
       toaster.create({ title: "That image is larger than the 10 MB limit.", type: "error" });
       return;
     }
 
     setUploading(true);
     try {
+      // A PNG is converted first, unless the user's PNGs are kept, so the
+      // row carries the name, type and size of the file that is stored.
+      let file: File;
+      try {
+        file = await pictureForUpload(dropped, isPngAllowed);
+      } catch {
+        toaster.create({ title: PICTURE_NOT_CONVERTED, type: "error" });
+        return;
+      }
+
       let idAttachment: number;
       try {
         ({ idAttachment } = await sa_createAttachment({

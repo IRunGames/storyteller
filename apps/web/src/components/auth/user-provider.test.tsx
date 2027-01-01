@@ -13,6 +13,7 @@ const user = {
   nickName: "Gandalf",
   idUserType: -10,
   isAnonymous: false,
+  isPngAllowed: false,
 };
 
 function WhoAmI() {

@@ -23,6 +23,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { sa_listUsers, type AdminUser, type UserListPage, type UserTypeOption } from "./actions";
 import { UserTypeChip } from "./user-type-chip";
 import { UserStatusChip } from "./user-status-chip";
+import { UserPngSwitch } from "./user-png-switch";
 import { LocalDate } from "@/components/dates/local-date";
 import { USER_SEARCH_DELAY_MS } from "@/lib/search";
 import type { StatusOption } from "@/lib/status";
@@ -244,6 +245,27 @@ export function UsersAdmin({ types, statusOptions, viewerId, initial }: Props) {
             }
           />
         ),
+      }),
+      helper.accessor("isPngAllowed", {
+        header: "PNG",
+        // On, the account's PNG uploads are stored as they are; off, they
+        // are converted first. A guest uploads nothing, so has no switch.
+        cell: (info) =>
+          info.row.original.status === "guest" ? null : (
+            <UserPngSwitch
+              idUser={info.row.original.id}
+              name={info.row.original.name}
+              isPngAllowed={info.getValue()}
+              onChanged={(isPngAllowed) =>
+                setListed((current) => ({
+                  ...current,
+                  rows: current.rows.map((row) =>
+                    row.id === info.row.original.id ? { ...row, isPngAllowed } : row,
+                  ),
+                }))
+              }
+            />
+          ),
       }),
       helper.accessor("createdAt", {
         header: "Joined",

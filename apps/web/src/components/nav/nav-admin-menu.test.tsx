@@ -17,6 +17,7 @@ const as = (idUserType: number): CurrentUser => ({
   nickName: null,
   idUserType,
   isAnonymous: false,
+  isPngAllowed: false,
 });
 
 describe("NavAdminMenu", () => {

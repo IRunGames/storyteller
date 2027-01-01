@@ -150,7 +150,8 @@ describeWithDb("the MCP file tools", { email: TEST_USER_EMAIL }, (suite) => {
     fixture = await makeSceneFixture(suite, "MCP uploads fixture");
     await db
       .update(tables.user)
-      .set({ idUserType: USER_TYPES.paidStoryteller })
+      // The fixtures here are PNGs, so the user is one whose PNGs are kept.
+      .set({ idUserType: USER_TYPES.paidStoryteller, isPngAllowed: true })
       .where(eq(tables.user.id, suite.testUser));
     await connectApp(db, tables, suite.testUser, CLIENT);
     token = await mintToken({ idUser: suite.testUser, clientId: CLIENT });
@@ -177,6 +178,30 @@ describeWithDb("the MCP file tools", { email: TEST_USER_EMAIL }, (suite) => {
     }
     await fixture?.remove();
     await removeMcpClient(db, tables, CLIENT);
+  });
+
+  it("refuses a PNG from a user whose PNGs are not kept, and takes the same picture as a WebP", async () => {
+    const pngAllowed = (isPngAllowed: boolean) =>
+      db.update(tables.user).set({ isPngAllowed }).where(eq(tables.user.id, suite.testUser));
+    const files = () =>
+      db
+        .select({ id: tables.attachments.idAttachment })
+        .from(tables.attachments)
+        .where(eq(tables.attachments.idStory, fixture.mine));
+    await pngAllowed(false);
+    try {
+      const before = await files();
+      await refused("start_upload", picture());
+      expect(await files()).toEqual(before);
+
+      const started = await done<Started>(
+        "start_upload",
+        picture({ fileName: "fixture-map.webp", contentType: "image/webp" }),
+      );
+      expect(await row(started.idAttachment)).toMatchObject({ contentType: "image/webp" });
+    } finally {
+      await pngAllowed(true);
+    }
   });
 
   describe("a small file, by link", () => {

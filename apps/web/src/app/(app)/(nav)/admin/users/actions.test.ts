@@ -237,4 +237,47 @@ describeWithDb("admin users actions", {}, (suite) => {
     expect(await actions.sa_setUserType(player, -20)).toMatchObject({ ok: true, idUserType: -20 });
     expect(await actions.sa_setUserType(player, -25)).toMatchObject({ ok: true, idUserType: -25 });
   });
+
+  it("sets whether an account's PNG uploads are kept, the administrator's own too, and refuses a guest", async () => {
+    const kept = async (id: string) =>
+      (
+        await db
+          .select({ isPngAllowed: tables.user.isPngAllowed, by: tables.user.idUpdatedByUser })
+          .from(tables.user)
+          .where(eq(tables.user.id, id))
+      )[0];
+    expect((await kept(player)).isPngAllowed).toBe(false);
+
+    const [guest] = await db
+      .select({ id: tables.user.id })
+      .from(tables.user)
+      .where(eq(tables.user.email, GUEST_EMAIL));
+    expect((await actions.sa_setUserPngAllowed(guest.id, true)).ok).toBe(false);
+    expect((await actions.sa_setUserPngAllowed("not-a-uuid", true)).ok).toBe(false);
+    expect((await kept(guest.id)).isPngAllowed).toBe(false);
+    suite.caller = player;
+    try {
+      await expect(actions.sa_setUserPngAllowed(player, true)).rejects.toThrow();
+    } finally {
+      suite.caller = admin;
+    }
+
+    expect(await actions.sa_setUserPngAllowed(player, true)).toEqual({
+      ok: true,
+      isPngAllowed: true,
+    });
+    expect(await kept(player)).toEqual({ isPngAllowed: true, by: admin });
+    expect(
+      (await actions.sa_listUsers(ours())).rows.find((row) => row.email === PLAYER_EMAIL),
+    ).toMatchObject({ isPngAllowed: true });
+
+    expect(await actions.sa_setUserPngAllowed(admin, true)).toEqual({
+      ok: true,
+      isPngAllowed: true,
+    });
+    expect(await actions.sa_setUserPngAllowed(player, false)).toEqual({
+      ok: true,
+      isPngAllowed: false,
+    });
+  });
 });

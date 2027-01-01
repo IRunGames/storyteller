@@ -30,6 +30,8 @@ export type AdminUser = {
   createdAt: Date;
   lastLogin: Date;
   hoursPlayed: number;
+  /** Whether the account's PNG uploads are stored as they are (lib/image-uploads.ts). */
+  isPngAllowed: boolean;
 };
 
 /** One page of the table and how many rows the whole query has. */
@@ -55,6 +57,7 @@ const SORT_COLUMNS = {
   createdAt: vUsers.createdAt,
   lastLogin: vUsers.lastLogin,
   hoursPlayed: vUsers.hoursPlayed,
+  isPngAllowed: vUsers.isPngAllowed,
 } satisfies Record<UserSortKey, unknown>;
 
 /**
@@ -97,6 +100,7 @@ export async function sa_listUsers(input: unknown): Promise<UserListPage> {
         createdAt: vUsers.createdAt,
         lastLogin: vUsers.lastLogin,
         hoursPlayed: vUsers.hoursPlayed,
+        isPngAllowed: vUsers.isPngAllowed,
       })
       .from(vUsers)
       .where(where)
@@ -249,4 +253,39 @@ export async function sa_setUserType(
     .returning({ idUserType: user.idUserType });
   if (updated.length === 0) return { ok: false, error: "That account's type cannot be changed." };
   return { ok: true, idUserType: updated[0].idUserType, userTypeName: type.userTypeName };
+}
+
+export type SetUserPngAllowedResult =
+  { ok: true; isPngAllowed: boolean } | { ok: false; error: string };
+
+/**
+ * Say whether one account's PNG uploads are stored as they are, taking
+ * effect on that account's next request: the upload route reads the row
+ * every time, and the browser's own copy on the account's next page load.
+ * Off, which every account starts as, the browser converts a PNG to WebP
+ * before it uploads and the route refuses a PNG (lib/image-uploads.ts).
+ *
+ * Unlike the type and the status, the administrator's own row is theirs to
+ * set: the flag locks no one out of anything. A guest's is refused, since a
+ * guest uploads nothing. The last change wins, as with the type.
+ */
+export async function sa_setUserPngAllowed(
+  idUser: string,
+  isPngAllowed: boolean,
+): Promise<SetUserPngAllowedResult> {
+  const admin = await requireAdmin();
+  const asked = z
+    .object({ id: idUserSchema, next: z.boolean() })
+    .safeParse({ id: idUser, next: isPngAllowed });
+  if (!asked.success) return { ok: false, error: "That is not an account." };
+  const { id, next } = asked.data;
+
+  const updated = await db
+    .update(user)
+    .set({ isPngAllowed: next, idUpdatedByUser: admin.id })
+    .where(and(eq(user.id, id), eq(user.isAnonymous, false)))
+    .returning({ isPngAllowed: user.isPngAllowed });
+  if (updated.length === 0)
+    return { ok: false, error: "That account's uploads cannot be changed." };
+  return { ok: true, isPngAllowed: updated[0].isPngAllowed };
 }

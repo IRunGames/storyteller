@@ -30,7 +30,13 @@ import { requireAccount, UnauthorizedError } from "@/lib/authorize";
 import { blobStart, isOwnStoreBlobUrl } from "@/lib/blob-store";
 import { appOrigin } from "@/lib/email";
 import { bytesMatchType } from "@/lib/file-signatures";
-import { allowedUploadTypes, maxUploadBytes, uploadPrefix } from "@/lib/image-uploads";
+import {
+  allowedUploadTypes,
+  isPdfPath,
+  maxUploadBytes,
+  PNG_CONTENT_TYPE,
+  uploadPrefix,
+} from "@/lib/image-uploads";
 import { MCP_LINK_UPLOAD_BYTES, MCP_UPLOAD_SECONDS, signUploadLink } from "@/lib/mcp-state";
 import {
   MCP_FILE_NOT_THIS_STORYS,
@@ -120,7 +126,8 @@ export function registerUploadTools(server: McpServer) {
     {
       title: "Start a file upload",
       description:
-        "Starts the upload of a picture (png, jpeg, webp, gif; 10 MB), an audio file " +
+        "Starts the upload of a picture (jpeg, webp, gif; 10 MB; a png only where the " +
+        "account is allowed them, so convert a png to webp first), an audio file " +
         "(mp3, m4a, wav; 50 MB) or a PDF (50 MB) into a story you tell, and answers " +
         "with how to send it: for a small file a command to run, after which the " +
         "file is ready; for a larger one a script to run and then finish_upload. The " +
@@ -145,7 +152,17 @@ export function registerUploadTools(server: McpServer) {
       const user = await requireAccount();
       // The rules the browser's upload is held to, read off the path the same way.
       const pathname = `${uploadPrefix(user.id)}${fileName}`;
-      const allowed = allowedUploadTypes(pathname, user.id);
+      const allowed = allowedUploadTypes(pathname, user.id, user.isPngAllowed);
+      // Said in its own words, since the list of types alone would not tell
+      // the app that the same picture is welcome once converted. The browser
+      // converts a PNG itself; an app has to do it before it uploads.
+      if (contentType === PNG_CONTENT_TYPE && !user.isPngAllowed && !isPdfPath(pathname)) {
+        return refuse(
+          "PNG pictures are not stored for this account. Convert the file to WebP, or to " +
+            "JPEG if it has no transparency, and upload that.",
+          idStory,
+        );
+      }
       if (!allowed.includes(contentType)) {
         return refuse(`A file of that name must be one of: ${allowed.join(", ")}.`, idStory);
       }

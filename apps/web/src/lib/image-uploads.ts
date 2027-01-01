@@ -4,6 +4,9 @@ import { PDF_CONTENT_TYPE } from "./attachments";
 /** The content types the upload route issues tokens for, and the only ones the field offers. */
 export const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
 
+/** A PNG's content type: the one picture type that is not stored as it is picked (allowedUploadTypes). */
+export const PNG_CONTENT_TYPE = "image/png";
+
 /** The largest upload the route will authorise. The field refuses the same size client-side. */
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
@@ -61,15 +64,25 @@ export function maxUploadBytes(pathname: string, userId: string): number {
  * The content types the route allows for an upload to this path: a PDF's
  * path takes a PDF alone, an audio file's path audio alone, every other path
  * a picture. A profile picture is never a PDF or audio.
+ *
+ * A PNG is among the pictures only for a user whose PNGs are kept
+ * (s_users.is_png_allowed). For everyone else the browser converts a PNG
+ * before it uploads (lib/picture-conversion.ts), and leaving the type off
+ * the token here is what holds a browser that did not to the same rule: the
+ * conversion runs on the uploader's machine, so it proves nothing by itself.
  */
-export function allowedUploadTypes(pathname: string, userId: string): string[] {
+export function allowedUploadTypes(
+  pathname: string,
+  userId: string,
+  isPngAllowed: boolean,
+): string[] {
   if (!pathname.startsWith(avatarPrefix(userId)) && isPdfPath(pathname)) {
     return [PDF_CONTENT_TYPE];
   }
   if (!pathname.startsWith(avatarPrefix(userId)) && isAudioPath(pathname)) {
     return [...ALLOWED_AUDIO_TYPES];
   }
-  return [...ALLOWED_IMAGE_TYPES];
+  return ALLOWED_IMAGE_TYPES.filter((type) => isPngAllowed || type !== PNG_CONTENT_TYPE);
 }
 
 /**

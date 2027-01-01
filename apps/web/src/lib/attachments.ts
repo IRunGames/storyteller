@@ -123,6 +123,11 @@ export type Attachment = {
    */
   contentType?: string | null;
   /**
+   * The file's size in bytes, as the browser reported it at upload; null
+   * for a typed link, which has no file of ours. Absent reads as unknown.
+   */
+  byteSize?: number | null;
+  /**
    * A story resource (StoryResource), and whether its players see it too.
    * Absent reads as neither.
    */

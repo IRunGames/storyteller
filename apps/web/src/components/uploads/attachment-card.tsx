@@ -179,6 +179,8 @@ export function AttachmentCard({
                 ? { fileName: row.fileName, onFileNameChange }
                 : undefined
             }
+            // The card is only ever drawn for the attachment's storyteller.
+            info={{ createdAt: row.createdAt, byteSize: row.byteSize }}
           />
         ) : (
           <Box h="full" display="flex" alignItems="center" justifyContent="center">

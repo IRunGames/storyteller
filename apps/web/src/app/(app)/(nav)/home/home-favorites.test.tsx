@@ -61,6 +61,7 @@ function renderFavorites(
     nickName: null,
     idUserType,
     isAnonymous: false,
+    isPngAllowed: false,
   };
   return renderWithProviders(
     <UserProvider user={user}>

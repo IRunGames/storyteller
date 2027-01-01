@@ -25,6 +25,9 @@ const sa_deleteAttachment = mock.fn(async (_id: number) => {});
 const sa_setAttachmentCover = mock.fn(
   async (_kind: string, _idExternal: number, _id: number, _isCover: boolean) => {},
 );
+// The browser's conversion of a PNG needs a canvas the test DOM has not got;
+// by default a file comes back as it was dropped.
+const pictureForUpload = mock.fn(async (file: File, _isPngAllowed: boolean) => file);
 const onCover = mock.fn((_url: string) => {});
 const onPicturesChange = mock.fn(() => {});
 
@@ -46,6 +49,9 @@ describe("SceneCoverDrop", () => {
         sa_setAttachmentCover,
       },
     });
+    mock.module("@/lib/picture-conversion", {
+      namedExports: { pictureForUpload, PICTURE_NOT_CONVERTED: "Not converted." },
+    });
     mock.module("@/components/auth/user-provider", {
       namedExports: { useUser: () => ({ id: "u1" }) },
     });
@@ -64,12 +70,14 @@ describe("SceneCoverDrop", () => {
       sa_markAttachmentReady,
       sa_deleteAttachment,
       sa_setAttachmentCover,
+      pictureForUpload,
       onCover,
       onPicturesChange,
     ]) {
       fn.mock.resetCalls();
     }
     upload.mock.mockImplementation(async () => ({ url: URL_A }));
+    pictureForUpload.mock.mockImplementation(async (file) => file);
   });
 
   function show(locked = false) {
@@ -86,6 +94,39 @@ describe("SceneCoverDrop", () => {
     );
     return { space: screen.getByText("Space"), stack: screen.getByText("Stack") };
   }
+
+  it("uploads the converted picture in place of a dropped PNG", async () => {
+    const webp = new File(["webp"], "moor.webp", { type: "image/webp" });
+    pictureForUpload.mock.mockImplementation(async () => webp);
+    const png = new File(["png bytes"], "moor.png", { type: "image/png" });
+    const { space } = show();
+    fireEvent.drop(space, files(png));
+
+    await waitFor(() => expect(onCover.mock.callCount()).toBe(1));
+    expect(pictureForUpload.mock.calls[0].arguments[0]).toBe(png);
+    expect(sa_createAttachment.mock.calls[0].arguments[0]).toMatchObject({
+      fileName: "moor.webp",
+      contentType: "image/webp",
+      byteSize: webp.size,
+    });
+    expect(upload.mock.calls[0].arguments.slice(0, 2)).toEqual(["uploads/u1/moor.webp", webp]);
+  });
+
+  it("makes nothing of a PNG that cannot be converted, and takes the next drop", async () => {
+    pictureForUpload.mock.mockImplementationOnce(async () => {
+      throw new Error("no canvas");
+    });
+    const { space } = show();
+    fireEvent.drop(space, files(new File(["png bytes"], "moor.png", { type: "image/png" })));
+
+    await waitFor(() => expect(pictureForUpload.mock.callCount()).toBe(1));
+    await waitFor(() => expect(screen.queryByTestId("scene-cover-drop")).toBeNull());
+    expect(sa_createAttachment.mock.callCount()).toBe(0);
+    expect(upload.mock.callCount()).toBe(0);
+
+    fireEvent.drop(space, files(picture()));
+    await waitFor(() => expect(onCover.mock.callCount()).toBe(1));
+  });
 
   it("says what a drop does while a file is over it, until the pointer leaves it", () => {
     const { space, stack } = show();

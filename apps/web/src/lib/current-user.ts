@@ -15,6 +15,8 @@ export type CurrentUser = {
   idUserType: number;
   /** A guest who came in by a join link and has no account yet; see docs/auth.md. */
   isAnonymous: boolean;
+  /** Whether a PNG they upload is stored as it is, rather than converted first (lib/picture-conversion.ts). */
+  isPngAllowed: boolean;
 };
 
 // Picks the fields explicitly rather than spreading the row, so a column
@@ -28,5 +30,6 @@ export function toCurrentUser(row: DbUser): CurrentUser {
     nickName: row.nickName,
     idUserType: row.idUserType,
     isAnonymous: row.isAnonymous,
+    isPngAllowed: row.isPngAllowed,
   };
 }

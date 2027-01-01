@@ -14,6 +14,7 @@ import {
   uploadPrefix,
 } from "@/lib/image-uploads";
 import { renderPdfFirstPage } from "@/lib/pdf-preview";
+import { PICTURE_NOT_CONVERTED, pictureForUpload } from "@/lib/picture-conversion";
 import { announceStoryResourcesChanged } from "@/lib/story-resources-events";
 import { toaster } from "@/components/ui/toaster";
 import {
@@ -114,7 +115,7 @@ export function useAttachmentUploads({
   setFieldError,
   setAddError,
 }: Options) {
-  const { id: userId } = useUser();
+  const { id: userId, isPngAllowed } = useUser();
   const { rowsRef, commit, addRow, updateRow, removedIds } = rows;
 
   // The file behind each row still being uploaded or retried, kept in memory
@@ -135,6 +136,12 @@ export function useAttachmentUploads({
   // array, so tracking them by reference is what stops a second selection
   // from re-uploading the first one all over again.
   const startedFiles = useRef(new Set<File>());
+  // The file the user picked, for one that was converted before it was sent
+  // (pictureForUpload). The row, the upload and Retry all work with the
+  // converted file; startedFiles and zag's accepted-files list know only the
+  // one that was picked, so releasing a file from them goes through here.
+  const pickedFiles = useRef(new WeakMap<File, File>());
+  const picked = (file: File) => pickedFiles.current.get(file) ?? file;
 
   // Built with useFileUpload + FileUpload.RootProvider rather than plain
   // FileUpload.Root so the field's removal can reach fileUpload.deleteFile():
@@ -237,8 +244,8 @@ export function useAttachmentUploads({
     removedIds.current.add(id);
     ticketsByAttachment.current.delete(id);
     filesByAttachment.current.delete(id);
-    startedFiles.current.delete(file);
-    fileUpload.deleteFile(file);
+    startedFiles.current.delete(picked(file));
+    fileUpload.deleteFile(picked(file));
     commit(rowsRef.current.filter((row) => row.idAttachment !== id));
 
     try {
@@ -261,7 +268,26 @@ export function useAttachmentUploads({
     }
   }
 
-  async function startUpload(file: File) {
+  /** Takes a picked file that came to nothing back out of both ledgers, so it can be picked again. */
+  function release(pickedFile: File) {
+    startedFiles.current.delete(pickedFile);
+    fileUpload.deleteFile(pickedFile);
+  }
+
+  async function startUpload(pickedFile: File) {
+    // A PNG is converted before anything is made for it, unless the user's
+    // PNGs are kept, so the row carries the name, type and size of the file
+    // that is actually stored.
+    let file: File;
+    try {
+      file = await pictureForUpload(pickedFile, isPngAllowed);
+    } catch {
+      setAddError(PICTURE_NOT_CONVERTED);
+      release(pickedFile);
+      return;
+    }
+    if (file !== pickedFile) pickedFiles.current.set(file, pickedFile);
+
     let created: { idAttachment: number; status: string };
     try {
       created = await sa_createAttachment({
@@ -283,8 +309,7 @@ export function useAttachmentUploads({
       // lets the user simply pick the file again; zag's own accepted-files
       // list never shrinks by itself, so the file is taken out of it too,
       // as a removal does for a row that goes.
-      startedFiles.current.delete(file);
-      fileUpload.deleteFile(file);
+      release(pickedFile);
       return;
     }
     filesByAttachment.current.set(created.idAttachment, file);
@@ -299,6 +324,7 @@ export function useAttachmentUploads({
       isUploaded: true,
       fileName: file.name,
       contentType: file.type,
+      byteSize: file.size,
       storyResource: file.type === PDF_CONTENT_TYPE,
       sharedWithPlayers: false,
       isCover: false,
@@ -354,7 +380,7 @@ export function useAttachmentUploads({
     const file = filesByAttachment.current.get(id);
     ticketsByAttachment.current.delete(id);
     filesByAttachment.current.delete(id);
-    if (file) fileUpload.deleteFile(file);
+    if (file) fileUpload.deleteFile(picked(file));
     return { ticket, file };
   }
 

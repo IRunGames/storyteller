@@ -28,6 +28,7 @@ const user: CurrentUser = {
   nickName: null,
   idUserType: -10,
   isAnonymous: false,
+  isPngAllowed: false,
 };
 
 // The popover imports its server action itself, so the whole actions module

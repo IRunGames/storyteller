@@ -10,6 +10,7 @@ import {
   isOwnUploadedBlobUrl,
   isUploadedBlobUrl,
   maxUploadBytes,
+  PNG_CONTENT_TYPE,
   MAX_PDF_BYTES,
   allowedUploadTypes,
   previewPrefix,
@@ -92,12 +93,16 @@ describe("PDF uploads", () => {
   it("takes a PDF alone up to 50 MB on a .pdf path, and a picture anywhere else", () => {
     expect(MAX_PDF_BYTES).toBe(50 * 1024 * 1024);
     expect(maxUploadBytes(`uploads/${USER}/Rules.PDF`, USER)).toBe(MAX_PDF_BYTES);
-    expect(allowedUploadTypes(`uploads/${USER}/Rules.PDF`, USER)).toEqual(["application/pdf"]);
-    expect(allowedUploadTypes(`uploads/${USER}/map.png`, USER)).toEqual([...ALLOWED_IMAGE_TYPES]);
+    expect(allowedUploadTypes(`uploads/${USER}/Rules.PDF`, USER, true)).toEqual([
+      "application/pdf",
+    ]);
+    expect(allowedUploadTypes(`uploads/${USER}/map.png`, USER, true)).toEqual([
+      ...ALLOWED_IMAGE_TYPES,
+    ]);
   });
 
   it("never takes a PDF as a profile picture, and keeps first pages beside the uploads", () => {
-    expect(allowedUploadTypes(`uploads/${USER}/avatar/me.pdf`, USER)).toEqual([
+    expect(allowedUploadTypes(`uploads/${USER}/avatar/me.pdf`, USER, true)).toEqual([
       ...ALLOWED_IMAGE_TYPES,
     ]);
     expect(maxUploadBytes(`uploads/${USER}/avatar/me.pdf`, USER)).toBe(MAX_AVATAR_BYTES);
@@ -108,15 +113,39 @@ describe("PDF uploads", () => {
 describe("audio uploads", () => {
   it("takes audio alone up to 50 MB on an audio path, and a picture anywhere else", () => {
     expect(maxUploadBytes(`uploads/${USER}/Rain.MP3`, USER)).toBe(MAX_AUDIO_BYTES);
-    expect(allowedUploadTypes(`uploads/${USER}/Rain.MP3`, USER)).toEqual([...ALLOWED_AUDIO_TYPES]);
-    expect(allowedUploadTypes(`uploads/${USER}/map.png`, USER)).toEqual([...ALLOWED_IMAGE_TYPES]);
+    expect(allowedUploadTypes(`uploads/${USER}/Rain.MP3`, USER, true)).toEqual([
+      ...ALLOWED_AUDIO_TYPES,
+    ]);
+    expect(allowedUploadTypes(`uploads/${USER}/map.png`, USER, true)).toEqual([
+      ...ALLOWED_IMAGE_TYPES,
+    ]);
   });
 
   it("never takes audio as a profile picture", () => {
-    expect(allowedUploadTypes(`uploads/${USER}/avatar/me.mp3`, USER)).toEqual([
+    expect(allowedUploadTypes(`uploads/${USER}/avatar/me.mp3`, USER, true)).toEqual([
       ...ALLOWED_IMAGE_TYPES,
     ]);
     expect(maxUploadBytes(`uploads/${USER}/avatar/me.mp3`, USER)).toBe(MAX_AVATAR_BYTES);
+  });
+});
+
+describe("PNG uploads", () => {
+  it("takes a PNG only from a user whose PNGs are kept, as an attachment or a profile picture", () => {
+    const withoutPng = ALLOWED_IMAGE_TYPES.filter((type) => type !== PNG_CONTENT_TYPE);
+    expect(withoutPng).toHaveLength(ALLOWED_IMAGE_TYPES.length - 1);
+    for (const path of [`uploads/${USER}/map.png`, `uploads/${USER}/avatar/me.png`]) {
+      expect(allowedUploadTypes(path, USER, false)).toEqual(withoutPng);
+      expect(allowedUploadTypes(path, USER, true)).toEqual([...ALLOWED_IMAGE_TYPES]);
+    }
+  });
+
+  it("leaves a PDF's and an audio file's types alone either way", () => {
+    expect(allowedUploadTypes(`uploads/${USER}/Rules.pdf`, USER, false)).toEqual([
+      "application/pdf",
+    ]);
+    expect(allowedUploadTypes(`uploads/${USER}/Rain.mp3`, USER, false)).toEqual([
+      ...ALLOWED_AUDIO_TYPES,
+    ]);
   });
 });
 

@@ -22,6 +22,7 @@ const user: CurrentUser = {
   nickName: null,
   idUserType: -10,
   isAnonymous: false,
+  isPngAllowed: false,
 };
 
 const profile: Profile = {

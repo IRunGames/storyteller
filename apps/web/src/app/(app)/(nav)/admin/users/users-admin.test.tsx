@@ -26,6 +26,7 @@ const row = (over: Partial<AdminUser>): AdminUser => ({
   createdAt: new Date("2026-10-01T12:00:00Z"),
   lastLogin: new Date("2026-10-20T12:00:00Z"),
   hoursPlayed: 2.5,
+  isPngAllowed: false,
   ...over,
 });
 
@@ -78,6 +79,10 @@ const sa_setUserType = mock.fn(async (_idUser: string, idUserType: number) => ({
   idUserType,
   userTypeName: types.find((type) => type.idUserType === idUserType)?.label ?? "?",
 }));
+const sa_setUserPngAllowed = mock.fn(async (_idUser: string, isPngAllowed: boolean) => ({
+  ok: true as const,
+  isPngAllowed,
+}));
 
 let UsersAdmin: typeof import("./users-admin").UsersAdmin;
 
@@ -94,7 +99,7 @@ function bodyEmails() {
 describe("UsersAdmin", () => {
   before(async () => {
     mock.module("./actions", {
-      namedExports: { sa_listUsers, sa_setUserStatus, sa_setUserType },
+      namedExports: { sa_listUsers, sa_setUserStatus, sa_setUserType, sa_setUserPngAllowed },
     });
     ({ UsersAdmin } = await import("./users-admin"));
   });
@@ -304,6 +309,31 @@ describe("UsersAdmin", () => {
       expect(within(bram).getByRole("button", { name: "Administrator" })).toBeInTheDocument();
     });
     expect(sa_setUserType.mock.calls[0].arguments).toEqual([rows[1].id, -100]);
+    expect(sa_listUsers.mock.callCount()).toBe(0);
+  });
+
+  it("turns an account's PNG uploads on from its row, the viewer's own included, and gives a guest no switch", async () => {
+    const u = userEvent.setup();
+    sa_setUserPngAllowed.mock.resetCalls();
+    renderWithProviders(
+      <UsersAdmin
+        types={types}
+        statusOptions={statusOptions}
+        viewerId={VIEWER}
+        initial={{ rows, total: 3 }}
+      />,
+    );
+
+    const table = screen.getByRole("table", { name: "Users" });
+    const [, body] = within(table).getAllByRole("rowgroup");
+    const [ada, bram, guest] = within(body).getAllByRole("row");
+    expect(within(guest).queryByRole("switch")).toBeNull();
+    expect(within(ada).getByRole("switch")).not.toBeChecked();
+
+    await u.click(within(bram).getByRole("switch"));
+    await waitFor(() => expect(sa_setUserPngAllowed.mock.callCount()).toBe(1));
+    expect(sa_setUserPngAllowed.mock.calls[0].arguments).toEqual([rows[1].id, true]);
+    expect(within(bram).getByRole("switch")).toBeChecked();
     expect(sa_listUsers.mock.callCount()).toBe(0);
   });
 });

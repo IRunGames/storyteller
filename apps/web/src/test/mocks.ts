@@ -90,6 +90,7 @@ export function currentUser(over: Partial<CurrentUser> = {}): CurrentUser {
     nickName: null,
     idUserType: -10,
     isAnonymous: false,
+    isPngAllowed: false,
     ...over,
   };
 }

@@ -22,6 +22,7 @@ describe("toCurrentUser", () => {
       idUpdatedByUser: null,
       bio: "Runs the table on Thursdays.",
       isAnonymous: false,
+      isPngAllowed: false,
       searchText: "Paul Stafford storyteller@irun.games Gandalf",
       userTypeName: "Unpaid Player",
       status: "active" as const,
@@ -35,6 +36,7 @@ describe("toCurrentUser", () => {
       nickName: "Gandalf",
       idUserType: -10,
       isAnonymous: false,
+      isPngAllowed: false,
     });
   });
 });

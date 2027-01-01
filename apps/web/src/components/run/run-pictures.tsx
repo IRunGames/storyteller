@@ -439,6 +439,8 @@ function PictureTile({
                     onFileNameChange: (fileName) => view.setFileName(row.idAttachment, fileName),
                   }
             }
+            // The run page is the storyteller's alone.
+            info={{ createdAt: row.createdAt, byteSize: row.byteSize }}
           />
         ) : (
           <Center h="full">

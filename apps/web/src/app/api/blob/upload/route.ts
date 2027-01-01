@@ -44,11 +44,12 @@ export async function POST(request: Request): Promise<Response> {
         }
 
         return {
-          // A PDF's path takes a PDF alone, any other a picture; a profile
-          // picture is held to a smaller size than an attachment, and a PDF
-          // to a larger one. The pathname is already proven to be under this
-          // user's prefix.
-          allowedContentTypes: allowedUploadTypes(pathname, user.id),
+          // A PDF's path takes a PDF alone, any other a picture, a PNG among
+          // them only for a user whose PNGs are kept; a profile picture is
+          // held to a smaller size than an attachment, and a PDF to a larger
+          // one. The pathname is already proven to be under this user's
+          // prefix.
+          allowedContentTypes: allowedUploadTypes(pathname, user.id, user.isPngAllowed),
           maximumSizeInBytes: maxUploadBytes(pathname, user.id),
           addRandomSuffix: true,
         };

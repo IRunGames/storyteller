@@ -103,6 +103,10 @@ const sa_setAttachmentResource = mock.fn<
 const renderPdfFirstPage = mock.fn(
   async (_file: Blob) => new Blob(["page"], { type: "image/webp" }),
 );
+// The browser's conversion of a PNG needs a canvas the test DOM has not got;
+// by default a file comes back as it was picked, as it does for a user whose
+// PNGs are kept and for every other type.
+const pictureForUpload = mock.fn(async (file: File, _isPngAllowed: boolean) => file);
 // The field re-renders the page around it after a cover change, since the
 // cover that page draws is server-rendered.
 const router = mockRouter();
@@ -135,6 +139,9 @@ before(async () => {
     },
   });
   mock.module("@/lib/pdf-preview", { namedExports: { renderPdfFirstPage } });
+  mock.module("@/lib/picture-conversion", {
+    namedExports: { pictureForUpload, PICTURE_NOT_CONVERTED: "Not converted." },
+  });
   mock.module("@/components/annotations/actions", {
     namedExports: {
       sa_openAnnotation: mock.fn(async () => ({ ok: false as const, error: "Not here." })),
@@ -192,6 +199,8 @@ describe("AttachmentListField", () => {
     sa_setAttachmentResource.mock.resetCalls();
     sa_setAttachmentResource.mock.mockImplementation(async () => {});
     renderPdfFirstPage.mock.resetCalls();
+    pictureForUpload.mock.resetCalls();
+    pictureForUpload.mock.mockImplementation(async (file) => file);
   });
 
   afterEach(clearToasts);
@@ -425,6 +434,73 @@ describe("AttachmentListField", () => {
     expect(
       within(card).getByRole("checkbox", { name: "Players see it, Rules.pdf" }),
     ).not.toBeChecked();
+  });
+
+  it("uploads the converted picture in place of a PNG, the row named and typed after it", async () => {
+    const user = userEvent.setup();
+    const webp = new File(["webp"], "map.webp", { type: "image/webp" });
+    pictureForUpload.mock.mockImplementation(async () => webp);
+
+    const { container } = renderWithProviders(
+      <AttachmentListField kind="STORY_SCENE" idExternal={SCENE_ID} />,
+    );
+    const png = new File(["png bytes"], "map.png", { type: "image/png" });
+    await user.upload(fileInput(container), png);
+
+    await waitFor(() => expect(sa_markAttachmentReady.mock.callCount()).toBe(1));
+    expect(pictureForUpload.mock.calls[0].arguments[0]).toBe(png);
+    expect(sa_createAttachment.mock.calls[0].arguments[0]).toMatchObject({
+      fileName: "map.webp",
+      contentType: "image/webp",
+      byteSize: webp.size,
+    });
+    expect(upload.mock.calls.map((call) => call.arguments.slice(0, 2))).toEqual([
+      ["uploads/u1/map.webp", webp],
+    ]);
+  });
+
+  it("says so and makes nothing when a PNG cannot be converted, and takes the file again", async () => {
+    const user = userEvent.setup();
+    pictureForUpload.mock.mockImplementationOnce(async () => {
+      throw new Error("no canvas");
+    });
+
+    const { container } = renderWithProviders(
+      <AttachmentListField kind="STORY_SCENE" idExternal={SCENE_ID} />,
+    );
+    const png = new File(["png bytes"], "map.png", { type: "image/png" });
+    await user.upload(fileInput(container), png);
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(sa_createAttachment.mock.callCount()).toBe(0);
+    expect(upload.mock.callCount()).toBe(0);
+
+    // Released from the field's ledgers, so picking it again starts afresh.
+    await user.upload(fileInput(container), png);
+    await waitFor(() => expect(sa_markAttachmentReady.mock.callCount()).toBe(1));
+  });
+
+  it("takes a PNG again after its converted upload failed", async () => {
+    const user = userEvent.setup();
+    pictureForUpload.mock.mockImplementation(
+      async () => new File(["webp"], "map.webp", { type: "image/webp" }),
+    );
+    upload.mock.mockImplementationOnce(async () => {
+      throw new Error("offline");
+    });
+
+    const { container } = renderWithProviders(
+      <AttachmentListField kind="STORY_SCENE" idExternal={SCENE_ID} />,
+    );
+    const png = new File(["png bytes"], "map.png", { type: "image/png" });
+    await user.upload(fileInput(container), png);
+    await waitFor(() => expect(sa_deleteAttachment.mock.callCount()).toBe(1));
+
+    // The picked file is what the field's ledgers hold, not the converted
+    // one that failed, so it is the picked file that has to be released.
+    await user.upload(fileInput(container), png);
+    await waitFor(() => expect(sa_markAttachmentReady.mock.callCount()).toBe(1));
+    expect(sa_createAttachment.mock.callCount()).toBe(2);
   });
 
   it("takes no PDF where only pictures go, and holds a picture to its own limit where PDFs go", async () => {

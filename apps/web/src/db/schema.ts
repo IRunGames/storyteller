@@ -72,6 +72,10 @@ export const user = pgTable("s_users", {
   // read by Better Auth's anonymous plugin (lib/auth.ts). Such a user may only
   // be at the tables they joined; see docs/auth.md.
   isAnonymous: boolean("is_anonymous").default(false).notNull(),
+  // Whether the user's PNG uploads are stored as they are; for everyone else
+  // the browser converts a PNG to WebP first and the upload route refuses a
+  // PNG (lib/image-uploads.ts allowedUploadTypes). Set by an administrator.
+  isPngAllowed: boolean("is_png_allowed").default(false).notNull(),
   // name, email and nick_name joined for lookups, built by the database from
   // the search_fields recipe on the s_users row of _tables
   // (db/migrations/20260923181837_add_users_search_text.sql). Generated, so
@@ -104,6 +108,7 @@ export const vUsers = pgView("v_users", {
   idUpdatedByUser: uuid("id_updated_by_user"),
   bio: text("bio"),
   isAnonymous: boolean("is_anonymous").notNull(),
+  isPngAllowed: boolean("is_png_allowed").notNull(),
   searchText: text("search_text"),
   // The s_user_types name for idUserType.
   userTypeName: varchar("user_type_name").notNull(),

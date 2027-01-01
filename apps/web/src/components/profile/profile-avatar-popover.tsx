@@ -19,6 +19,7 @@ import { Image as ImageIcon, Pencil } from "lucide-react";
 import { useUser } from "@/components/auth/user-provider";
 import { useUserPreferences } from "@/components/preferences/user-preferences-provider";
 import { ALLOWED_IMAGE_TYPES, MAX_AVATAR_BYTES, avatarPrefix } from "@/lib/image-uploads";
+import { PICTURE_NOT_CONVERTED, pictureForUpload } from "@/lib/picture-conversion";
 import { PROFILE_PREFERENCE_KEYS } from "@/lib/preference-keys";
 import { avatarUrlSchema } from "@/lib/profile-schemas";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
@@ -64,10 +65,18 @@ export function ProfileAvatarPopover() {
     return false;
   }
 
-  async function uploadFile(file: File) {
+  async function uploadFile(picked: File) {
     setBusy("upload");
     setError(null);
     try {
+      // A PNG is converted first, unless the user's PNGs are kept.
+      let file: File;
+      try {
+        file = await pictureForUpload(picked, user.isPngAllowed);
+      } catch {
+        setError(PICTURE_NOT_CONVERTED);
+        return;
+      }
       const blob = await upload(`${avatarPrefix(user.id)}${file.name}`, file, {
         access: "public",
         handleUploadUrl: "/api/blob/upload",

@@ -18,6 +18,7 @@ import {
 import { ChevronLeft, ChevronRight, Star, Tag as TagIcon } from "lucide-react";
 import { FogCoveredNote } from "@/components/annotations/fog-covered-note";
 import { AttachmentFileNamePopover, type FileNameEdit } from "./attachment-file-name-popover";
+import { AttachmentInfoPopover, type AttachmentInfo } from "./attachment-info-popover";
 import { AttachmentTagsPopover } from "./attachment-tags-popover";
 import { PreviewBarContext } from "./preview-bar-context";
 
@@ -64,6 +65,13 @@ type ContentProps = {
    * it the name only shows.
    */
   editFileName?: FileNameEdit;
+  /**
+   * Given where the viewer is the attachment's storyteller: a button at the
+   * end of the foot, in the dialog's lower right corner, opens when the file
+   * was added and how large it is (AttachmentInfoPopover). Without it there
+   * is no button: the players are not told either.
+   */
+  info?: AttachmentInfo;
   /**
    * False for a picture shown as something else's, as an element's pill
    * shows the attachment it points at: the attachment's tags are not that
@@ -211,6 +219,7 @@ export function AttachmentPreviewDialog({
   isCover,
   editTags,
   editFileName,
+  info,
   showTags = true,
   onStep,
   pictures,
@@ -353,7 +362,7 @@ export function AttachmentPreviewDialog({
             {strip && (
               <PictureStrip list={strip.list} current={strip.current} onShow={strip.onShow} />
             )}
-            {(showTags || shownActions || fogActive) && (
+            {(showTags || shownActions || fogActive || info) && (
               <HStack
                 data-testid="preview-foot"
                 gap="2"
@@ -419,6 +428,17 @@ export function AttachmentPreviewDialog({
                       </Text>
                     )}
                   </>
+                )}
+                {info && (
+                  // Pushed to the end of the foot whatever comes before it.
+                  <Box ms="auto" flexShrink="0">
+                    <AttachmentInfoPopover
+                      label={label}
+                      info={info}
+                      // In the dialog, which makes the page behind it inert.
+                      portalled={false}
+                    />
+                  </Box>
                 )}
               </HStack>
             )}

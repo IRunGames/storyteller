@@ -11,6 +11,7 @@ import {
   AttachmentPreviewButton,
   AttachmentPreviewDialog,
 } from "@/components/uploads/attachment-preview";
+import type { AttachmentInfo } from "@/components/uploads/attachment-info-popover";
 import {
   AttachmentFileNamePopover,
   type FileNameEdit,
@@ -34,6 +35,7 @@ export function LibraryList({
   renderActions,
   editTagsFor,
   editFileNameFor,
+  infoFor,
   previewActionsFor,
 }: {
   items: LibraryItem[] | null;
@@ -54,6 +56,8 @@ export function LibraryList({
    * the top of its full-size preview both rename it, as on its card.
    */
   editFileNameFor?: (item: LibraryItem) => FileNameEdit | undefined;
+  /** What the preview's file details button shows for an item; undefined for no button. */
+  infoFor?: (item: LibraryItem) => AttachmentInfo | undefined;
   /** Controls at the foot of an attachment's full-size preview: its annotation controls. */
   previewActionsFor?: (item: LibraryItem) => ReactNode;
 }) {
@@ -172,6 +176,7 @@ export function LibraryList({
           fogActive={previewed.fogActive === true}
           editTags={editTagsFor?.(previewed)}
           editFileName={editFileNameFor?.(previewed)}
+          info={infoFor?.(previewed)}
           actions={previewActionsFor?.(previewed)}
           onStep={step}
         />
