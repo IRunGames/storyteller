@@ -18,17 +18,29 @@ import { upload } from "@vercel/blob/client";
 import { Image as ImageIcon, Pencil } from "lucide-react";
 import { useUser } from "@/components/auth/user-provider";
 import { useUserPreferences } from "@/components/preferences/user-preferences-provider";
-import { ALLOWED_IMAGE_TYPES, MAX_AVATAR_BYTES, avatarPrefix } from "@/lib/image-uploads";
-import { PICTURE_NOT_CONVERTED, pictureForUpload } from "@/lib/picture-conversion";
+import {
+  ALLOWED_IMAGE_TYPES,
+  AVATAR_PICTURE_RULE,
+  avatarPrefix,
+  isPickedTooLarge,
+  maxPickedBytesOfAny,
+  pickedLimit,
+} from "@/lib/image-uploads";
+import { pictureForUpload, pictureProblem } from "@/lib/picture-conversion";
 import { PROFILE_PREFERENCE_KEYS } from "@/lib/preference-keys";
 import { avatarUrlSchema } from "@/lib/profile-schemas";
 import { IconButtonWithTooltip } from "@/components/buttons/icon-button-with-tooltip";
 import { FormError } from "@/components/forms/form-error";
 import { loadsAsImage } from "./load-image";
 
-function rejectionMessage(errors: string[]): string {
+function tooLargeMessage(file: File): string {
+  return `That picture is larger than ${pickedLimit(file, AVATAR_PICTURE_RULE)}.`;
+}
+
+function rejectionMessage(rejection: { file: File; errors: string[] } | undefined): string {
+  const errors = rejection?.errors ?? [];
   if (errors.includes("FILE_INVALID_TYPE")) return "Pick a PNG, JPEG, WebP or GIF image.";
-  if (errors.includes("FILE_TOO_LARGE")) return "That picture is larger than 2 MB.";
+  if (rejection && errors.includes("FILE_TOO_LARGE")) return tooLargeMessage(rejection.file);
   return "That file could not be used.";
 }
 
@@ -38,7 +50,9 @@ function rejectionMessage(errors: string[]): string {
  * back to the sign-in picture or the initials. Whichever it is, the address
  * is saved under the profile.avatarUrl preference; an upload goes to Vercel
  * Blob first, under the user's avatar folder, where the upload route holds it
- * to 2 MB just as the picker here does.
+ * to 2 MB. A PNG of up to 5 MB and a JPEG of up to a fifth over 2 MB may be
+ * picked, since each is converted to WebP first (AVATAR_PICTURE_RULE), and
+ * one that is still over 2 MB afterwards is refused here.
  */
 export function ProfileAvatarPopover() {
   const user = useUser();
@@ -69,12 +83,12 @@ export function ProfileAvatarPopover() {
     setBusy("upload");
     setError(null);
     try {
-      // A PNG is converted first, unless the user's PNGs are kept.
+      // A PNG is always converted first, and a JPEG near or over 2 MB.
       let file: File;
       try {
-        file = await pictureForUpload(picked, user.isPngAllowed);
-      } catch {
-        setError(PICTURE_NOT_CONVERTED);
+        file = await pictureForUpload(picked, AVATAR_PICTURE_RULE);
+      } catch (problem) {
+        setError(pictureProblem(problem, AVATAR_PICTURE_RULE));
         return;
       }
       const blob = await upload(`${avatarPrefix(user.id)}${file.name}`, file, {
@@ -91,7 +105,10 @@ export function ProfileAvatarPopover() {
 
   const fileUpload = useFileUpload({
     accept: [...ALLOWED_IMAGE_TYPES],
-    maxFileSize: MAX_AVATAR_BYTES,
+    // One limit is all the machine takes, so it is given the largest any
+    // type may be picked at, and each type is held to its own in validate.
+    maxFileSize: maxPickedBytesOfAny(AVATAR_PICTURE_RULE),
+    validate: (file) => (isPickedTooLarge(file, AVATAR_PICTURE_RULE) ? ["FILE_TOO_LARGE"] : null),
     maxFiles: 1,
     disabled: busy === "upload",
     onFileAccept: (details) => {
@@ -100,7 +117,7 @@ export function ProfileAvatarPopover() {
       // Cleared at once so picking the same file again still fires.
       fileUpload.clearFiles();
     },
-    onFileReject: (details) => setError(rejectionMessage(details.files[0]?.errors ?? [])),
+    onFileReject: (details) => setError(rejectionMessage(details.files[0])),
   });
 
   async function applyLink() {
@@ -191,7 +208,9 @@ export function ProfileAvatarPopover() {
                       Use link
                     </Button>
                   </HStack>
-                  <Field.HelperText>PNG, JPEG, WebP or GIF, up to 2 MB.</Field.HelperText>
+                  <Field.HelperText>
+                    PNG, JPEG, WebP or GIF, up to 2 MB. A PNG of up to 5 MB is stored as WebP.
+                  </Field.HelperText>
                 </Field.Root>
               </form>
 

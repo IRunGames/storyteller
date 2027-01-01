@@ -4,7 +4,12 @@ import { expect } from "expect";
 import { ALLOWED_AUDIO_TYPES, MAX_AUDIO_BYTES } from "./audio";
 import {
   ALLOWED_IMAGE_TYPES,
+  AVATAR_PICTURE_RULE,
   MAX_AVATAR_BYTES,
+  attachmentPictureRule,
+  isPickedTooLarge,
+  maxPickedBytes,
+  maxPickedBytesOfAny,
   MAX_IMAGE_BYTES,
   avatarPrefix,
   isOwnUploadedBlobUrl,
@@ -102,9 +107,10 @@ describe("PDF uploads", () => {
   });
 
   it("never takes a PDF as a profile picture, and keeps first pages beside the uploads", () => {
-    expect(allowedUploadTypes(`uploads/${USER}/avatar/me.pdf`, USER, true)).toEqual([
-      ...ALLOWED_IMAGE_TYPES,
-    ]);
+    // A profile picture's types, which leave the PNG out (AVATAR_PICTURE_RULE).
+    expect(allowedUploadTypes(`uploads/${USER}/avatar/me.pdf`, USER, true)).toEqual(
+      ALLOWED_IMAGE_TYPES.filter((type) => type !== PNG_CONTENT_TYPE),
+    );
     expect(maxUploadBytes(`uploads/${USER}/avatar/me.pdf`, USER)).toBe(MAX_AVATAR_BYTES);
     expect(previewPrefix(USER)).toBe(`uploads/${USER}/previews/`);
   });
@@ -122,21 +128,28 @@ describe("audio uploads", () => {
   });
 
   it("never takes audio as a profile picture", () => {
-    expect(allowedUploadTypes(`uploads/${USER}/avatar/me.mp3`, USER, true)).toEqual([
-      ...ALLOWED_IMAGE_TYPES,
-    ]);
+    // A profile picture's types, which leave the PNG out (AVATAR_PICTURE_RULE).
+    expect(allowedUploadTypes(`uploads/${USER}/avatar/me.mp3`, USER, true)).toEqual(
+      ALLOWED_IMAGE_TYPES.filter((type) => type !== PNG_CONTENT_TYPE),
+    );
     expect(maxUploadBytes(`uploads/${USER}/avatar/me.mp3`, USER)).toBe(MAX_AVATAR_BYTES);
   });
 });
 
 describe("PNG uploads", () => {
-  it("takes a PNG only from a user whose PNGs are kept, as an attachment or a profile picture", () => {
-    const withoutPng = ALLOWED_IMAGE_TYPES.filter((type) => type !== PNG_CONTENT_TYPE);
+  const withoutPng = ALLOWED_IMAGE_TYPES.filter((type) => type !== PNG_CONTENT_TYPE);
+
+  it("takes a PNG attachment only from a user whose PNGs are kept", () => {
     expect(withoutPng).toHaveLength(ALLOWED_IMAGE_TYPES.length - 1);
-    for (const path of [`uploads/${USER}/map.png`, `uploads/${USER}/avatar/me.png`]) {
-      expect(allowedUploadTypes(path, USER, false)).toEqual(withoutPng);
-      expect(allowedUploadTypes(path, USER, true)).toEqual([...ALLOWED_IMAGE_TYPES]);
-    }
+    const path = `uploads/${USER}/map.png`;
+    expect(allowedUploadTypes(path, USER, false)).toEqual(withoutPng);
+    expect(allowedUploadTypes(path, USER, true)).toEqual([...ALLOWED_IMAGE_TYPES]);
+  });
+
+  it("takes no PNG as a profile picture, even from a user whose PNGs are kept", () => {
+    const path = `uploads/${USER}/avatar/me.png`;
+    expect(allowedUploadTypes(path, USER, false)).toEqual(withoutPng);
+    expect(allowedUploadTypes(path, USER, true)).toEqual(withoutPng);
   });
 
   it("leaves a PDF's and an audio file's types alone either way", () => {
@@ -146,6 +159,41 @@ describe("PNG uploads", () => {
     expect(allowedUploadTypes(`uploads/${USER}/Rain.mp3`, USER, false)).toEqual([
       ...ALLOWED_AUDIO_TYPES,
     ]);
+  });
+});
+
+describe("the size a picture may be picked at", () => {
+  const MB = 1024 * 1024;
+
+  it("lets a profile picture be a PNG of 5 MB, a JPEG a fifth over 2 MB, and anything else 2 MB", () => {
+    expect(maxPickedBytes("image/png", AVATAR_PICTURE_RULE)).toBe(5 * MB);
+    expect(maxPickedBytes("image/jpeg", AVATAR_PICTURE_RULE)).toBe(Math.floor(2.4 * MB));
+    expect(maxPickedBytes("image/webp", AVATAR_PICTURE_RULE)).toBe(2 * MB);
+    expect(maxPickedBytes("image/gif", AVATAR_PICTURE_RULE)).toBe(2 * MB);
+    expect(maxPickedBytesOfAny(AVATAR_PICTURE_RULE)).toBe(5 * MB);
+  });
+
+  it("lets an attachment that will be converted be a fifth over 10 MB", () => {
+    const rule = attachmentPictureRule(false);
+    expect(maxPickedBytes("image/png", rule)).toBe(12 * MB);
+    expect(maxPickedBytes("image/jpeg", rule)).toBe(12 * MB);
+    expect(maxPickedBytes("image/webp", rule)).toBe(10 * MB);
+    expect(maxPickedBytesOfAny(rule)).toBe(12 * MB);
+  });
+
+  it("holds a PNG that is kept to the stored limit", () => {
+    const rule = attachmentPictureRule(true);
+    expect(rule.keepsPng).toBe(true);
+    expect(maxPickedBytes("image/png", rule)).toBe(10 * MB);
+    expect(maxPickedBytes("image/jpeg", rule)).toBe(12 * MB);
+  });
+
+  it("refuses a file one byte past its type's size and takes one at it", () => {
+    const sized = (bytes: number, type: string) => new File([new Uint8Array(bytes)], "p", { type });
+    expect(isPickedTooLarge(sized(2 * MB, "image/webp"), AVATAR_PICTURE_RULE)).toBe(false);
+    expect(isPickedTooLarge(sized(2 * MB + 1, "image/webp"), AVATAR_PICTURE_RULE)).toBe(true);
+    expect(isPickedTooLarge(sized(5 * MB, "image/png"), AVATAR_PICTURE_RULE)).toBe(false);
+    expect(isPickedTooLarge(sized(5 * MB + 1, "image/png"), AVATAR_PICTURE_RULE)).toBe(true);
   });
 });
 

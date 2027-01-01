@@ -284,10 +284,28 @@ describe("ProfileDialog", () => {
     await u.click(within(dialog).getByRole("button", { name: "Change profile picture" }));
     await screen.findByText("Drag a picture here or click to browse");
     const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
-    const big = new File([new Uint8Array(2 * 1024 * 1024 + 1)], "big.png", { type: "image/png" });
+    const big = new File([new Uint8Array(2 * 1024 * 1024 + 1)], "big.webp", { type: "image/webp" });
     await u.upload(input, big);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("That picture is larger than 2 MB.");
+    expect(sa_setUserPreference.mock.callCount()).toBe(0);
+  });
+
+  it("refuses a PNG past 5 MB and a JPEG more than a fifth over 2 MB", async () => {
+    const u = userEvent.setup();
+    renderDialog();
+    const dialog = await openedDialog();
+
+    await u.click(within(dialog).getByRole("button", { name: "Change profile picture" }));
+    await screen.findByText("Drag a picture here or click to browse");
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const png = new File([new Uint8Array(5 * 1024 * 1024 + 1)], "big.png", { type: "image/png" });
+    await u.upload(input, png);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+    const jpeg = new File([new Uint8Array(2.5 * 1024 * 1024)], "big.jpg", { type: "image/jpeg" });
+    await u.upload(input, jpeg);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(sa_setUserPreference.mock.callCount()).toBe(0);
   });
 

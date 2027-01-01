@@ -11,8 +11,14 @@ import {
   sa_setAttachmentCover,
 } from "@/components/uploads/actions";
 import { toaster } from "@/components/ui/toaster";
-import { ALLOWED_IMAGE_TYPES, MAX_IMAGE_BYTES, uploadPrefix } from "@/lib/image-uploads";
-import { PICTURE_NOT_CONVERTED, pictureForUpload } from "@/lib/picture-conversion";
+import {
+  ALLOWED_IMAGE_TYPES,
+  attachmentPictureRule,
+  isPickedTooLarge,
+  pickedLimit,
+  uploadPrefix,
+} from "@/lib/image-uploads";
+import { pictureForUpload, pictureProblem } from "@/lib/picture-conversion";
 import { glass } from "@/theme";
 
 type Props = {
@@ -73,20 +79,27 @@ export function SceneCoverDrop({
       });
       return;
     }
-    if (dropped.size > MAX_IMAGE_BYTES) {
-      toaster.create({ title: "That image is larger than the 10 MB limit.", type: "error" });
+    // A picture that is converted before it uploads may be dropped larger
+    // than one that is stored as it is, so each type has its own limit.
+    const pictureRule = attachmentPictureRule(isPngAllowed);
+    if (isPickedTooLarge(dropped, pictureRule)) {
+      toaster.create({
+        title: `That image is larger than the ${pickedLimit(dropped, pictureRule)} limit.`,
+        type: "error",
+      });
       return;
     }
 
     setUploading(true);
     try {
-      // A PNG is converted first, unless the user's PNGs are kept, so the
-      // row carries the name, type and size of the file that is stored.
+      // A picture is converted first, where its type and size call for
+      // that, so the row carries the name, type and size of the file that
+      // is stored.
       let file: File;
       try {
-        file = await pictureForUpload(dropped, isPngAllowed);
-      } catch {
-        toaster.create({ title: PICTURE_NOT_CONVERTED, type: "error" });
+        file = await pictureForUpload(dropped, pictureRule);
+      } catch (problem) {
+        toaster.create({ title: pictureProblem(problem, pictureRule), type: "error" });
         return;
       }
 

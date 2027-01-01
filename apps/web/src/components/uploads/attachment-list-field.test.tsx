@@ -14,6 +14,7 @@ import { expect } from "expect";
 import { createRequire } from "node:module";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { PictureRule } from "@/lib/image-uploads";
 
 import { renderWithProviders } from "@/test/render";
 import { clearToasts, pause, settle } from "@/test/act";
@@ -106,7 +107,7 @@ const renderPdfFirstPage = mock.fn(
 // The browser's conversion of a PNG needs a canvas the test DOM has not got;
 // by default a file comes back as it was picked, as it does for a user whose
 // PNGs are kept and for every other type.
-const pictureForUpload = mock.fn(async (file: File, _isPngAllowed: boolean) => file);
+const pictureForUpload = mock.fn(async (file: File, _rule: PictureRule) => file);
 // The field re-renders the page around it after a cover change, since the
 // cover that page draws is server-rendered.
 const router = mockRouter();
@@ -140,7 +141,7 @@ before(async () => {
   });
   mock.module("@/lib/pdf-preview", { namedExports: { renderPdfFirstPage } });
   mock.module("@/lib/picture-conversion", {
-    namedExports: { pictureForUpload, PICTURE_NOT_CONVERTED: "Not converted." },
+    namedExports: { pictureForUpload, pictureProblem: () => "Not converted." },
   });
   mock.module("@/components/annotations/actions", {
     namedExports: {
@@ -520,12 +521,30 @@ describe("AttachmentListField", () => {
     scene.unmount();
 
     const story = renderWithProviders(<AttachmentListField kind="STORY" idExternal={SCENE_ID} />);
-    const huge = new File([new Uint8Array(11 * 1024 * 1024)], "huge.png", { type: "image/png" });
+    const huge = new File([new Uint8Array(11 * 1024 * 1024)], "huge.webp", { type: "image/webp" });
     await user.upload(fileInput(story.container), huge);
     expect(
       await screen.findByText("That image is larger than the 10 MB limit."),
     ).toBeInTheDocument();
     expect(sa_createAttachment.mock.callCount()).toBe(0);
+  });
+
+  it("takes a JPEG a fifth over the limit for converting, and none past that", async () => {
+    const user = userEvent.setup();
+    const { container } = renderWithProviders(
+      <AttachmentListField kind="STORY_SCENE" idExternal={SCENE_ID} />,
+    );
+    const past = new File([new Uint8Array(12 * 1024 * 1024 + 1)], "past.jpg", {
+      type: "image/jpeg",
+    });
+    await user.upload(fileInput(container), past);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(pictureForUpload.mock.callCount()).toBe(0);
+
+    const over = new File([new Uint8Array(11 * 1024 * 1024)], "over.jpg", { type: "image/jpeg" });
+    await user.upload(fileInput(container), over);
+    await waitFor(() => expect(pictureForUpload.mock.callCount()).toBe(1));
+    expect(pictureForUpload.mock.calls[0].arguments[0]).toBe(over);
   });
 
   it("says a file could not be added under the dropzone, above the cards, not at their foot", async () => {

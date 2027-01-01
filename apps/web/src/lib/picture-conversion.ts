@@ -1,4 +1,10 @@
-import { PNG_CONTENT_TYPE } from "./image-uploads";
+import { formatFileSize } from "./file-size";
+import {
+  JPEG_CONTENT_TYPE,
+  JPEG_CONVERSION_SHARE,
+  PNG_CONTENT_TYPE,
+  type PictureRule,
+} from "./image-uploads";
 
 /**
  * How much detail a converted picture keeps. High enough that a map's small
@@ -11,35 +17,68 @@ const QUALITY = 0.9;
 export const PICTURE_NOT_CONVERTED =
   "That PNG could not be converted for upload. Save it as WebP or JPEG and add it again.";
 
+/** Thrown by pictureForUpload for a picture that is over the stored limit and could not be brought under it. */
+export class PictureTooLargeError extends Error {}
+
 /** A file's name with its extension replaced: "Map.PNG" as "Map.webp". */
 export function withExtension(name: string, extension: string): string {
   return `${name.replace(/\.[^./]*$/, "")}.${extension}`;
 }
 
+/** What the uploader is told when pictureForUpload threw. */
+export function pictureProblem(error: unknown, rule: PictureRule): string {
+  return error instanceof PictureTooLargeError
+    ? `That picture is still larger than ${formatFileSize(rule.maxBytes)} after converting it to WebP.`
+    : PICTURE_NOT_CONVERTED;
+}
+
 /**
- * The file to upload for a picture someone picked: the file itself, unless
- * it is a PNG and the user's PNGs are not kept (s_users.is_png_allowed), in
- * which case the same picture as a WebP, named after the original. A PNG of
- * a map or a portrait is several times the size of the same picture as WebP,
- * and WebP keeps a transparent background, which a token or a cut-out
- * portrait needs.
+ * The file to upload for a picture someone picked, under the rule of the
+ * place it is going (PictureRule): the file itself, or the same picture as a
+ * WebP named after the original.
+ *
+ * A PNG is converted unless the rule keeps PNGs. A PNG of a map or a portrait
+ * is several times the size of the same picture as WebP, and WebP keeps a
+ * transparent background, which a token or a cut-out portrait needs.
+ *
+ * A JPEG is converted when it is within a fifth of the stored limit or past
+ * it (JPEG_CONVERSION_SHARE), which is what lets one a little over the limit
+ * be stored at all. The WebP is used only when it is both smaller than the
+ * JPEG and within the limit; otherwise the JPEG goes as it is, if it fits.
+ * A smaller JPEG is left alone.
+ *
+ * Whatever comes out is held to the stored limit, and a picture still over it
+ * is refused with PictureTooLargeError. The upload route holds to the same
+ * limit, so this only says so sooner and in words.
  *
  * Converted in the uploader's browser because the bytes never pass through
  * the server: they go from the browser straight to the blob store
  * (app/api/blob/upload/route.ts), which is why that route also refuses a PNG
- * from such a user.
+ * that was to be converted.
  *
  * Not every browser can write a WebP from a canvas: one that cannot answers
  * toBlob with a PNG instead, which is why the answer's type is checked. There
- * the picture goes as a JPEG when it has no transparent pixel to lose, and is
- * refused when it has: a JPEG would fill them in.
+ * a PNG goes as a JPEG when it has no transparent pixel to lose, and is
+ * refused when it has: a JPEG would fill them in. A JPEG there stays a JPEG.
  *
- * Throws when the PNG cannot be read, drawn or written as either. The caller
- * says PICTURE_NOT_CONVERTED.
+ * Throws when a PNG cannot be read, drawn or written as either. The caller
+ * says pictureProblem.
  */
-export async function pictureForUpload(file: File, isPngAllowed: boolean): Promise<File> {
-  if (file.type !== PNG_CONTENT_TYPE || isPngAllowed) return file;
+export async function pictureForUpload(file: File, rule: PictureRule): Promise<File> {
+  const picture = await converted(file, rule);
+  if (picture.size > rule.maxBytes) throw new PictureTooLargeError("The picture is too large.");
+  return picture;
+}
 
+async function converted(file: File, rule: PictureRule): Promise<File> {
+  if (file.type === PNG_CONTENT_TYPE && !rule.keepsPng) return pngConverted(file);
+  if (file.type === JPEG_CONTENT_TYPE && file.size > rule.maxBytes * JPEG_CONVERSION_SHARE) {
+    return jpegConverted(file, rule);
+  }
+  return file;
+}
+
+async function pngConverted(file: File): Promise<File> {
   const canvas = await draw(file);
   const webp = await written(canvas, "image/webp");
   if (webp) return new File([webp], withExtension(file.name, "webp"), { type: webp.type });
@@ -48,6 +87,22 @@ export async function pictureForUpload(file: File, isPngAllowed: boolean): Promi
     if (jpeg) return new File([jpeg], withExtension(file.name, "jpg"), { type: jpeg.type });
   }
   throw new Error("The picture could not be converted.");
+}
+
+/**
+ * A JPEG as a WebP, or the JPEG itself when the WebP is no smaller, is over
+ * the limit, or could not be made. A JPEG that cannot be converted is not an
+ * error: it is still a file the route takes, if it fits.
+ */
+async function jpegConverted(file: File, rule: PictureRule): Promise<File> {
+  let webp: Blob | null = null;
+  try {
+    webp = await written(await draw(file), "image/webp");
+  } catch {
+    return file;
+  }
+  if (!webp || webp.size >= file.size || webp.size > rule.maxBytes) return file;
+  return new File([webp], withExtension(file.name, "webp"), { type: webp.type });
 }
 
 /** The picture on a canvas of its own size. */

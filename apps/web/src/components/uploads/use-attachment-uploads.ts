@@ -8,13 +8,17 @@ import { PDF_CONTENT_TYPE, type Attachment, type AttachmentKind } from "@/lib/at
 import { ALLOWED_AUDIO_TYPES, isAudioType, MAX_AUDIO_BYTES } from "@/lib/audio";
 import {
   ALLOWED_IMAGE_TYPES,
-  MAX_IMAGE_BYTES,
   MAX_PDF_BYTES,
+  attachmentPictureRule,
+  isPickedTooLarge,
+  maxPickedBytesOfAny,
+  pickedLimit,
   previewPrefix,
   uploadPrefix,
+  type PictureRule,
 } from "@/lib/image-uploads";
 import { renderPdfFirstPage } from "@/lib/pdf-preview";
-import { PICTURE_NOT_CONVERTED, pictureForUpload } from "@/lib/picture-conversion";
+import { pictureForUpload, pictureProblem } from "@/lib/picture-conversion";
 import { announceStoryResourcesChanged } from "@/lib/story-resources-events";
 import { toaster } from "@/components/ui/toaster";
 import {
@@ -41,6 +45,7 @@ type Takes = "pictures" | "audio" | "story";
 function rejectionMessage(
   rejection: { file: File; errors: string[] } | undefined,
   takes: Takes,
+  pictureRule: PictureRule,
 ): string {
   const errors = rejection?.errors ?? [];
   if (errors.includes("FILE_INVALID_TYPE")) {
@@ -53,9 +58,10 @@ function rejectionMessage(
     if (rejection?.file.type === PDF_CONTENT_TYPE) {
       return "That PDF is larger than the 50 MB limit.";
     }
-    return isAudioType(rejection?.file.type)
-      ? "That audio file is larger than the 50 MB limit."
-      : "That image is larger than the 10 MB limit.";
+    if (isAudioType(rejection?.file.type)) return "That audio file is larger than the 50 MB limit.";
+    return rejection
+      ? `That image is larger than the ${pickedLimit(rejection.file, pictureRule)} limit.`
+      : "That image is too large.";
   }
   return "That file could not be added.";
 }
@@ -162,20 +168,23 @@ export function useAttachmentUploads({
     audio: [...ALLOWED_AUDIO_TYPES],
     story: [...ALLOWED_IMAGE_TYPES, PDF_CONTENT_TYPE, ...ALLOWED_AUDIO_TYPES],
   }[takes];
+  // A picture that is converted before it uploads may be picked larger than
+  // one that is stored as it is, so each type has its own limit.
+  const pictureRule = attachmentPictureRule(isPngAllowed);
   const fileUpload = useFileUpload({
     accept,
     maxFileSize: {
-      pictures: MAX_IMAGE_BYTES,
+      pictures: maxPickedBytesOfAny(pictureRule),
       audio: MAX_AUDIO_BYTES,
       story: Math.max(MAX_PDF_BYTES, MAX_AUDIO_BYTES),
     }[takes],
-    // One limit is all the machine takes, so a picture is held to its own,
-    // smaller one here where PDFs and audio raise it.
+    // One limit is all the machine takes, so it is given the largest, and a
+    // picture is held to its own type's limit here.
     validate: (file) =>
-      takes === "story" &&
+      takes !== "audio" &&
       file.type !== PDF_CONTENT_TYPE &&
       !isAudioType(file.type) &&
-      file.size > MAX_IMAGE_BYTES
+      isPickedTooLarge(file, pictureRule)
         ? ["FILE_TOO_LARGE"]
         : null,
     // No ceiling on how many a holder carries. zag's own default is one
@@ -185,7 +194,7 @@ export function useAttachmentUploads({
       setAddError(null);
       handleFilesAccepted(details.files);
     },
-    onFileReject: (details) => setAddError(rejectionMessage(details.files[0], takes)),
+    onFileReject: (details) => setAddError(rejectionMessage(details.files[0], takes, pictureRule)),
   });
 
   function beginAttempt(id: number): number {
@@ -275,14 +284,15 @@ export function useAttachmentUploads({
   }
 
   async function startUpload(pickedFile: File) {
-    // A PNG is converted before anything is made for it, unless the user's
-    // PNGs are kept, so the row carries the name, type and size of the file
-    // that is actually stored.
+    // A picture is converted before anything is made for it, where its type
+    // and size call for that, so the row carries the name, type and size of
+    // the file that is actually stored. A PDF or an audio file is neither a
+    // PNG nor a JPEG, so it comes back as it is.
     let file: File;
     try {
-      file = await pictureForUpload(pickedFile, isPngAllowed);
-    } catch {
-      setAddError(PICTURE_NOT_CONVERTED);
+      file = await pictureForUpload(pickedFile, pictureRule);
+    } catch (problem) {
+      setAddError(pictureProblem(problem, pictureRule));
       release(pickedFile);
       return;
     }

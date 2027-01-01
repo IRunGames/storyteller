@@ -4,6 +4,7 @@ import { after, before, beforeEach, describe, it, mock } from "node:test";
 import { expect } from "expect";
 import { createRequire } from "node:module";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import type { PictureRule } from "@/lib/image-uploads";
 
 import { renderWithProviders } from "@/test/render";
 
@@ -27,7 +28,7 @@ const sa_setAttachmentCover = mock.fn(
 );
 // The browser's conversion of a PNG needs a canvas the test DOM has not got;
 // by default a file comes back as it was dropped.
-const pictureForUpload = mock.fn(async (file: File, _isPngAllowed: boolean) => file);
+const pictureForUpload = mock.fn(async (file: File, _rule: PictureRule) => file);
 const onCover = mock.fn((_url: string) => {});
 const onPicturesChange = mock.fn(() => {});
 
@@ -50,7 +51,7 @@ describe("SceneCoverDrop", () => {
       },
     });
     mock.module("@/lib/picture-conversion", {
-      namedExports: { pictureForUpload, PICTURE_NOT_CONVERTED: "Not converted." },
+      namedExports: { pictureForUpload, pictureProblem: () => "Not converted." },
     });
     mock.module("@/components/auth/user-provider", {
       namedExports: { useUser: () => ({ id: "u1" }) },
